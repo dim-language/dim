@@ -1,0 +1,460 @@
+use std::fmt;
+
+use crate::diag::{Diagnostic, Span};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tok {
+    Ident(String),
+    Str(String),
+    LBrace,
+    RBrace,
+    Arrow,
+    Dot,
+    ColonColon,
+    Colon,
+    Semi,
+    Eof,
+}
+
+impl fmt::Display for Tok {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Tok::Ident(name) => write!(f, "`{name}`"),
+            Tok::Str(_) => write!(f, "string"),
+            Tok::LBrace => write!(f, "`{{`"),
+            Tok::RBrace => write!(f, "`}}`"),
+            Tok::Arrow => write!(f, "`->`"),
+            Tok::Dot => write!(f, "`.`"),
+            Tok::ColonColon => write!(f, "`::`"),
+            Tok::Colon => write!(f, "`:`"),
+            Tok::Semi => write!(f, "`;`"),
+            Tok::Eof => write!(f, "akhir file"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Token {
+    pub tok: Tok,
+    pub span: Span,
+}
+
+/// Memecah sumber jadi token. Selalu diakhiri `Tok::Eof`.
+/// Kesalahan dicatat ke `diags`, lalu lexer lanjut supaya error berikutnya tetap terdeteksi.
+pub fn lex(file: u32, src: &str, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
+    let mut lx = Lexer { file, src, pos: 0, diags, tokens: Vec::new() };
+    lx.run();
+    lx.tokens
+}
+
+struct Lexer<'a, 'd> {
+    file: u32,
+    src: &'a str,
+    pos: usize,
+    diags: &'d mut Vec<Diagnostic>,
+    tokens: Vec<Token>,
+}
+
+impl Lexer<'_, '_> {
+    fn peek(&self) -> Option<char> {
+        self.src[self.pos..].chars().next()
+    }
+
+    fn peek_at(&self, n: usize) -> Option<char> {
+        self.src[self.pos..].chars().nth(n)
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += c.len_utf8();
+        Some(c)
+    }
+
+    fn span(&self, start: usize) -> Span {
+        Span::new(self.file, start, self.pos)
+    }
+
+    fn push(&mut self, tok: Tok, start: usize) {
+        let span = self.span(start);
+        self.tokens.push(Token { tok, span });
+    }
+
+    fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
+        self.diags.push(Diagnostic::error(code, span, msg));
+    }
+
+    fn run(&mut self) {
+        while let Some(c) = self.peek() {
+            let start = self.pos;
+            match c {
+                ' ' | '\t' | '\n' | '\r' => {
+                    self.bump();
+                }
+                '/' if self.peek_at(1) == Some('/') => self.line_comment(),
+                '/' if self.peek_at(1) == Some('*') => self.block_comment(),
+                '{' => self.single(Tok::LBrace),
+                '}' => self.single(Tok::RBrace),
+                '.' => self.single(Tok::Dot),
+                ';' => self.single(Tok::Semi),
+                ':' => {
+                    self.bump();
+                    if self.peek() == Some(':') {
+                        self.bump();
+                        self.push(Tok::ColonColon, start);
+                    } else {
+                        self.push(Tok::Colon, start);
+                    }
+                }
+                '-' => {
+                    self.bump();
+                    if self.peek() == Some('>') {
+                        self.bump();
+                        self.push(Tok::Arrow, start);
+                    } else {
+                        let span = self.span(start);
+                        self.error("E001", span, "`-` harus diikuti `>` (maksudnya `->`?)");
+                    }
+                }
+                '"' => self.string(),
+                c if c.is_ascii_alphabetic() || c == '_' => self.ident(),
+                c => {
+                    self.bump();
+                    let span = self.span(start);
+                    self.error("E001", span, format!("karakter tidak dikenal `{c}`"));
+                }
+            }
+        }
+        let end = self.src.len();
+        self.tokens.push(Token { tok: Tok::Eof, span: Span::new(self.file, end, end) });
+    }
+
+    fn single(&mut self, tok: Tok) {
+        let start = self.pos;
+        self.bump();
+        self.push(tok, start);
+    }
+
+    fn line_comment(&mut self) {
+        while let Some(c) = self.peek() {
+            if c == '\n' {
+                break;
+            }
+            self.bump();
+        }
+    }
+
+    fn block_comment(&mut self) {
+        let start = self.pos;
+        self.pos += 2;
+        match self.src[self.pos..].find("*/") {
+            Some(i) => self.pos += i + 2,
+            None => {
+                self.pos = self.src.len();
+                let span = Span::new(self.file, start, start + 2);
+                self.error("E001", span, "komentar blok tidak ditutup (`*/` tidak ditemukan)");
+            }
+        }
+    }
+
+    fn ident(&mut self) {
+        let start = self.pos;
+        while let Some(c) = self.peek() {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                self.bump();
+            } else {
+                break;
+            }
+        }
+        let name = self.src[start..self.pos].to_string();
+        self.push(Tok::Ident(name), start);
+    }
+
+    fn string(&mut self) {
+        if self.src[self.pos..].starts_with("\"\"\"") {
+            self.multiline_string();
+        } else {
+            self.plain_string();
+        }
+    }
+
+    fn plain_string(&mut self) {
+        let start = self.pos;
+        self.bump(); // "
+        let mut out = String::new();
+        loop {
+            match self.peek() {
+                None | Some('\n') | Some('\r') => {
+                    let span = self.span(start);
+                    self.error("E002", span, "string tidak ditutup sebelum akhir baris");
+                    break;
+                }
+                Some('"') => {
+                    self.bump();
+                    break;
+                }
+                Some('\\') => {
+                    let esc_start = self.pos;
+                    self.bump();
+                    match self.peek() {
+                        None | Some('\n') | Some('\r') => continue,
+                        Some(c) => {
+                            self.bump();
+                            match escape(c) {
+                                Some(e) => out.push(e),
+                                None => {
+                                    let span = self.span(esc_start);
+                                    self.error("E002", span, format!("escape tidak dikenal `\\{c}`"));
+                                    out.push(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                Some(c) => {
+                    self.bump();
+                    out.push(c);
+                }
+            }
+        }
+        self.push(Tok::Str(out), start);
+    }
+
+    fn multiline_string(&mut self) {
+        let start = self.pos;
+        self.pos += 3;
+
+        // `"""` pembuka harus langsung diikuti baris baru.
+        let rest = &self.src[self.pos..];
+        if rest.starts_with("\r\n") {
+            self.pos += 2;
+        } else if rest.starts_with('\n') {
+            self.pos += 1;
+        } else {
+            let span = Span::new(self.file, start, start + 3);
+            self.error("E002", span, "`\"\"\"` pembuka harus langsung diikuti baris baru");
+            let skip = rest.find('\n').map_or(rest.len(), |i| i + 1);
+            self.pos += skip;
+        }
+
+        // Kumpulkan baris sampai ketemu baris yang isinya hanya indentasi + `"""`.
+        let mut lines: Vec<(usize, &str)> = Vec::new();
+        let indent;
+        loop {
+            if self.pos >= self.src.len() {
+                let span = Span::new(self.file, start, start + 3);
+                self.error("E002", span, "string multi-baris tidak ditutup (`\"\"\"` penutup tidak ditemukan)");
+                self.push(Tok::Str(String::new()), start);
+                return;
+            }
+            let line_start = self.pos;
+            let line_end = self.src[line_start..].find('\n').map_or(self.src.len(), |i| line_start + i);
+            let line = self.src[line_start..line_end].trim_end_matches('\r');
+            let trimmed = line.trim_start_matches([' ', '\t']);
+            if trimmed.starts_with("\"\"\"") {
+                indent = &line[..line.len() - trimmed.len()];
+                self.pos = line_start + indent.len() + 3;
+                break;
+            }
+            lines.push((line_start, line));
+            self.pos = (line_end + 1).min(self.src.len());
+            if line_end == self.src.len() {
+                self.pos = self.src.len();
+            }
+        }
+
+        let mut raw = Vec::with_capacity(lines.len());
+        for (line_start, line) in lines {
+            if line.trim().is_empty() {
+                raw.push(String::new());
+            } else if let Some(stripped) = line.strip_prefix(indent) {
+                raw.push(stripped.to_string());
+            } else {
+                let span = Span::new(self.file, line_start, line_start + line.len());
+                self.error(
+                    "E004",
+                    span,
+                    "indentasi baris ini tidak sama dengan indentasi `\"\"\"` penutup",
+                );
+                raw.push(line.trim_start().to_string());
+            }
+        }
+        let joined = raw.join("\n");
+        let span = self.span(start);
+        let value = self.unescape(&joined, span);
+        self.push(Tok::Str(value), start);
+    }
+
+    fn unescape(&mut self, s: &str, span: Span) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some(n) => match escape(n) {
+                    Some(e) => out.push(e),
+                    None => {
+                        self.error("E002", span, format!("escape tidak dikenal `\\{n}`"));
+                        out.push(n);
+                    }
+                },
+                None => out.push('\\'),
+            }
+        }
+        out
+    }
+}
+
+fn escape(c: char) -> Option<char> {
+    match c {
+        '"' => Some('"'),
+        '\\' => Some('\\'),
+        'n' => Some('\n'),
+        't' => Some('\t'),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toks(src: &str) -> (Vec<Tok>, Vec<Diagnostic>) {
+        let mut diags = Vec::new();
+        let tokens = lex(0, src, &mut diags);
+        (tokens.into_iter().map(|t| t.tok).collect(), diags)
+    }
+
+    fn ident(s: &str) -> Tok {
+        Tok::Ident(s.to_string())
+    }
+
+    #[test]
+    fn symbols_and_idents() {
+        let (t, d) = toks("a.b -> ::c : ; { }");
+        assert!(d.is_empty());
+        assert_eq!(
+            t,
+            vec![
+                ident("a"),
+                Tok::Dot,
+                ident("b"),
+                Tok::Arrow,
+                Tok::ColonColon,
+                ident("c"),
+                Tok::Colon,
+                Tok::Semi,
+                Tok::LBrace,
+                Tok::RBrace,
+                Tok::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn colon_maximal_munch() {
+        let (t, _) = toks("a:::b");
+        assert_eq!(t, vec![ident("a"), Tok::ColonColon, Tok::Colon, ident("b"), Tok::Eof]);
+    }
+
+    #[test]
+    fn comments_are_skipped() {
+        let (t, d) = toks("a // komentar\n/* blok\n lintas baris */ b");
+        assert!(d.is_empty());
+        assert_eq!(t, vec![ident("a"), ident("b"), Tok::Eof]);
+    }
+
+    #[test]
+    fn unterminated_block_comment() {
+        let (_, d) = toks("a /* tidak ditutup");
+        assert_eq!(d[0].code, "E001");
+    }
+
+    #[test]
+    fn plain_string_escapes() {
+        let (t, d) = toks(r#""a \"b\" \\ \n \t""#);
+        assert!(d.is_empty());
+        assert_eq!(t[0], Tok::Str("a \"b\" \\ \n \t".into()));
+    }
+
+    #[test]
+    fn unknown_escape() {
+        let (_, d) = toks(r#""a \q""#);
+        assert_eq!(d[0].code, "E002");
+    }
+
+    #[test]
+    fn unterminated_string() {
+        let (_, d) = toks("\"abc\nx");
+        assert_eq!(d[0].code, "E002");
+    }
+
+    #[test]
+    fn unicode_in_string() {
+        let (t, d) = toks("\"Belanja → online ✓\"");
+        assert!(d.is_empty());
+        assert_eq!(t[0], Tok::Str("Belanja → online ✓".into()));
+    }
+
+    #[test]
+    fn lone_dash_is_error() {
+        let (_, d) = toks("a - b");
+        assert_eq!(d[0].code, "E001");
+    }
+
+    #[test]
+    fn unknown_char_is_error() {
+        let (_, d) = toks("a @ b");
+        assert_eq!(d[0].code, "E001");
+    }
+
+    #[test]
+    fn multiline_string_strips_closing_indent() {
+        let src = "x \"\"\"\n    Backend utama.\n\n      Menjorok \"kutip\".\n    \"\"\";";
+        let (t, d) = toks(src);
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(
+            t,
+            vec![
+                ident("x"),
+                Tok::Str("Backend utama.\n\n  Menjorok \"kutip\".".into()),
+                Tok::Semi,
+                Tok::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn multiline_string_crlf() {
+        let (t, d) = toks("\"\"\"\r\n  a\r\n  b\r\n  \"\"\"");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(t[0], Tok::Str("a\nb".into()));
+    }
+
+    #[test]
+    fn multiline_string_bad_indent() {
+        let (_, d) = toks("\"\"\"\n    a\n  b\n    \"\"\"");
+        assert_eq!(d[0].code, "E004");
+    }
+
+    #[test]
+    fn multiline_string_must_start_with_newline() {
+        let (_, d) = toks("\"\"\" a\n  \"\"\"");
+        assert_eq!(d[0].code, "E002");
+    }
+
+    #[test]
+    fn multiline_string_unterminated() {
+        let (_, d) = toks("\"\"\"\n  a\n");
+        assert_eq!(d[0].code, "E002");
+    }
+
+    #[test]
+    fn empty_string_is_not_multiline() {
+        let (t, d) = toks("\"\" a");
+        assert!(d.is_empty());
+        assert_eq!(t, vec![Tok::Str(String::new()), ident("a"), Tok::Eof]);
+    }
+}

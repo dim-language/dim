@@ -1,0 +1,59 @@
+// Contoh dari SPEC.md §2.
+
+person customer "Customer" {
+  description "Belanja online";
+}
+
+system shop "Online Shop" {
+  container web "Web App" {
+    tech "Next.js";
+    ui;
+    component checkout "Checkout Page" {
+      code button "CheckoutButton.onClick()";
+    }
+  }
+
+  container api "API" {
+    tech "Rust/axum";
+    description """
+      Backend utama.
+      Menangani checkout dan order.
+      """;
+    component checkout "Checkout" {
+      code handler "handle_checkout()";
+    }
+    component orders "Orders" {
+      code repo "OrderRepository" {
+        code find "find_by_id()";
+        code save "save()";
+      }
+    }
+  }
+
+  container db "Postgres" {
+    tech "PostgreSQL";
+    shape database;
+  }
+}
+
+system payment "Payment Gateway" {
+  external;
+  container gateway "Gateway API";
+}
+
+customer -> shop.web.checkout.button "Klik checkout";
+checkout_post: shop.web.checkout.button -> shop.api.checkout.handler "POST /checkout" {
+  op call;
+  tech "HTTPS/JSON";
+  data push "CheckoutRequest";
+  data pull "OrderId";
+}
+shop.api.checkout.handler -> shop.api.orders.repo.save "Simpan order" { op call; data push "Order" }
+shop.api.orders.repo.save -> shop.db "INSERT orders" { op write; data "Order" }
+shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
+shop.api.checkout.handler -> payment.gateway "Charge" {
+  op call;
+  tech "HTTPS";
+  data push "ChargeRequest";
+  data pull "ChargeResult";
+}
