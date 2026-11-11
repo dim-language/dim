@@ -1,9 +1,17 @@
 ---
 title: Spesifikasi bahasa
-description: Spesifikasi normatif bahasa dim v0.1, dari struktur leksikal sampai semantik zoom.
+description: Spesifikasi normatif bahasa dim v0.2, dari struktur leksikal sampai semantik zoom dan detail level kode.
 ---
 
-Versi: **0.1 (draft)** · Ekstensi file: `.dim`
+Versi: **0.2 (draft)** · Ekstensi file: `.dim`
+
+:::note[Perubahan dari 0.1]
+- Detail level kode: `form`, `param`, `returns`, `throws`, `type`, `visibility`, dan flag `static`/`abstract`/`async` (§6.4).
+- Relasi struktural antar elemen kode: `extends`, `implements`, `owns`, `refers` (§6.2).
+- Rekursi: relasi `code` ke dirinya sendiri dengan `op call` sekarang valid (§4.4, §10.2).
+- Output JSON: field `code` di node dan `category` di edge (§9).
+- Komposisi multi-file dan `flow` pindah ke rencana v0.3 (§11).
+:::
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:
 
@@ -225,13 +233,19 @@ Blok relasi hanya boleh berisi atribut.
 checkout_post: button -> handler "POST /checkout" { op call }
 ```
 
+**Rekursi.** Relasi dari sebuah elemen ke dirinya sendiri hanya boleh untuk rekursi langsung: kedua ujungnya elemen `code` yang sama dan `op`-nya `call`. Selain itu error `E021`. Rekursi tidak langsung (`a → b → a`) cukup ditulis sebagai relasi biasa; konsumen bisa mendeteksinya sebagai siklus.
+
+```dim
+walk -> walk "telusuri anak berikutnya" { op call }
+```
+
 **Arah panah = siapa yang memulai interaksi**, bukan arah aliran data. `api -> db { op read }` berarti `api` yang membaca dari `db`; datanya mengalir dari `db` ke `api`, tapi panahnya tetap `api -> db`. Arah data dinyatakan lewat atribut `data` (§6.3).
 
 ### 4.5 Atribut
 ```dim
 <key> [value ...]
 ```
-Atribut adalah pasangan key dengan nol atau lebih nilai. Atribut tanpa nilai disebut *flag* (misalnya `external`). Atribut yang dikenal dan tipenya ada di §6. Atribut di top-level file adalah error di v0.1.
+Atribut adalah pasangan key dengan nol atau lebih nilai. Atribut tanpa nilai disebut *flag* (misalnya `external`). Atribut yang dikenal dan tipenya ada di §6. Atribut di top-level file adalah error.
 
 ---
 
@@ -270,7 +284,7 @@ Di dalam `component`, anak boleh campuran `component` dan `code`. Ini pengecuali
 
 ## 6. Atribut yang dikenal
 
-Atribut di luar daftar ini adalah **error** di v0.1. Ini disengaja supaya typo (`desciption`) langsung ketahuan; atribut bebas bisa ditaruh di `tags`.
+Atribut di luar daftar ini adalah **error**. Ini disengaja supaya typo (`desciption`) langsung ketahuan; atribut bebas bisa ditaruh di `tags`.
 
 ### 6.1 Atribut elemen
 
@@ -285,7 +299,9 @@ Atribut di luar daftar ini adalah **error** di v0.1. Ini disengaja supaya typo (
 
 Nilai `shape` yang dikenal: `box` (default), `person`, `database`, `queue`, `browser`, `mobile`, `folder`, `cylinder`. Nilai lain menghasilkan **warning** dan diperlakukan sebagai `box`.
 
-Setiap atribut paling banyak muncul **satu kali** per elemen. Duplikat adalah error.
+Setiap atribut paling banyak muncul **satu kali** per elemen, kecuali `param` dan `throws` (§6.4). Duplikat adalah error.
+
+Elemen `code` punya atribut tambahan untuk detail kode; lihat §6.4.
 
 ### 6.2 Atribut relasi
 
@@ -299,7 +315,7 @@ Setiap atribut paling banyak muncul **satu kali** per elemen. Duplikat adalah er
 
 Setiap atribut relasi paling banyak muncul satu kali, **kecuali `data`** yang boleh muncul berkali-kali.
 
-Nilai `op` yang dikenal:
+Nilai `op` dibagi dua kategori. **Interaksi** menggambarkan sesuatu yang terjadi saat program berjalan:
 
 | `op` | Arti (dari sisi pemula interaksi) |
 |---|---|
@@ -310,7 +326,21 @@ Nilai `op` yang dikenal:
 | `publish` | mengirim pesan async ke target (queue, topic) |
 | `subscribe` | menerima pesan async dari target |
 
-Nilai `op` lain menghasilkan **warning** dan tetap diteruskan apa adanya ke output.
+**Struktural** menggambarkan bentuk kode, bukan kejadian saat berjalan. Dipakai untuk class diagram:
+
+| `op` | Arti | Arah panah |
+|---|---|---|
+| `extends` | pewarisan | dari turunan ke induk |
+| `implements` | memenuhi kontrak (interface/trait) | dari implementasi ke kontrak |
+| `owns` | komposisi: target hidup dan mati bersama pemilik | dari pemilik ke yang dimiliki |
+| `refers` | asosiasi: menyimpan referensi tanpa memiliki | dari yang menyimpan ke yang dirujuk |
+
+Aturan relasi struktural:
+- Kedua ujungnya harus elemen `code` (`E037`).
+- Tidak punya aliran data; `data` dilarang (`E038`).
+- Di output, `category` bernilai `"structure"` (interaksi: `"interaction"`).
+
+Nilai `op` lain menghasilkan **warning** dan tetap diteruskan apa adanya ke output sebagai interaksi.
 
 ### 6.3 Aliran data
 
@@ -341,6 +371,7 @@ data [push|pull] ["<payload>" ...];
 | `read`, `subscribe` | `pull` |
 | `write`, `publish` | `push` |
 | `call`, `use`, `op` tak dikenal | tidak ada: arah **wajib** ditulis |
+| `extends`, `implements`, `owns`, `refers` | tidak ada aliran data; `data` dilarang |
 
 `call` dan `use` tidak punya default karena datanya bisa dua arah (request dikirim, response diterima).
 
@@ -364,6 +395,53 @@ worker -> queue "Antrian email" { op publish }                // push, tanpa pay
 1. `call` mengalirkan data dua arah, sedangkan satu panah hanya punya satu arah.
 2. Panah sebagai arah data membalik arah dependency: `api` yang membaca `db` akan digambar `db → api`, padahal `api` yang bergantung pada `db`.
 3. Simbol panah tambahan (`=>`, `<-`) memaksa pembaca menghafal arti simbol. `push`/`pull` bisa dibaca langsung.
+
+### 6.4 Detail kode
+
+Elemen `code` bisa menjelaskan bentuknya, parameternya, nilai kembalinya, dan error yang mungkin terjadi. Tujuannya dua: editor bisa menggambar **class diagram** dan **call graph**, dan siapa pun yang membaca model, manusia atau AI, tahu persis tugas dan kontrak setiap unit tanpa membuka source.
+
+```dim
+code repo "OrderRepository" {
+  form class;
+  description "Implementasi OrderStore di atas Postgres.";
+  param pool "PgPool" "Koneksi database bersama";
+
+  code pool "pool" { form field; type "PgPool"; visibility private }
+
+  code save "save()" {
+    form method;
+    description "Menyimpan order baru dalam satu transaksi.";
+    param order "&Order";
+    returns "Result<()>";
+    throws "DbError" "Gagal menulis ke database";
+    async;
+  }
+}
+```
+
+| Atribut | Nilai | Berlaku untuk `form` | Keterangan |
+|---|---|---|---|
+| `form` | 1 IDENT | | bentuk elemen, lihat di bawah |
+| `visibility` | `public`, `private`, `protected`, `internal` | semua | |
+| `static` | flag | `function`, `method`, `field` | |
+| `abstract` | flag | `class`, `method` | |
+| `async` | flag | `function`, `method` | |
+| `type` | 1 STRING | `field` | tipe field |
+| `param` | IDENT STRING [STRING], boleh berulang | `function`, `method`, `class`, `struct` | nama, tipe, keterangan. Untuk `class`/`struct`: parameter konstruktor |
+| `returns` | STRING [STRING] | `function`, `method` | tipe nilai kembali dan keterangannya |
+| `throws` | STRING [STRING], boleh berulang | `function`, `method` | error yang bisa terjadi dan kapan |
+
+Nilai `form` yang dikenal: `module`, `class`, `interface`, `struct`, `enum`, `trait`, `function`, `method`, `field`. Nilai lain menghasilkan warning `W004` dan diteruskan apa adanya.
+
+Aturan:
+- Atribut di tabel ini hanya berlaku untuk elemen `code` (`E031`).
+- Urutan atribut bebas. Kecocokan atribut dengan `form` dicek setelah seluruh blok dibaca; atribut yang tidak cocok adalah `E031`. Kalau `form` tidak ditulis atau tidak dikenal, semua atribut di tabel diterima.
+- Nama `param` adalah IDENT dan unik dalam satu elemen (`E036`).
+- Tipe ditulis sebagai string bebas (`"Option<Order>"`, `"&str"`, `"Promise<void>"`), karena dim tidak terikat ke satu bahasa pemrograman.
+
+**Keterangan wajib.** Elemen dengan `form` `class`, `interface`, `struct`, `enum`, `trait`, `function`, atau `method` tanpa `description` mendapat warning `W020`. Unit-unit ini dipanggil atau dipakai pihak lain, jadi tugasnya harus tertulis. `field` dan `module` tidak wajib.
+
+**Penempatan anggota.** `method` sebaiknya berada di dalam `code` dengan form `class`, `interface`, `struct`, `enum`, atau `trait`; `field` di dalam salah satu dari itu atau `module`. Di luar itu warning `W021`.
 
 ---
 
@@ -411,7 +489,7 @@ system shop {
 | `E010` | nesting melanggar §5.1 |
 | `E011` | id duplikat di antara saudara |
 | `E020` | path tidak bisa di-resolve |
-| `E021` | relasi ke diri sendiri (`a -> a`) |
+| `E021` | relasi ke diri sendiri (`a -> a`), kecuali rekursi: elemen `code` dengan `op call` |
 | `E022` | relasi antara elemen dan leluhur/keturunannya sendiri (mis. `shop.api.orders -> shop.api`) |
 | `E023` | id relasi eksplisit duplikat (id eksplisit unik di seluruh model) |
 | `E030` | atribut tidak dikenal |
@@ -420,6 +498,9 @@ system shop {
 | `E033` | atribut duplikat (kecuali `data` di relasi) |
 | `E034` | atribut di top-level, atau elemen/relasi di dalam blok relasi |
 | `E035` | arah `data` tidak ditulis dan tidak bisa diambil dari `op` (`call`, `use`, atau `op` tak dikenal) |
+| `E036` | nama `param` duplikat dalam satu elemen |
+| `E037` | relasi struktural (`extends`, `implements`, `owns`, `refers`) dengan ujung yang bukan `code` |
+| `E038` | relasi struktural yang menulis `data` |
 
 `E022` ada karena relasi seperti itu selalu hilang saat lifting (kedua ujung naik ke node yang sama) dan hampir pasti kesalahan model.
 
@@ -429,9 +510,12 @@ system shop {
 |---|---|
 | `W001` | nilai `shape` tidak dikenal |
 | `W002` | nilai `op` tidak dikenal |
+| `W004` | nilai `form` tidak dikenal |
 | `W003` | arah `data` yang ditulis bertentangan dengan arah default `op` (mis. `op read; data push`) |
 | `W010` | `person` terhubung ke container, component, atau code, tapi tidak ada elemen bertanda `ui` di jalur dari elemen itu naik sampai container-nya. Relasi ke `person` atau `system` tidak diperiksa. |
 | `W011` | nama di scope dalam menutupi nama di scope luar dan dipakai di path. Pesan warning menyarankan path absolut ke elemen yang tertutup. |
+| `W020` | `code` dengan form `class`, `interface`, `struct`, `enum`, `trait`, `function`, atau `method` tanpa `description` |
+| `W021` | `method` atau `field` di luar `code` yang bisa menampungnya (§6.4) |
 
 Setiap diagnostik menyertakan lokasi sumber (file, baris, kolom, rentang).
 
@@ -443,20 +527,33 @@ Parser menghasilkan satu dokumen JSON:
 
 ```json
 {
-  "version": "0.1",
+  "version": "0.2",
   "nodes": [
     {
       "id": "shop.api.orders.repo.find",
       "kind": "code",
       "name": "find_by_id()",
       "parent": "shop.api.orders.repo",
-      "description": null,
+      "description": "Mengambil satu order beserta item-itemnya.",
       "tech": null,
       "shape": "box",
       "tags": [],
       "external": false,
       "ui": false,
-      "span": { "file": "shop.dim", "line": 24, "col": 9, "endLine": 24, "endCol": 34 }
+      "code": {
+        "form": "method",
+        "visibility": null,
+        "static": false,
+        "abstract": false,
+        "async": true,
+        "type": null,
+        "params": [
+          { "name": "id", "type": "OrderId", "description": null }
+        ],
+        "returns": { "type": "Option<Order>", "description": "None kalau order tidak ada" },
+        "throws": []
+      },
+      "span": { "file": "shop.dim", "line": 48, "col": 9, "endLine": 54, "endCol": 10 }
     }
   ],
   "edges": [
@@ -466,13 +563,14 @@ Parser menghasilkan satu dokumen JSON:
       "to": "shop.db",
       "label": "SELECT orders",
       "op": "read",
+      "category": "interaction",
       "data": [
         { "dir": "pull", "payload": ["Order"] }
       ],
       "tech": null,
       "description": null,
       "tags": [],
-      "span": { "file": "shop.dim", "line": 41, "col": 1, "endLine": 41, "endCol": 56 }
+      "span": { "file": "shop.dim", "line": 87, "col": 1, "endLine": 87, "endCol": 79 }
     }
   ]
 }
@@ -482,7 +580,9 @@ Aturan:
 - `nodes` berurutan sesuai urutan kemunculan di sumber (pre-order). Parent selalu muncul sebelum anaknya.
 - `parent` bernilai `null` untuk elemen top-level.
 - `from`/`to` selalu path lengkap ke elemen yang ditulis, **tidak pernah** di-lift oleh parser.
+- `code` selalu berupa objek untuk `kind: "code"` (semua field ada, nilai default `null`/`false`/`[]`), dan `null` untuk jenis elemen lain. Isinya mengikuti §6.4.
 - `op` selalu terisi (`"use"` kalau tidak ditulis).
+- `category` bernilai `"structure"` untuk `extends`, `implements`, `owns`, `refers`, dan `"interaction"` untuk sisanya, termasuk `op` tak dikenal.
 - `data` berisi satu entri per atribut `data`, dengan `dir` yang sudah diisi (dari tulisan atau default `op`). Kalau tidak ada atribut `data` tapi `op` punya arah default, `data` berisi satu entri dengan `payload: []`. Kalau keduanya tidak ada, `data` bernilai `[]`.
 - `from`/`to` ditulis tanpa `::`, meskipun di sumber ditulis sebagai path absolut.
 - `edges[].id`:
@@ -510,7 +610,8 @@ Untuk setiap elemen `x`, `vis(x)` adalah leluhur-atau-diri-sendiri dari `x` yang
 
 Untuk setiap edge `a -> b`:
 - Hitung `vis(a)` dan `vis(b)`.
-- Kalau `vis(a) == vis(b)`: edge **internal**, tidak digambar.
+- Kalau `a == b` (rekursi, §4.4) dan `vis(a) == a`: edge digambar sebagai **loop** di elemen itu.
+- Kalau `vis(a) == vis(b)` selain kasus di atas: edge **internal**, tidak digambar. Rekursi di dalam elemen yang tertutup ikut menjadi internal.
 - Selain itu: edge digambar sebagai `vis(a) -> vis(b)`.
 
 Karena frontier tidak pernah berisi dua elemen yang saling leluhur, dan `E022` melarang edge antara leluhur–keturunan, `vis(a)` dan `vis(b)` selalu sama atau saling lepas.
@@ -537,6 +638,7 @@ Edge yang sudah di-lift dikelompokkan berdasarkan pasangan berarah `(vis(a), vis
 
 - `sources`: id edge asal, untuk ditelusuri balik.
 - `ops`: himpunan `op` unik dari edge asal, urut sesuai urutan kemunculan pertama.
+- Relasi struktural ikut di-lift dengan aturan yang sama. Class di komponen A yang `extends` class di komponen B tetap terlihat sebagai `A → B` di level komponen, karena itu dependency yang nyata. Konsumen disarankan menggambar kelompok yang hanya berisi relasi struktural dengan garis putus-putus, dan kelompok campuran sebagai panah interaksi biasa.
 - `data`: entri `data` dari semua edge asal, digabung per `dir` (paling banyak satu entri `push` dan satu `pull`). `payload` adalah gabungan unik, urut sesuai kemunculan pertama. Arah tetap valid setelah lifting karena kelompok dibentuk dari pasangan berarah.
 - Konsumen disarankan menggambar arah data sebagai indikator di sepanjang garis (mis. titik bergerak atau chevron), terpisah dari kepala panah: `push` searah panah, `pull` berlawanan, keduanya ada berarti `⇄`.
 - `a -> b` dan `b -> a` adalah dua kelompok berbeda.
@@ -557,9 +659,9 @@ Relasi `handler -> repo.save` hilang di level `shop` saja karena kedua ujungnya 
 
 ## 11. Rencana versi berikutnya
 
-Bagian ini **belum normatif**. Isinya arah desain yang sudah disepakati supaya keputusan v0.1 tidak menghalanginya. Keyword yang dipakai di sini sudah dicadangkan di §3.5.
+Bagian ini **belum normatif**. Isinya arah desain yang sudah disepakati supaya keputusan versi sekarang tidak menghalanginya. Keyword yang dipakai di sini sudah dicadangkan di §3.5.
 
-### 11.1 Komposisi: `import` dan `extend` (v0.2)
+### 11.1 Komposisi: `import` dan `extend` (v0.3)
 
 Untuk memecah model besar ke beberapa file.
 
@@ -579,7 +681,7 @@ extend shop.api {
 - `extend <path> { … }` membuka kembali elemen yang sudah dideklarasikan (di file mana pun) untuk menambah anak, relasi, atau atribut yang **belum** diisi. Mengisi ulang atribut yang sudah ada adalah error, supaya pemecahan file tidak diam-diam mengubah isi.
 - Path di `extend` di-resolve seperti path relasi.
 
-### 11.2 Varian: `amends` (v0.2 atau v0.3)
+### 11.2 Varian: `amends` (v0.3 atau v0.4)
 
 Terinspirasi `amends` di Pkl: satu file menjadi **turunan** dari model lain, lalu mengubahnya. Kasus pakainya: arsitektur *as-is* vs *to-be*, proposal migrasi, atau varian per environment.
 
@@ -603,7 +705,7 @@ remove checkout_post;            // hapus relasi lewat id eksplisit
 
 Belum diputuskan: apakah `import` dan `amends` boleh dipakai di file yang sama, dan bagaimana urutan penerapannya.
 
-### 11.3 `flow` (v0.2)
+### 11.3 `flow` (v0.3)
 
 Menandai urutan relasi sebagai satu user journey yang bisa di-highlight di semua level zoom. Step merujuk id relasi.
 

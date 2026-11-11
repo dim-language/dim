@@ -1,6 +1,7 @@
 //! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `apps/docs/src/content/docs/referensi/spesifikasi.md`.
 
 pub mod ast;
+pub mod code;
 pub mod diag;
 pub mod lexer;
 pub mod model;

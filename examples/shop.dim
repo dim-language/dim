@@ -1,4 +1,4 @@
-// Contoh dari spesifikasi bahasa §2.
+// Contoh lengkap. Versi ringkasnya ada di spesifikasi bahasa §2; level kode memakai fitur v0.2.
 
 person customer "Customer" {
   description "Belanja online";
@@ -9,7 +9,13 @@ system shop "Online Shop" {
     tech "Next.js";
     ui;
     component checkout "Checkout Page" {
-      code button "CheckoutButton.onClick()";
+      code button "CheckoutButton.onClick()" {
+        form function;
+        description "Mengirim isi keranjang ke API saat pembeli menekan tombol bayar.";
+        param event "MouseEvent";
+        returns "Promise<void>";
+        async;
+      }
     }
   }
 
@@ -20,12 +26,46 @@ system shop "Online Shop" {
       Menangani checkout dan order.
       """;
     component checkout "Checkout" {
-      code handler "handle_checkout()";
+      code handler "handle_checkout()" {
+        form function;
+        description "Memvalidasi keranjang, menyimpan order, lalu menagih pembayaran.";
+        param req "CheckoutRequest" "Isi keranjang dan alamat pengiriman";
+        returns "Result<OrderId>" "Id order yang baru dibuat";
+        throws "PaymentError" "Penagihan ditolak gateway";
+        async;
+      }
+      code total "total_price()" {
+        form function;
+        description "Menjumlahkan harga item; bundel dihitung dengan menjumlahkan item di dalamnya.";
+        param items "&[Item]";
+        returns "Money";
+      }
     }
     component orders "Orders" {
+      code store "OrderStore" {
+        form interface;
+        description "Kontrak penyimpanan order, supaya handler tidak bergantung langsung ke Postgres.";
+      }
       code repo "OrderRepository" {
-        code find "find_by_id()";
-        code save "save()";
+        form class;
+        description "Implementasi OrderStore di atas Postgres.";
+        param pool "PgPool" "Koneksi database bersama";
+        code pool "pool" { form field; type "PgPool"; visibility private }
+        code find "find_by_id()" {
+          form method;
+          description "Mengambil satu order beserta item-itemnya.";
+          param id "OrderId";
+          returns "Option<Order>" "None kalau order tidak ada";
+          async;
+        }
+        code save "save()" {
+          form method;
+          description "Menyimpan order baru dalam satu transaksi.";
+          param order "&Order";
+          returns "Result<()>";
+          throws "DbError" "Gagal menulis ke database";
+          async;
+        }
       }
     }
   }
@@ -57,3 +97,9 @@ shop.api.checkout.handler -> payment.gateway "Charge" {
   data push "ChargeRequest";
   data pull "ChargeResult";
 }
+
+// Level kode (v0.2): relasi struktural dan method yang memakai field.
+shop.api.orders.repo -> shop.api.orders.store { op implements }
+shop.api.orders.repo.save -> shop.api.orders.repo.pool "ambil koneksi" { op read }
+shop.api.checkout.handler -> shop.api.checkout.total "hitung total" { op call; data pull "Money" }
+shop.api.checkout.total -> shop.api.checkout.total "isi bundel" { op call }

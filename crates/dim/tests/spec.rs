@@ -46,8 +46,11 @@ fn shop_nodes_in_preorder() {
             "shop.api",
             "shop.api.checkout",
             "shop.api.checkout.handler",
+            "shop.api.checkout.total",
             "shop.api.orders",
+            "shop.api.orders.store",
             "shop.api.orders.repo",
+            "shop.api.orders.repo.pool",
             "shop.api.orders.repo.find",
             "shop.api.orders.repo.save",
             "shop.db",
@@ -104,6 +107,10 @@ fn shop_edges() {
             "shop.api.orders.repo.save->shop.db#0",
             "shop.api.orders.repo.find->shop.db#0",
             "shop.api.checkout.handler->payment.gateway#0",
+            "shop.api.orders.repo->shop.api.orders.store#0",
+            "shop.api.orders.repo.save->shop.api.orders.repo.pool#0",
+            "shop.api.checkout.handler->shop.api.checkout.total#0",
+            "shop.api.checkout.total->shop.api.checkout.total#0",
         ]
     );
 
@@ -130,7 +137,7 @@ fn shop_edges() {
 fn json_shape_matches_spec() {
     let m = model(SHOP);
     let v = serde_json::to_value(&m).unwrap();
-    assert_eq!(v["version"], "0.1");
+    assert_eq!(v["version"], "0.2");
 
     let node = &v["nodes"][0];
     for key in [
@@ -144,6 +151,7 @@ fn json_shape_matches_spec() {
         "tags",
         "external",
         "ui",
+        "code",
         "span",
     ] {
         assert!(node.get(key).is_some(), "node tidak punya field `{key}`");
@@ -164,6 +172,7 @@ fn json_shape_matches_spec() {
         "to",
         "label",
         "op",
+        "category",
         "data",
         "tech",
         "description",
@@ -172,6 +181,8 @@ fn json_shape_matches_spec() {
     ] {
         assert!(edge.get(key).is_some(), "edge tidak punya field `{key}`");
     }
+    assert_eq!(edge["category"], "interaction");
+    assert!(node["code"].is_null(), "`code` bernilai null untuk elemen non-code");
     assert_eq!(
         edge["data"],
         serde_json::json!([{ "dir": "pull", "payload": ["Order"] }])

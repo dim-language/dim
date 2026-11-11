@@ -68,7 +68,7 @@ shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
 
 <section class="dim-status">
 
-## Status v0.1
+## Status v0.2
 
 <div class="dim-status-grid">
 <div>
@@ -77,6 +77,7 @@ shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
 
 - [Spesifikasi bahasa](/referensi/spesifikasi/) lengkap dengan kode error dan warning.
 - Parser dan CLI `dim` di Rust: validasi, resolusi path, output JSON.
+- [Level kode](/konsep/level-kode/): class, function, method, dan field lengkap dengan parameter, nilai kembali, error, dan keterangan.
 - Peta zoom di halaman ini, sebagai demo minimal dari output parser.
 
 </div>
@@ -84,7 +85,7 @@ shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
 
 **Belum ada**
 
-- Renderer diagram mandiri dengan layout yang stabil.
+- Editor dim dengan renderer class diagram dan call graph.
 - Komposisi multi-file (`import`, `extend`) dan varian (`amends`).
 - `flow` untuk menandai user journey.
 

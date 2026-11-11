@@ -5,14 +5,19 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use crate::ast::{Attribute, Element, Ident, Kind, Path, Relation, Stmt, Value};
+use crate::code::{
+    self, CodeAttrSpans, CodeDetail, DOCUMENTED_FORMS, KNOWN_FORMS, REPEATABLE, TYPE_FORMS, VISIBILITIES,
+};
 use crate::diag::{Diagnostic, SourceFile, Span};
 
-pub const VERSION: &str = "0.1";
+pub const VERSION: &str = "0.2";
 
 const KNOWN_SHAPES: &[&str] = &[
     "box", "person", "database", "queue", "browser", "mobile", "folder", "cylinder",
 ];
-const KNOWN_OPS: &[&str] = &["use", "call", "read", "write", "publish", "subscribe"];
+const INTERACTION_OPS: &[&str] = &["use", "call", "read", "write", "publish", "subscribe"];
+/// Relasi struktural antar elemen kode (spesifikasi §6.2): tidak punya aliran data.
+const STRUCTURAL_OPS: &[&str] = &["extends", "implements", "owns", "refers"];
 
 // ---------------------------------------------------------------------------
 // Output (SPEC §9)
@@ -37,6 +42,8 @@ pub struct Node {
     pub tags: Vec<String>,
     pub external: bool,
     pub ui: bool,
+    /// Detail level kode; selalu ada untuk `kind: "code"`, `null` untuk jenis lain.
+    pub code: Option<CodeDetail>,
     pub span: SpanOut,
 }
 
@@ -47,6 +54,8 @@ pub struct Edge {
     pub to: String,
     pub label: Option<String>,
     pub op: String,
+    /// `"interaction"` atau `"structure"` (untuk `extends`, `implements`, `owns`, `refers`).
+    pub category: &'static str,
     pub data: Vec<DataFlow>,
     pub tech: Option<String>,
     pub description: Option<String>,
@@ -132,6 +141,7 @@ pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>
             tags: n.tags.clone(),
             external: n.external,
             ui: n.ui,
+            code: (n.kind == Kind::Code).then(|| n.code.clone()),
             span: span_out(files, n.span),
         })
         .collect();
@@ -143,6 +153,11 @@ pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>
             from: a.nodes[e.from].path.clone(),
             to: a.nodes[e.to].path.clone(),
             label: e.label,
+            category: if STRUCTURAL_OPS.contains(&e.op.as_str()) {
+                "structure"
+            } else {
+                "interaction"
+            },
             op: e.op,
             data: e.data,
             tech: e.tech,
@@ -172,6 +187,8 @@ struct NodeData {
     tags: Vec<String>,
     external: bool,
     ui: bool,
+    code: CodeDetail,
+    code_attrs: CodeAttrSpans,
     span: Span,
 }
 
@@ -286,6 +303,8 @@ impl Analyzer<'_> {
             tags: Vec::new(),
             external: false,
             ui: false,
+            code: CodeDetail::default(),
+            code_attrs: CodeAttrSpans::default(),
             span: e.span,
         });
         match parent {
@@ -294,6 +313,9 @@ impl Analyzer<'_> {
         };
 
         self.walk(&e.body, Some(idx), rels);
+        if e.kind == Kind::Code {
+            self.finish_code(idx, e);
+        }
     }
 
     fn element_attr(&mut self, node: usize, a: &Attribute) {
@@ -301,6 +323,16 @@ impl Analyzer<'_> {
         let kind = self.nodes[node].kind;
         match key {
             "description" | "tech" | "tags" | "shape" | "external" | "ui" => {}
+            k if code::CODE_ATTRS.contains(&k) => {
+                if kind != Kind::Code {
+                    return self.error(
+                        "E031",
+                        a.key.span,
+                        format!("atribut `{key}` hanya berlaku untuk `code`, bukan `{}`", kind.as_str()),
+                    );
+                }
+                return self.code_attr(node, a);
+            }
             "op" | "data" => {
                 return self.error(
                     "E031",
@@ -370,6 +402,147 @@ impl Analyzer<'_> {
                 }
             }
             _ => unreachable!(),
+        }
+    }
+
+    /// Atribut detail kode (spesifikasi §6.4). Kecocokan dengan `form` dicek di `finish_code`.
+    fn code_attr(&mut self, node: usize, a: &Attribute) {
+        let key = a.key.name.as_str();
+        if !REPEATABLE.contains(&key) && !self.nodes[node].seen_attrs.insert(key.to_string()) {
+            return self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
+        }
+        self.nodes[node].code_attrs.push(key, a.key.span);
+        match key {
+            "form" => {
+                if let Some(v) = self.one_ident(a) {
+                    if !KNOWN_FORMS.contains(&v.name.as_str()) {
+                        self.warning(
+                            "W004",
+                            v.span,
+                            format!("form `{}` tidak dikenal (dikenal: {})", v.name, KNOWN_FORMS.join(", ")),
+                        );
+                    }
+                    self.nodes[node].code.form = Some(v.name);
+                }
+            }
+            "visibility" => {
+                if let Some(v) = self.one_ident(a) {
+                    if VISIBILITIES.contains(&v.name.as_str()) {
+                        self.nodes[node].code.visibility = Some(v.name);
+                    } else {
+                        self.error(
+                            "E032",
+                            v.span,
+                            format!("visibility harus salah satu dari: {}", VISIBILITIES.join(", ")),
+                        );
+                    }
+                }
+            }
+            "static" => {
+                if self.flag(a) {
+                    self.nodes[node].code.is_static = true;
+                }
+            }
+            "abstract" => {
+                if self.flag(a) {
+                    self.nodes[node].code.is_abstract = true;
+                }
+            }
+            "async" => {
+                if self.flag(a) {
+                    self.nodes[node].code.is_async = true;
+                }
+            }
+            "type" => {
+                if let Some(v) = self.one_string(a) {
+                    self.nodes[node].code.ty = Some(v);
+                }
+            }
+            "param" => match code::parse_param(a) {
+                Ok(p) => {
+                    if self.nodes[node].code.params.iter().any(|x| x.name == p.name) {
+                        self.error(
+                            "E036",
+                            a.span,
+                            format!("parameter `{}` ditulis lebih dari sekali", p.name),
+                        );
+                    } else {
+                        self.nodes[node].code.params.push(p);
+                    }
+                }
+                Err(d) => self.diags.push(d),
+            },
+            "returns" => match code::parse_type_doc(a) {
+                Ok(t) => self.nodes[node].code.returns = Some(t),
+                Err(d) => self.diags.push(d),
+            },
+            "throws" => match code::parse_type_doc(a) {
+                Ok(t) => self.nodes[node].code.throws.push(t),
+                Err(d) => self.diags.push(d),
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    /// Pengecekan yang butuh seluruh isi elemen `code` sudah dibaca.
+    fn finish_code(&mut self, idx: usize, e: &Element) {
+        let form = self.nodes[idx].code.form.clone();
+        let used = std::mem::take(&mut self.nodes[idx].code_attrs.used);
+
+        // E031: atribut yang tidak cocok dengan form.
+        if let Some(form) = &form {
+            for (key, span) in &used {
+                if let Some(allowed) = code::allowed_forms(key)
+                    && KNOWN_FORMS.contains(&form.as_str())
+                    && !allowed.contains(&form.as_str())
+                {
+                    self.error(
+                        "E031",
+                        *span,
+                        format!(
+                            "atribut `{key}` tidak berlaku untuk `form {form}` (berlaku untuk: {})",
+                            allowed.join(", ")
+                        ),
+                    );
+                }
+            }
+        }
+
+        let Some(form) = form else { return };
+
+        // W020: unit kode yang dipakai pihak lain wajib menjelaskan dirinya.
+        if DOCUMENTED_FORMS.contains(&form.as_str()) && self.nodes[idx].description.is_none() {
+            self.warning(
+                "W020",
+                e.id.span,
+                format!(
+                    "`{}` (`form {form}`) belum punya `description`; jelaskan apa tugasnya supaya manusia dan AI tidak menebak",
+                    self.nodes[idx].path
+                ),
+            );
+        }
+
+        // W021: method/field di luar tipe yang bisa menampungnya.
+        if matches!(form.as_str(), "method" | "field") {
+            let parent_form = self.nodes[idx].parent.and_then(|p| self.nodes[p].code.form.clone());
+            let ok = match form.as_str() {
+                "method" => parent_form.as_deref().is_some_and(|f| TYPE_FORMS.contains(&f)),
+                _ => parent_form
+                    .as_deref()
+                    .is_some_and(|f| TYPE_FORMS.contains(&f) || f == "module"),
+            };
+            if !ok {
+                let wanted = if form == "method" {
+                    "class, interface, struct, enum, atau trait"
+                } else {
+                    "class, interface, struct, enum, trait, atau module"
+                };
+                self.warning(
+                    "W021",
+                    e.id.span,
+                    format!("`form {form}` sebaiknya berada di dalam `code` dengan form {wanted}"),
+                );
+            }
         }
     }
 
@@ -454,7 +627,19 @@ impl Analyzer<'_> {
             let attrs = self.relation_attrs(r);
             // Dihitung sebelum cek ujung relasi supaya error atribut tetap dilaporkan walau path gagal.
             let op = attrs.op.as_ref().map_or_else(|| "use".to_string(), |(o, _)| o.clone());
-            let data = self.resolve_data(&op, &attrs);
+            let structural = STRUCTURAL_OPS.contains(&op.as_str());
+            let data = if structural {
+                if let Some(d) = attrs.data.first() {
+                    self.error(
+                        "E038",
+                        d.span,
+                        format!("relasi struktural `op {op}` tidak punya aliran data; hapus `data`"),
+                    );
+                }
+                Vec::new()
+            } else {
+                self.resolve_data(&op, &attrs)
+            };
 
             if let Some(id) = &r.id
                 && !explicit_ids.insert(id.name.clone())
@@ -463,15 +648,28 @@ impl Analyzer<'_> {
             }
 
             let (Some(from), Some(to)) = (from, to) else { continue };
-            if from == to {
+            if structural && (self.nodes[from].kind != Kind::Code || self.nodes[to].kind != Kind::Code) {
                 self.error(
-                    "E021",
+                    "E037",
                     r.span,
-                    format!("relasi ke diri sendiri (`{}`)", self.nodes[from].path),
+                    format!("`op {op}` hanya boleh antara dua elemen `code`"),
                 );
                 continue;
             }
-            if self.is_ancestor(from, to) || self.is_ancestor(to, from) {
+            if from == to {
+                // Rekursi langsung: satu-satunya relasi ke diri sendiri yang bermakna.
+                if !(self.nodes[from].kind == Kind::Code && op == "call") {
+                    self.error(
+                        "E021",
+                        r.span,
+                        format!(
+                            "relasi ke diri sendiri (`{}`) hanya boleh untuk rekursi: elemen `code` dengan `op call`",
+                            self.nodes[from].path
+                        ),
+                    );
+                    continue;
+                }
+            } else if self.is_ancestor(from, to) || self.is_ancestor(to, from) {
                 self.error(
                     "E022",
                     r.span,
@@ -528,7 +726,7 @@ impl Analyzer<'_> {
             let key = a.key.name.as_str();
             match key {
                 "op" | "data" | "tech" | "description" | "tags" => {}
-                "shape" | "external" | "ui" => {
+                k if matches!(k, "shape" | "external" | "ui") || code::CODE_ATTRS.contains(&k) => {
                     self.error(
                         "E031",
                         a.key.span,
@@ -548,11 +746,12 @@ impl Analyzer<'_> {
             match key {
                 "op" => {
                     if let Some(op) = self.one_ident(a) {
-                        if !KNOWN_OPS.contains(&op.name.as_str()) {
+                        if !INTERACTION_OPS.contains(&op.name.as_str()) && !STRUCTURAL_OPS.contains(&op.name.as_str()) {
+                            let known = [INTERACTION_OPS, STRUCTURAL_OPS].concat().join(", ");
                             self.warning(
                                 "W002",
                                 op.span,
-                                format!("op `{}` tidak dikenal (dikenal: {})", op.name, KNOWN_OPS.join(", ")),
+                                format!("op `{}` tidak dikenal (dikenal: {known})", op.name),
                             );
                         }
                         out.op = Some((op.name, op.span));

@@ -1,6 +1,13 @@
 // Logika peta zoom: membaca output JSON parser dim, menghitung lifting dan aggregasi
 // (spesifikasi §10), lalu menyusun layout kotak. Dipakai saat build (render awal) dan di browser.
 
+export interface DimCode {
+	form: string | null;
+	type: string | null;
+	params: { name: string; type: string; description: string | null }[];
+	returns: { type: string; description: string | null } | null;
+}
+
 export interface DimNode {
 	id: string;
 	kind: 'person' | 'system' | 'container' | 'component' | 'code';
@@ -8,6 +15,7 @@ export interface DimNode {
 	parent: string | null;
 	tech: string | null;
 	external: boolean;
+	code?: DimCode | null;
 }
 
 export interface DimEdge {
@@ -16,6 +24,7 @@ export interface DimEdge {
 	to: string;
 	label: string | null;
 	op: string;
+	category?: 'interaction' | 'structure';
 	data: { dir: 'push' | 'pull'; payload: string[] }[];
 }
 
@@ -91,6 +100,8 @@ export interface LiftedEdge {
 	to: string;
 	sources: string[];
 	ops: string[];
+	/** True kalau semua relasi asal struktural (extends, implements, owns, refers). */
+	structural: boolean;
 	labels: string[];
 	data: { dir: 'push' | 'pull'; payload: string[] }[];
 }
@@ -101,14 +112,17 @@ export function liftEdges(tree: Tree, expanded: Set<string>): LiftedEdge[] {
 	for (const e of tree.edges) {
 		const from = visible(tree, expanded, e.from);
 		const to = visible(tree, expanded, e.to);
-		if (from === to) continue;
+		// Rekursi digambar sebagai loop hanya kalau elemennya sendiri terlihat (§10.2).
+		const recursion = e.from === e.to && from === e.from;
+		if (from === to && !recursion) continue;
 		const key = `${from}\u0000${to}`;
 		let g = groups.get(key);
 		if (!g) {
-			g = { from, to, sources: [], ops: [], labels: [], data: [] };
+			g = { from, to, sources: [], ops: [], structural: true, labels: [], data: [] };
 			groups.set(key, g);
 		}
 		g.sources.push(e.id);
+		if (e.category !== 'structure') g.structural = false;
 		if (!g.ops.includes(e.op)) g.ops.push(e.op);
 		if (e.label) g.labels.push(e.label);
 		for (const d of e.data) {

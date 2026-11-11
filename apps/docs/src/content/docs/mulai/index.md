@@ -84,6 +84,7 @@ Outputnya satu dokumen JSON berisi `nodes` dan `edges`. Ini satu edge dari outpu
   "to": "toko.db",
   "label": "INSERT pesanan",
   "op": "write",
+  "category": "interaction",
   "data": [{ "dir": "push", "payload": ["Pesanan"] }],
   "tech": null,
   "description": null,
@@ -120,3 +121,4 @@ Exit code-nya `1`, jadi `dim check` bisa dipasang di CI. Daftar semua kode ada d
 
 - [Peta yang bisa di-zoom](/konsep/peta-zoom/): bagaimana satu model menghasilkan banyak level diagram.
 - [Interaksi dan aliran data](/konsep/aliran-data/): kenapa arah panah dan arah data dipisah.
+- [Level kode](/konsep/level-kode/): class, function, dan method lengkap dengan parameter, nilai kembali, dan keterangan.

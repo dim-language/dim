@@ -259,6 +259,15 @@ const initial = render(tree, expanded, null, uid);
 		vector-effect: non-scaling-stroke;
 	}
 
+	/* Relasi struktural (extends, implements, owns, refers): garis putus-putus, bukan kejadian runtime. */
+	.zm-stage :global(.zm-edge--structure) {
+		stroke-dasharray: 5 4;
+	}
+
+	.zm-stage :global(path.zm-edge) {
+		fill: none;
+	}
+
 	.zm-stage :global(.zm-edge.is-route) {
 		stroke: var(--dim-route);
 		stroke-width: 3;

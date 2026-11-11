@@ -2,13 +2,32 @@
   "name": "dim",
   "displayName": "dim",
   "scopeName": "source.dim",
-  "fileTypes": ["dim"],
-  "patterns": [{ "include": "#comments" }, { "include": "#strings" }, { "include": "#statements" }],
+  "fileTypes": [
+    "dim"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#statements"
+    }
+  ],
   "repository": {
     "comments": {
       "patterns": [
-        { "name": "comment.line.double-slash.dim", "match": "//.*$" },
-        { "name": "comment.block.dim", "begin": "/\\*", "end": "\\*/" }
+        {
+          "name": "comment.line.double-slash.dim",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.dim",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
       ]
     },
     "strings": {
@@ -17,20 +36,34 @@
           "name": "string.quoted.triple.dim",
           "begin": "\"\"\"",
           "end": "\"\"\"",
-          "patterns": [{ "include": "#escapes" }]
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
         },
         {
           "name": "string.quoted.double.dim",
           "begin": "\"",
           "end": "\"",
-          "patterns": [{ "include": "#escapes" }]
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
         }
       ]
     },
     "escapes": {
       "patterns": [
-        { "name": "constant.character.escape.dim", "match": "\\\\[\"\\\\nt]" },
-        { "name": "invalid.illegal.escape.dim", "match": "\\\\." }
+        {
+          "name": "constant.character.escape.dim",
+          "match": "\\\\[\"\\\\nt]"
+        },
+        {
+          "name": "invalid.illegal.escape.dim",
+          "match": "\\\\."
+        }
       ]
     },
     "statements": {
@@ -39,8 +72,12 @@
           "comment": "Deklarasi elemen: <kind> <id>",
           "match": "\\b(person|system|container|component|code)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
-            "1": { "name": "storage.type.kind.dim" },
-            "2": { "name": "entity.name.type.dim" }
+            "1": {
+              "name": "storage.type.kind.dim"
+            },
+            "2": {
+              "name": "entity.name.type.dim"
+            }
           }
         },
         {
@@ -52,26 +89,48 @@
           "comment": "Id relasi eksplisit: <id>: a -> b",
           "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(:)(?!:)",
           "captures": {
-            "1": { "name": "entity.name.label.dim" },
-            "2": { "name": "punctuation.separator.label.dim" }
+            "1": {
+              "name": "entity.name.label.dim"
+            },
+            "2": {
+              "name": "punctuation.separator.label.dim"
+            }
           }
         },
         {
           "comment": "Atribut yang dikenal, kecuali kalau dipakai sebagai nama elemen di path",
-          "match": "\\b(description|tech|tags|shape|external|ui|op|data)\\b(?!\\s*(->|\\.))",
+          "match": "\\b(description|tech|tags|shape|external|ui|op|data|form|visibility|static|abstract|async|type|param|returns|throws)\\b(?!\\s*(->|\\.|:))",
           "name": "variable.other.property.dim"
         },
         {
           "comment": "Nilai op, arah data, dan shape yang dikenal",
-          "match": "\\b(use|call|read|write|publish|subscribe|push|pull|box|person|database|queue|browser|mobile|folder|cylinder)\\b(?!\\s*(->|\\.))",
+          "match": "\\b(use|call|read|write|publish|subscribe|extends|implements|owns|refers|push|pull|box|person|database|queue|browser|mobile|folder|cylinder|module|class|interface|struct|enum|trait|function|method|field|public|private|protected|internal)\\b(?!\\s*(->|\\.|:))",
           "name": "constant.language.dim"
         },
-        { "name": "keyword.operator.arrow.dim", "match": "->" },
-        { "name": "keyword.operator.root.dim", "match": "::" },
-        { "name": "punctuation.accessor.dim", "match": "\\." },
-        { "name": "punctuation.terminator.dim", "match": ";" },
-        { "name": "punctuation.section.block.dim", "match": "[{}]" },
-        { "name": "variable.other.path.dim", "match": "[A-Za-z_][A-Za-z0-9_]*" }
+        {
+          "name": "keyword.operator.arrow.dim",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.root.dim",
+          "match": "::"
+        },
+        {
+          "name": "punctuation.accessor.dim",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.terminator.dim",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.section.block.dim",
+          "match": "[{}]"
+        },
+        {
+          "name": "variable.other.path.dim",
+          "match": "[A-Za-z_][A-Za-z0-9_]*"
+        }
       ]
     }
   }
