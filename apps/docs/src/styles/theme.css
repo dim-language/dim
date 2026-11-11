@@ -70,12 +70,21 @@ h1#_top,
 	font-family: var(--sl-font);
 }
 
-/* Judul situs ditulis sebagai teks (belum ada logo resmi). */
+/*
+ * Judul situs: logo + teks "dim". Teks memakai tinta, bukan aksen, karena rute vermilion
+ * di logo sudah menjadi aksen di header.
+ */
 .site-title {
+	gap: 0.55rem;
+	color: var(--sl-color-white);
 	font-family: var(--dim-font-display);
 	font-weight: 600;
 	font-size: var(--sl-text-2xl);
 	letter-spacing: -0.01em;
+}
+
+.site-title img {
+	height: 1.75rem;
 }
 
 /* Tabel referensi (kode diagnostik, atribut) dibaca lebih rapat. */
