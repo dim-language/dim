@@ -1,4 +1,4 @@
-//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `docs/spec.md` di root repo.
+//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `apps/docs/src/content/docs/referensi/spesifikasi.md`.
 
 pub mod ast;
 pub mod diag;

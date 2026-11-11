@@ -1,7 +1,9 @@
-# dim — Spesifikasi Bahasa
+---
+title: Spesifikasi bahasa
+description: Spesifikasi normatif bahasa dim v0.1, dari struktur leksikal sampai semantik zoom.
+---
 
-Versi: **0.1 (draft)**
-Ekstensi file: `.dim`
+Versi: **0.1 (draft)** · Ekstensi file: `.dim`
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:
 
@@ -147,7 +149,7 @@ Lexer memakai *maximal munch*: `::` selalu dibaca sebagai satu token. Jadi `a:::
 
 ### 4.1 EBNF
 
-```ebnf
+```text
 file          = { item } [ simple ] EOF ;
 block         = "{" { item } [ simple ] "}" ;
 

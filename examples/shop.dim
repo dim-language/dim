@@ -1,4 +1,4 @@
-// Contoh dari docs/spec.md §2.
+// Contoh dari spesifikasi bahasa §2.
 
 person customer "Customer" {
   description "Belanja online";

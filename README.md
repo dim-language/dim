@@ -1,6 +1,6 @@
 # dim
 
-Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis yang bisa di-zoom, terinspirasi [C4 model](https://c4model.com). Spesifikasi bahasa ada di [docs/spec.md](docs/spec.md).
+Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis yang bisa di-zoom, terinspirasi [C4 model](https://c4model.com). Spesifikasi bahasa ada di [apps/docs/src/content/docs/referensi/spesifikasi.md](apps/docs/src/content/docs/referensi/spesifikasi.md), dan versi situsnya bisa dijalankan dengan `moon run docs:dev`.
 
 ## Struktur
 
@@ -8,7 +8,7 @@ Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis ya
 |---|---|
 | `crates/dim` | library: lexer, parser, analisis, output JSON |
 | `crates/dim-cli` | binary `dim` |
-| `docs/spec.md` | spesifikasi bahasa |
+| `apps/docs` | situs dokumentasi (Astro + Starlight), termasuk spesifikasi bahasa |
 | `examples/` | contoh file `.dim` (juga dipakai sebagai fixture test) |
 
 ## Setup
@@ -17,7 +17,10 @@ Tool dipin lewat [proto](https://moonrepo.dev/proto) (`.prototools`), task dijal
 
 ```bash
 proto use
+bun install
 ```
+
+Repo ini juga mendaftarkan server MCP [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) di `.mcp.json`, supaya agent AI bisa membaca dokumentasi Astro terbaru saat mengerjakan `apps/docs`.
 
 ## Task
 
@@ -26,6 +29,8 @@ moon run :check :lint :test :format   # semua project
 moon run dim:test                     # satu project
 moon run dim-cli:smoke                # CLI terhadap examples/shop.dim
 moon run dim-cli:build                # binary release di target/release/dim
+moon run docs:dev                     # situs docs di http://localhost:4321
+moon run docs:build                   # build statis ke apps/docs/dist
 ```
 
 CLI:

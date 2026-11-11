@@ -1,0 +1,96 @@
+---
+title: Peta arsitektur yang bisa di-zoom
+description: Bahasa teks untuk menulis arsitektur software sebagai satu peta yang bisa di-zoom, dari sistem sampai fungsi.
+template: splash
+tableOfContents: false
+hero:
+  title: Satu peta arsitektur, dari sistem sampai fungsi.
+  tagline: dim adalah bahasa teks untuk menulis arsitektur software. Kamu menulis relasi di level paling detail yang kamu tahu, dan level di atasnya dihitung otomatis. Diagramnya bisa di-zoom tanpa pernah basi.
+  actions:
+    - text: Tulis peta pertama
+      link: /mulai/
+      variant: primary
+    - text: Baca spesifikasi
+      link: /referensi/spesifikasi/
+      variant: minimal
+---
+
+import ZoomMap from '../../components/zoom-map/ZoomMap.astro';
+import shop from '../../data/shop.json';
+
+<div class="dim-landing">
+
+<ZoomMap
+  model={shop}
+  level={2}
+  uid="beranda"
+  caption="Peta ini dihitung dari examples/shop.dim oleh parser dim, bukan digambar tangan. Coba Z4, lalu tutup wilayah satu per satu."
+/>
+
+<section class="dim-split">
+<div>
+
+## Ditulis sekali, di level paling detail
+
+Relasi di bawah ditulis dari fungsi ke fungsi. Tidak ada satu baris pun yang menyebut `shop → payment` atau `api → db`, tapi dua panah itu muncul di peta begitu kamu zoom out.
+
+Level atas tidak ditulis, jadi tidak bisa bertentangan dengan detailnya. Kalau `repo.save` berhenti menulis ke database, panah `api → db` ikut berubah dengan sendirinya.
+
+[Cara kerja zoom dan lifting](/konsep/peta-zoom/)
+
+</div>
+<div>
+
+```dim
+// Dari examples/shop.dim
+checkout_post: shop.web.checkout.button -> shop.api.checkout.handler "POST /checkout" {
+  op call;
+  data push "CheckoutRequest";
+  data pull "OrderId";
+}
+shop.api.checkout.handler -> shop.api.orders.repo.save "Simpan order" { op call; data push "Order" }
+shop.api.orders.repo.save -> shop.db "INSERT orders" { op write; data "Order" }
+shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
+```
+
+</div>
+</section>
+
+<section class="dim-note">
+
+## Panah untuk siapa yang mulai, `data` untuk apa yang mengalir
+
+`api -> db { op read }` tetap ditulis dari `api`, karena `api` yang bertanya. Datanya mengalir sebaliknya, dan itu dicatat terpisah sebagai `pull`. Saat zoom out, keduanya tetap terbawa: panah `api → db` di peta di atas membawa `kirim Order · ambil Order`.
+
+[Interaksi dan aliran data](/konsep/aliran-data/)
+
+</section>
+
+<section class="dim-status">
+
+## Status v0.1
+
+<div class="dim-status-grid">
+<div>
+
+**Sudah ada**
+
+- [Spesifikasi bahasa](/referensi/spesifikasi/) lengkap dengan kode error dan warning.
+- Parser dan CLI `dim` di Rust: validasi, resolusi path, output JSON.
+- Peta zoom di halaman ini, sebagai demo minimal dari output parser.
+
+</div>
+<div>
+
+**Belum ada**
+
+- Renderer diagram mandiri dengan layout yang stabil.
+- Komposisi multi-file (`import`, `extend`) dan varian (`amends`).
+- `flow` untuk menandai user journey.
+
+</div>
+</div>
+
+</section>
+
+</div>

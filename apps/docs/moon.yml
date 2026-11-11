@@ -1,0 +1,55 @@
+$schema: '../../.moon/cache/schemas/project.json'
+language: 'typescript'
+layer: 'application'
+stack: 'frontend'
+dependsOn:
+  - 'dim-cli'
+fileGroups:
+  site:
+    - 'src/**/*'
+    - 'public/**/*'
+    - 'astro.config.mjs'
+    - 'tsconfig.json'
+    - 'package.json'
+tasks:
+  # Data demo peta di docs dihasilkan oleh parser asli dari examples/shop.dim.
+  example-json:
+    script: 'cargo run -q -p dim-cli -- parse --compact ../../examples/shop.dim > src/data/shop.json'
+    inputs:
+      - '/examples/**/*'
+      - '/crates/**/*'
+      - '/Cargo.lock'
+    outputs:
+      - 'src/data/shop.json'
+  dev:
+    command: 'bun --bun astro dev'
+    deps:
+      - '~:example-json'
+    env:
+      ASTRO_DEV_BACKGROUND: '0'
+    options:
+      cache: false
+      persistent: true
+  check:
+    command: 'bun --bun astro check'
+    deps:
+      - '~:example-json'
+    inputs:
+      - '@group(site)'
+  build:
+    command: 'bun --bun astro build'
+    deps:
+      - '~:example-json'
+    inputs:
+      - '@group(site)'
+    outputs:
+      - 'dist'
+  preview:
+    command: 'bun --bun astro preview'
+    deps:
+      - '~:build'
+    env:
+      ASTRO_PREVIEW_BACKGROUND: '0'
+    options:
+      cache: false
+      persistent: true
