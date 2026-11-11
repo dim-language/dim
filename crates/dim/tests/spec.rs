@@ -3,7 +3,7 @@
 use dim::compile;
 use dim::model::{Dir, Model};
 
-const SHOP: &str = include_str!("../../../examples/shop.dim");
+const SHOP: &str = include_str!("fixtures/shop-single.dim");
 
 fn model(src: &str) -> Model {
     let out = compile("test.dim", src);
@@ -137,7 +137,8 @@ fn shop_edges() {
 fn json_shape_matches_spec() {
     let m = model(SHOP);
     let v = serde_json::to_value(&m).unwrap();
-    assert_eq!(v["version"], "0.2");
+    assert_eq!(v["version"], dim::model::VERSION);
+    assert_eq!(v["flows"], serde_json::json!([]));
 
     let node = &v["nodes"][0];
     for key in [

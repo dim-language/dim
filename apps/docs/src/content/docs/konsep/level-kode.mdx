@@ -14,8 +14,10 @@ Tujuannya dua. Editor bisa menggambar class diagram dan call graph dari model ya
   model={shop}
   level={4}
   uid="kode"
-  caption="Z4 dari examples/shop.dim. Baris kecil di kotak kode adalah ringkasan parameter dan nilai kembali; garis putus-putus adalah relasi struktural."
+  caption="Z4 dari examples/shop/. Class, interface, dan struct digambar sebagai kartu: field di atas garis tebal, method di bawahnya. Garis putus-putus adalah relasi struktural."
 />
+
+Di peta, `code` dengan form tipe (`class`, `interface`, `struct`, `enum`, `trait`) yang terbuka digambar sebagai kartu class diagram. Notasinya mengikuti UML: `+` public, `−` private, `#` protected, `~` internal; nama yang abstract ditulis miring, member static bergaris bawah. Relasi ke method tertentu menempel ke baris method itu, bukan ke kartunya. Arahkan kursor ke baris untuk membaca keterangannya.
 
 ## Bentuk: `form`
 

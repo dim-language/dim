@@ -9,16 +9,18 @@ interface Props {
 	level?: 1 | 2 | 3 | 4;
 	/** Id unik kalau ada lebih dari satu peta di halaman. */
 	uid?: string;
+	/** Id flow yang langsung disorot. */
+	flow?: string;
 	caption?: string;
 }
 
-const { model, level = 2, uid = 'zm', caption } = Astro.props;
+const { model, level = 2, uid = 'zm', flow = null, caption } = Astro.props;
 const tree = buildTree(model);
 const expanded = expandedForLevel(tree, level);
-const initial = render(tree, expanded, null, uid);
+const initial = render(tree, { expanded, pinned: null, flow }, uid);
 ---
 
-<figure class="zoom-map not-content" data-zoom-map data-uid={uid} data-level={level}>
+<figure class="zoom-map not-content" data-zoom-map data-uid={uid} data-level={level} data-flow={flow ?? ''}>
 	<div class="zm-toolbar">
 		<div class="zm-scale" role="group" aria-label="Level zoom">
 			{
@@ -37,9 +39,19 @@ const initial = render(tree, expanded, null, uid);
 		<div class="zm-stage" style={`--zm-w:${initial.width};--zm-h:${initial.height}`} set:html={initial.stage} />
 	</div>
 
-	<div class="zm-routes" aria-live="polite">
-		<p class="zm-routes-title">Panah yang tampil</p>
-		<Fragment set:html={initial.routes} />
+	<div class="zm-panels">
+		{
+			tree.flows.length > 0 && (
+				<div class="zm-flows" aria-live="polite">
+					<p class="zm-routes-title">Alur</p>
+					<div class="zm-flows-body" set:html={initial.flows} />
+				</div>
+			)
+		}
+		<div class="zm-routes" aria-live="polite">
+			<p class="zm-routes-title">Panah yang tampil</p>
+			<div class="zm-routes-body" set:html={initial.routes} />
+		</div>
 	</div>
 
 	{caption && <figcaption>{caption}</figcaption>}
@@ -53,7 +65,8 @@ const initial = render(tree, expanded, null, uid);
 	function mount(root: HTMLElement) {
 		const raw = root.querySelector<HTMLScriptElement>('[data-zoom-data]')?.textContent;
 		const stage = root.querySelector<HTMLElement>('.zm-stage');
-		const routes = root.querySelector<HTMLElement>('.zm-routes');
+		const routes = root.querySelector<HTMLElement>('.zm-routes-body');
+		const flows = root.querySelector<HTMLElement>('.zm-flows-body');
 		if (!raw || !stage || !routes) return;
 
 		let model: DimModel;
@@ -68,29 +81,35 @@ const initial = render(tree, expanded, null, uid);
 		const tree = buildTree(model);
 		let expanded = expandedForLevel(tree, Number(root.dataset.level ?? 2));
 		let pinned: number | null = null;
+		let flow: string | null = root.dataset.flow || null;
+		let flowRoutes = new Set<number>();
 		const levelButtons = [...root.querySelectorAll<HTMLButtonElement>('.zm-level')];
 
+		// Panah menyala kalau sedang di-hover/disematkan, atau bagian dari flow yang dipilih.
 		const highlight = (index: number | null) => {
 			root.querySelectorAll('.zm-edge').forEach((el) => {
-				const on = index !== null && el.getAttribute('data-route') === String(index);
+				const i = Number(el.getAttribute('data-route'));
+				const on = i === index || (index === null && flowRoutes.has(i));
 				el.classList.toggle('is-route', on);
 				el.setAttribute('marker-end', `url(#${uid}-arrow${on ? '-route' : ''})`);
 			});
 		};
 
 		const draw = (focusId?: string) => {
-			const out = render(tree, expanded, pinned, uid);
+			const out = render(tree, { expanded, pinned, flow }, uid);
+			flowRoutes = new Set(out.flowRoutes);
 			stage.style.setProperty('--zm-w', String(out.width));
 			stage.style.setProperty('--zm-h', String(out.height));
 			stage.innerHTML = out.stage;
-			const title = routes.querySelector('.zm-routes-title')?.outerHTML ?? '';
-			routes.innerHTML = title + out.routes;
+			routes.innerHTML = out.routes;
+			if (flows) flows.innerHTML = out.flows;
 			for (const b of levelButtons) {
 				const lvl = Number(b.dataset.level);
 				b.setAttribute('aria-pressed', String(sameSet(expanded, expandedForLevel(tree, lvl))));
 			}
-			if (focusId) root.querySelector<HTMLElement>(`[data-toggle="${CSS.escape(focusId)}"]`)?.focus();
+			if (focusId) root.querySelector<HTMLElement>(focusId)?.focus();
 		};
+		draw();
 
 		root.addEventListener('click', (ev) => {
 			const target = ev.target as HTMLElement;
@@ -99,6 +118,14 @@ const initial = render(tree, expanded, null, uid);
 				expanded = expandedForLevel(tree, Number(level.dataset.level));
 				pinned = null;
 				draw();
+				return;
+			}
+			const flowButton = target.closest<HTMLButtonElement>('.zm-flow');
+			if (flowButton) {
+				const id = flowButton.dataset.flow!;
+				flow = flow === id ? null : id;
+				pinned = null;
+				draw(`[data-flow="${CSS.escape(id)}"]`);
 				return;
 			}
 			const toggle = target.closest<HTMLElement>('[data-toggle]');
@@ -112,13 +139,19 @@ const initial = render(tree, expanded, null, uid);
 					expanded.add(id);
 				}
 				pinned = null;
-				draw(id);
+				draw(`[data-toggle="${CSS.escape(id)}"]`);
 				return;
 			}
 			const route = target.closest<HTMLButtonElement>('.zm-route');
 			if (route) {
 				const i = Number(route.dataset.route);
 				pinned = pinned === i ? null : i;
+				if (pinned !== null && flow !== null) {
+					// Menyematkan satu panah melepas sorotan flow.
+					flow = null;
+					draw(`.zm-route[data-route="${i}"]`);
+					return;
+				}
 				routes.querySelectorAll('.zm-route').forEach((b) => b.setAttribute('aria-pressed', String(b === route && pinned !== null)));
 				highlight(pinned);
 			}
@@ -253,6 +286,10 @@ const initial = render(tree, expanded, null, uid);
 		z-index: 1;
 	}
 
+	.zm-stage :global(.zm-badges) {
+		z-index: 3;
+	}
+
 	.zm-stage :global(.zm-edge) {
 		stroke: var(--dim-edge);
 		stroke-width: 1.5;
@@ -281,7 +318,7 @@ const initial = render(tree, expanded, null, uid);
 		fill: var(--dim-route);
 	}
 
-	.zm-stage :global(:is(.zm-place, .zm-region)) {
+	.zm-stage :global(:is(.zm-place, .zm-region, .zm-card, .zm-member)) {
 		position: absolute;
 		box-sizing: border-box;
 		font-size: calc(var(--u) * 14);
@@ -369,6 +406,89 @@ const initial = render(tree, expanded, null, uid);
 		white-space: nowrap;
 	}
 
+	/* Kartu tipe (class, interface, struct): kotak solid seperti class diagram, isinya baris. */
+	.zm-stage :global(.zm-card) {
+		z-index: 0;
+		border: 1.5px solid var(--dim-place-border);
+		border-radius: 3px;
+		background: var(--dim-place-bg);
+	}
+
+	.zm-stage :global(.zm-card-head) {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: calc(var(--u) * 1);
+		width: 100%;
+		padding: calc(var(--u) * 7) calc(var(--u) * 10);
+		border: 0;
+		background: none;
+		color: var(--sl-color-white);
+		font: inherit;
+		text-align: start;
+	}
+
+	.zm-stage :global(.zm-card-head > *) {
+		max-width: 100%;
+	}
+
+	.zm-stage :global(.zm-card-head:hover .zm-name) {
+		text-decoration: underline;
+	}
+
+	/* Notasi UML: tipe dan method abstract ditulis miring, member static digarisbawahi. */
+	.zm-stage :global(.zm-card.is-abstract .zm-name),
+	.zm-stage :global(.zm-member.is-abstract .zm-sig) {
+		font-style: italic;
+	}
+
+	.zm-stage :global(.zm-member.is-static .zm-sig) {
+		text-decoration: underline;
+	}
+
+	.zm-stage :global(.zm-member) {
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		gap: calc(var(--u) * 6);
+		padding: 0 calc(var(--u) * 10);
+		border-top: 1px solid var(--sl-color-gray-5);
+		background: var(--dim-place-bg);
+		color: var(--sl-color-gray-2);
+		font-family: var(--sl-font-mono);
+		font-size: calc(var(--u) * 11.5);
+	}
+
+	/* Garis tebal memisahkan field dan method, seperti kompartemen class diagram. */
+	.zm-stage :global(.zm-member--divider) {
+		border-top: 1.5px solid var(--dim-place-border);
+	}
+
+	.zm-stage :global(.zm-vis) {
+		flex: none;
+		width: 1ch;
+		color: var(--sl-color-gray-3);
+	}
+
+	.zm-stage :global(.zm-sig) {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	/* Nomor langkah flow di tengah panahnya. */
+	.zm-stage :global(.zm-step rect) {
+		fill: var(--dim-route);
+	}
+
+	.zm-stage :global(.zm-step text) {
+		fill: var(--sl-color-black);
+		font-family: var(--sl-font-mono);
+		font-size: 12px;
+		font-weight: 600;
+		text-anchor: middle;
+	}
+
 	.zm-stage :global(.zm-more) {
 		position: absolute;
 		top: calc(var(--u) * 4);
@@ -377,7 +497,9 @@ const initial = render(tree, expanded, null, uid);
 		color: var(--sl-color-white);
 	}
 
-	.zm-routes {
+	.zm-panels {
+		display: grid;
+		gap: 1.25rem;
 		margin-top: 1rem;
 	}
 
@@ -434,6 +556,96 @@ const initial = render(tree, expanded, null, uid);
 	}
 
 	.zm-routes :global(.zm-route-meta) {
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+	}
+
+	.zm-flows :global(.zm-flow-list) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+
+	.zm-flows :global(.zm-flow) {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		min-height: 44px;
+		padding: 0.35rem 0.75rem;
+		border: 1.5px solid var(--sl-color-white);
+		border-radius: 3px;
+		background: none;
+		color: var(--sl-color-white);
+		font: inherit;
+		font-weight: 600;
+		text-align: start;
+	}
+
+	.zm-flows :global(.zm-flow:hover) {
+		background: var(--sl-color-gray-6);
+	}
+
+	.zm-flows :global(.zm-flow[aria-pressed='true']) {
+		border-color: var(--dim-route);
+		box-shadow: inset 0 0 0 1px var(--dim-route);
+	}
+
+	.zm-flows :global(.zm-flow:focus-visible) {
+		outline: 2px solid var(--sl-color-accent);
+		outline-offset: 2px;
+	}
+
+	.zm-flows :global(.zm-flow .zm-route-meta) {
+		font-weight: 400;
+	}
+
+	.zm-flows :global(.zm-flow-steps) {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+		gap: 0.5rem 1rem;
+		margin: 0.75rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	/* Nomor sama dengan penanda di tengah panah pada peta. */
+	.zm-flows :global(.zm-flow-steps li) {
+		display: flex;
+		gap: 0.6rem;
+		align-items: flex-start;
+		margin: 0;
+	}
+
+	.zm-flows :global(.zm-step-no) {
+		flex: none;
+		min-width: 1.5rem;
+		padding: 0.05rem 0.3rem;
+		border-radius: 3px;
+		background: var(--dim-route);
+		color: var(--sl-color-black);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-sm);
+		font-weight: 600;
+		text-align: center;
+	}
+
+	.zm-flows :global(.zm-step-text) {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.zm-flows :global(.zm-flow-note) {
+		margin: 0.6rem 0 0;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-3);
+	}
+
+	.zoom-map :global(:is(.zm-route-ends)) {
+		color: var(--sl-color-white);
+		font-weight: 600;
+	}
+
+	.zoom-map :global(.zm-route-meta) {
 		font-size: var(--sl-text-sm);
 		color: var(--sl-color-gray-3);
 	}

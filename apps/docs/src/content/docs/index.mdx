@@ -24,7 +24,7 @@ import shop from '../../data/shop.json';
   model={shop}
   level={2}
   uid="beranda"
-  caption="Peta ini dihitung dari examples/shop.dim oleh parser dim, bukan digambar tangan. Coba Z4, lalu tutup wilayah satu per satu."
+  caption="Peta ini dihitung dari tiga file di examples/shop/ oleh parser dim, bukan digambar tangan. Pilih alur Checkout, lalu ganti level dari Z1 sampai Z4."
 />
 
 <section class="dim-split">
@@ -34,7 +34,7 @@ import shop from '../../data/shop.json';
 
 Relasi di bawah ditulis dari fungsi ke fungsi. Tidak ada satu baris pun yang menyebut `shop → payment` atau `api → db`, tapi dua panah itu muncul di peta begitu kamu zoom out.
 
-Level atas tidak ditulis, jadi tidak bisa bertentangan dengan detailnya. Kalau `repo.save` berhenti menulis ke database, panah `api → db` ikut berubah dengan sendirinya.
+Level atas tidak ditulis, jadi tidak bisa bertentangan dengan detailnya. Kalau `OrderRepository.save()` berhenti menulis ke database, panah `api → db` ikut berubah dengan sendirinya.
 
 [Cara kerja zoom dan lifting](/konsep/peta-zoom/)
 
@@ -42,15 +42,18 @@ Level atas tidak ditulis, jadi tidak bisa bertentangan dengan detailnya. Kalau `
 <div>
 
 ```dim
-// Dari examples/shop.dim
-checkout_post: shop.web.checkout.button -> shop.api.checkout.handler "POST /checkout" {
+// Dari examples/shop/shop.dim, di dalam blok `system shop`
+checkout_post: web.checkout.button -> api.checkout.route "POST /checkout" {
   op call;
   data push "CheckoutRequest";
   data pull "OrderId";
 }
-shop.api.checkout.handler -> shop.api.orders.repo.save "Simpan order" { op call; data push "Order" }
-shop.api.orders.repo.save -> shop.db "INSERT orders" { op write; data "Order" }
-shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
+save_order: api.checkout.service.run -> api.orders.store.save "Simpan order" {
+  op call;
+  data push "Order";
+}
+insert_order: api.orders.repo.save -> db "INSERT orders" { op write; data "Order" }
+api.orders.repo.find -> db "SELECT orders" { op read; data "Order" }
 ```
 
 </div>
@@ -68,7 +71,7 @@ shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
 
 <section class="dim-status">
 
-## Status v0.2
+## Status v0.3
 
 <div class="dim-status-grid">
 <div>
@@ -78,6 +81,7 @@ shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
 - [Spesifikasi bahasa](/referensi/spesifikasi/) lengkap dengan kode error dan warning.
 - Parser dan CLI `dim` di Rust: validasi, resolusi path, output JSON.
 - [Level kode](/konsep/level-kode/): class, function, method, dan field lengkap dengan parameter, nilai kembali, error, dan keterangan.
+- [Alur](/konsep/alur/) untuk menandai user journey, dan [komposisi file](/konsep/komposisi/) dengan `import`, `extend`, `amends`, dan `remove`.
 - Peta zoom di halaman ini, sebagai demo minimal dari output parser.
 
 </div>
@@ -85,9 +89,9 @@ shop.api.orders.repo.find -> shop.db "SELECT orders" { op read; data "Order" }
 
 **Belum ada**
 
-- Editor dim dengan renderer class diagram dan call graph.
-- Komposisi multi-file (`import`, `extend`) dan varian (`amends`).
-- `flow` untuk menandai user journey.
+- Editor dim dengan renderer class diagram, call graph, dan tampilan diff antar model.
+- Layout otomatis yang lebih rapat untuk model besar; peta di sini menyusun kotak dengan aturan sederhana.
+- `this` untuk merujuk elemen yang sedang dibuka, dan cara mematikan flag di file `amends`.
 
 </div>
 </div>

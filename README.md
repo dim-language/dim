@@ -9,7 +9,7 @@ Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis ya
 | `crates/dim` | library: lexer, parser, analisis, output JSON |
 | `crates/dim-cli` | binary `dim` |
 | `apps/docs` | situs dokumentasi (Astro + Starlight), termasuk spesifikasi bahasa |
-| `examples/` | contoh file `.dim` (juga dipakai sebagai fixture test) |
+| `examples/shop/` | contoh model multi-file: `main.dim` dan turunannya `to-be.dim` (juga dikompilasi di test) |
 
 ## Setup
 
@@ -27,7 +27,7 @@ Repo ini juga mendaftarkan server MCP [Astro Docs](https://docs.astro.build/en/g
 ```bash
 moon run :check :lint :test :format   # semua project
 moon run dim:test                     # satu project
-moon run dim-cli:smoke                # CLI terhadap examples/shop.dim
+moon run dim-cli:smoke                # CLI terhadap examples/shop/
 moon run dim-cli:build                # binary release di target/release/dim
 moon run docs:dev                     # situs docs di http://localhost:4321
 moon run docs:build                   # build statis ke apps/docs/dist
@@ -36,6 +36,6 @@ moon run docs:build                   # build statis ke apps/docs/dist
 CLI:
 
 ```bash
-cargo run -q -p dim-cli -- parse examples/shop.dim
-cargo run -q -p dim-cli -- check examples/shop.dim
+cargo run -q -p dim-cli -- parse examples/shop/main.dim
+cargo run -q -p dim-cli -- check examples/shop/to-be.dim
 ```

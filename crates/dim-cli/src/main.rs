@@ -2,11 +2,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-dim: parser bahasa diagram dim v0.2
+dim: parser bahasa diagram dim v0.3
 
 Pemakaian:
   dim parse <file.dim> [--compact]   cetak model JSON ke stdout
   dim check <file.dim>               validasi saja, tanpa output JSON
+
+File yang di-`import` atau di-`amends` dibaca relatif terhadap file yang menulisnya.
 
 Diagnostik ditulis ke stderr. Exit code: 0 sukses, 1 ada error, 2 salah pemakaian / file tidak terbaca.";
 
@@ -36,10 +38,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let name = Path::new(path)
-        .file_name()
-        .map_or(path.as_str(), |n| n.to_str().unwrap_or(path));
-    let out = dim::compile(name, &text);
+    // Nama di diagnostik dan `span.file` relatif terhadap folder file utama.
+    let entry = Path::new(path.as_str());
+    let name = entry.file_name().and_then(|n| n.to_str()).unwrap_or(path);
+    let root = entry.parent().map(Path::to_path_buf).unwrap_or_default();
+    let out = dim::compile_with(name, &text, &dim::load::FsLoader { root });
 
     if !out.diagnostics.is_empty() {
         eprintln!("{}", out.render_diagnostics());
@@ -57,7 +60,13 @@ fn main() -> ExitCode {
         };
         println!("{}", json.expect("model selalu bisa diserialisasi"));
     } else {
-        eprintln!("ok: {} elemen, {} relasi", model.nodes.len(), model.edges.len());
+        eprintln!(
+            "ok: {} file, {} elemen, {} relasi, {} flow",
+            out.files.len(),
+            model.nodes.len(),
+            model.edges.len(),
+            model.flows.len()
+        );
     }
     ExitCode::SUCCESS
 }

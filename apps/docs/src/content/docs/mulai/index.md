@@ -66,7 +66,7 @@ dim check toko.dim
 ```
 
 ```text
-ok: 7 elemen, 3 relasi
+ok: 1 file, 7 elemen, 3 relasi, 0 flow
 ```
 
 ## 5. Ambil modelnya
@@ -75,7 +75,7 @@ ok: 7 elemen, 3 relasi
 dim parse toko.dim
 ```
 
-Outputnya satu dokumen JSON berisi `nodes` dan `edges`. Ini satu edge dari output di atas:
+Outputnya satu dokumen JSON berisi `nodes`, `edges`, dan `flows`. Ini satu edge dari output di atas:
 
 ```json
 {
@@ -122,3 +122,5 @@ Exit code-nya `1`, jadi `dim check` bisa dipasang di CI. Daftar semua kode ada d
 - [Peta yang bisa di-zoom](/konsep/peta-zoom/): bagaimana satu model menghasilkan banyak level diagram.
 - [Interaksi dan aliran data](/konsep/aliran-data/): kenapa arah panah dan arah data dipisah.
 - [Level kode](/konsep/level-kode/): class, function, dan method lengkap dengan parameter, nilai kembali, dan keterangan.
+- [Alur](/konsep/alur/): urutan relasi sebagai user journey yang bisa disorot di setiap level.
+- [Komposisi file](/konsep/komposisi/): memecah model ke beberapa file, dan membuat model turunan untuk rencana arsitektur.

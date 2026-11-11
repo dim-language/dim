@@ -54,7 +54,13 @@ export default defineConfig({
 				},
 				{
 					label: 'Konsep',
-					items: [{ slug: 'konsep/peta-zoom' }, { slug: 'konsep/aliran-data' }, { slug: 'konsep/level-kode' }],
+					items: [
+						{ slug: 'konsep/peta-zoom' },
+						{ slug: 'konsep/aliran-data' },
+						{ slug: 'konsep/level-kode' },
+						{ slug: 'konsep/alur' },
+						{ slug: 'konsep/komposisi' },
+					],
 				},
 				{
 					label: 'Referensi',

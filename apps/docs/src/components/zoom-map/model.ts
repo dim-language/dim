@@ -3,9 +3,14 @@
 
 export interface DimCode {
 	form: string | null;
+	visibility?: string | null;
+	static?: boolean;
+	abstract?: boolean;
+	async?: boolean;
 	type: string | null;
 	params: { name: string; type: string; description: string | null }[];
 	returns: { type: string; description: string | null } | null;
+	throws?: { type: string; description: string | null }[];
 }
 
 export interface DimNode {
@@ -13,6 +18,7 @@ export interface DimNode {
 	kind: 'person' | 'system' | 'container' | 'component' | 'code';
 	name: string;
 	parent: string | null;
+	description?: string | null;
 	tech: string | null;
 	external: boolean;
 	code?: DimCode | null;
@@ -28,16 +34,25 @@ export interface DimEdge {
 	data: { dir: 'push' | 'pull'; payload: string[] }[];
 }
 
+export interface DimFlow {
+	id: string;
+	name: string;
+	description: string | null;
+	steps: { edge: string; label: string | null }[];
+}
+
 export interface DimModel {
 	version: string;
 	nodes: DimNode[];
 	edges: DimEdge[];
+	flows?: DimFlow[];
 }
 
 export interface Tree {
 	nodes: Map<string, DimNode>;
 	children: Map<string | null, string[]>;
 	edges: DimEdge[];
+	flows: DimFlow[];
 }
 
 export function buildTree(model: DimModel): Tree {
@@ -49,7 +64,7 @@ export function buildTree(model: DimModel): Tree {
 		list.push(n.id);
 		children.set(n.parent, list);
 	}
-	return { nodes, children, edges: model.edges };
+	return { nodes, children, edges: model.edges, flows: model.flows ?? [] };
 }
 
 function hasChildren(tree: Tree, id: string): boolean {
@@ -137,6 +152,36 @@ export function liftEdges(tree: Tree, expanded: Set<string>): LiftedEdge[] {
 	return [...groups.values()];
 }
 
+/** Satu langkah flow setelah di-lift ke level yang sedang tampil. */
+export interface FlowStep {
+	/** Indeks panah di hasil `liftEdges`. */
+	route: number;
+	/** Nomor step asli (1-based) yang tergabung di langkah ini. */
+	steps: number[];
+	labels: string[];
+}
+
+/**
+ * Lifting flow (§12): step yang relasinya menjadi internal disembunyikan, dan step
+ * berurutan yang jatuh ke panah yang sama digabung jadi satu langkah.
+ */
+export function liftFlow(tree: Tree, flow: DimFlow, lifted: LiftedEdge[]): FlowStep[] {
+	const out: FlowStep[] = [];
+	flow.steps.forEach((step, i) => {
+		const route = lifted.findIndex((l) => l.sources.includes(step.edge));
+		if (route < 0) return;
+		const label = step.label ?? tree.edges.find((e) => e.id === step.edge)?.label ?? null;
+		const last = out[out.length - 1];
+		if (last && last.route === route) {
+			last.steps.push(i + 1);
+			if (label) last.labels.push(label);
+			return;
+		}
+		out.push({ route, steps: [i + 1], labels: label ? [label] : [] });
+	});
+	return out;
+}
+
 // ---------------------------------------------------------------------------
 // Layout: elemen tertutup = "tempat" (kotak solid), elemen terbuka = "wilayah"
 // (batas putus-putus) yang membungkus anaknya. Arah susunan berganti per kedalaman.
@@ -157,6 +202,12 @@ export interface Box {
 	h: number;
 	region: boolean;
 	depth: number;
+	/** Tipe kode (class, interface, ...) yang terbuka, digambar sebagai kartu class diagram. */
+	card?: boolean;
+	/** Baris field/method di dalam kartu, dengan id kartunya. */
+	member?: string;
+	/** Baris method pertama setelah field: diberi garis pemisah. */
+	divider?: boolean;
 }
 
 export interface Layout {
@@ -167,7 +218,36 @@ export interface Layout {
 
 type Dir = 'row' | 'column';
 
+// Kartu tipe: kepala (nama, jenis, parameter konstruktor), lalu baris field dan method.
+const TYPE_FORMS = new Set(['class', 'interface', 'struct', 'enum', 'trait']);
+const CARD_W = 300;
+const CARD_HEAD = 60;
+const ROW = 26;
+const CARD_FOOT = 6;
+
+/** Field lebih dulu, lalu method, seperti class diagram. */
+function members(tree: Tree, id: string): { fields: string[]; methods: string[] } {
+	const kids = tree.children.get(id) ?? [];
+	const isField = (k: string) => tree.nodes.get(k)?.code?.form === 'field';
+	return { fields: kids.filter(isField), methods: kids.filter((k) => !isField(k)) };
+}
+
+export function isCard(tree: Tree, expanded: Set<string>, id: string): boolean {
+	const n = tree.nodes.get(id);
+	const kids = tree.children.get(id) ?? [];
+	return (
+		n?.kind === 'code' &&
+		TYPE_FORMS.has(n.code?.form ?? '') &&
+		expanded.has(id) &&
+		kids.length > 0 &&
+		kids.every((k) => !hasChildren(tree, k))
+	);
+}
+
 function measure(tree: Tree, expanded: Set<string>, id: string, dir: Dir): { w: number; h: number } {
+	if (isCard(tree, expanded, id)) {
+		return { w: CARD_W, h: CARD_HEAD + (tree.children.get(id)?.length ?? 0) * ROW + CARD_FOOT };
+	}
 	if (!expanded.has(id) || !hasChildren(tree, id)) return { w: PLACE_W, h: PLACE_H };
 	const inner = (tree.children.get(id) ?? []).map((c) => measure(tree, expanded, c, flip(dir)));
 	const content = stack(inner, dir, GAP);
@@ -187,6 +267,17 @@ function stack(sizes: { w: number; h: number }[], dir: Dir, gap: number) {
 
 function place(tree: Tree, expanded: Set<string>, id: string, x: number, y: number, dir: Dir, depth: number, out: Box[]) {
 	const size = measure(tree, expanded, id, dir);
+	if (isCard(tree, expanded, id)) {
+		out.push({ id, x, y, w: size.w, h: size.h, region: false, card: true, depth });
+		const { fields, methods } = members(tree, id);
+		let ry = y + CARD_HEAD;
+		for (const m of [...fields, ...methods]) {
+			const divider = fields.length > 0 && m === methods[0];
+			out.push({ id: m, x, y: ry, w: size.w, h: ROW, region: false, member: id, divider, depth: depth + 1 });
+			ry += ROW;
+		}
+		return;
+	}
 	const region = expanded.has(id) && hasChildren(tree, id);
 	out.push({ id, x, y, w: size.w, h: size.h, region, depth });
 	if (!region) return;
@@ -205,7 +296,14 @@ export function layout(tree: Tree, expanded: Set<string>): Layout {
 	const boxes: Box[] = [];
 	let x = 0;
 	let height = 0;
-	for (const id of tree.children.get(null) ?? []) {
+	// Seperti konvensi C4: orang di kiri, sistem sendiri di tengah, sistem eksternal di kanan.
+	// Urutan deklarasi tidak bisa diandalkan karena file yang di-import selalu dibaca lebih dulu.
+	const rank = (id: string) => {
+		const n = tree.nodes.get(id)!;
+		return n.kind === 'person' ? 0 : n.external ? 2 : 1;
+	};
+	const top = [...(tree.children.get(null) ?? [])].sort((a, b) => rank(a) - rank(b));
+	for (const id of top) {
 		// Top-level berjajar; isi wilayah top-level disusun ke bawah.
 		const s = measure(tree, expanded, id, 'column');
 		place(tree, expanded, id, x, 0, 'column', 0, boxes);

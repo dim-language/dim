@@ -3,7 +3,7 @@
 use dim::compile;
 use dim::model::Model;
 
-const SHOP: &str = include_str!("../../../examples/shop.dim");
+const SHOP: &str = include_str!("fixtures/shop-single.dim");
 
 /// Kerangka minimal: satu component tempat elemen `code` ditulis.
 fn wrap(body: &str) -> String {

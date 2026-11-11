@@ -81,9 +81,29 @@
           }
         },
         {
+          "comment": "Komposisi file dan flow (v0.3): keyword diikuti string, path, atau id",
+          "match": "\\b(import|amends)\\b",
+          "name": "keyword.control.import.dim"
+        },
+        {
+          "match": "\\b(extend|remove)\\b(?=\\s*(::)?[A-Za-z_])",
+          "name": "keyword.control.dim"
+        },
+        {
+          "match": "\\b(flow)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.flow.dim"
+            },
+            "2": {
+              "name": "entity.name.type.dim"
+            }
+          }
+        },
+        {
           "comment": "Keyword yang dicadangkan untuk versi berikutnya",
           "name": "keyword.control.reserved.dim",
-          "match": "\\b(import|extend|amends|remove|flow|this)\\b"
+          "match": "\\bthis\\b"
         },
         {
           "comment": "Id relasi eksplisit: <id>: a -> b",
@@ -99,7 +119,7 @@
         },
         {
           "comment": "Atribut yang dikenal, kecuali kalau dipakai sebagai nama elemen di path",
-          "match": "\\b(description|tech|tags|shape|external|ui|op|data|form|visibility|static|abstract|async|type|param|returns|throws)\\b(?!\\s*(->|\\.|:))",
+          "match": "\\b(description|tech|tags|shape|external|ui|op|data|form|visibility|static|abstract|async|type|param|returns|throws|step)\\b(?!\\s*(->|\\.|:))",
           "name": "variable.other.property.dim"
         },
         {

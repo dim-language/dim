@@ -4,10 +4,12 @@ pub mod ast;
 pub mod code;
 pub mod diag;
 pub mod lexer;
+pub mod load;
 pub mod model;
 pub mod parser;
 
 use diag::{Diagnostic, SourceFile};
+use load::{Loader, MemLoader};
 use model::Model;
 
 pub struct Output {
@@ -33,13 +35,19 @@ impl Output {
     }
 }
 
-/// Lex, parse, dan analisis satu file `.dim`. `name` dipakai di `span.file` dan pesan diagnostik.
+/// Lex, parse, dan analisis satu file `.dim` tanpa akses ke file lain (`import` akan gagal dengan E040).
+/// `name` dipakai di `span.file` dan pesan diagnostik.
 pub fn compile(name: &str, text: &str) -> Output {
-    let files = vec![SourceFile::new(name, text)];
+    compile_with(name, text, &MemLoader::default())
+}
+
+/// Seperti [`compile`], tapi file yang di-`import` atau di-`amends` dibaca lewat `loader`.
+/// Path import di-resolve relatif terhadap file pengimpornya, dimulai dari `name`.
+pub fn compile_with(name: &str, text: &str, loader: &dyn Loader) -> Output {
+    let mut files = vec![SourceFile::new(name, text)];
     let mut diagnostics = Vec::new();
-    let tokens = lexer::lex(0, &files[0].text, &mut diagnostics);
-    let stmts = parser::parse(tokens, &mut diagnostics);
-    let model = model::analyze(&stmts, &files, &mut diagnostics);
+    let units = load::load_all(&mut files, loader, &mut diagnostics);
+    let model = model::analyze(&units, &files, &mut diagnostics);
     diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
     Output {
         model,

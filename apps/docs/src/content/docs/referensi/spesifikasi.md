@@ -1,16 +1,15 @@
 ---
 title: Spesifikasi bahasa
-description: Spesifikasi normatif bahasa dim v0.2, dari struktur leksikal sampai semantik zoom dan detail level kode.
+description: Spesifikasi normatif bahasa dim v0.3, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, dan flow.
 ---
 
-Versi: **0.2 (draft)** · Ekstensi file: `.dim`
+Versi: **0.3 (draft)** · Ekstensi file: `.dim`
 
-:::note[Perubahan dari 0.1]
-- Detail level kode: `form`, `param`, `returns`, `throws`, `type`, `visibility`, dan flag `static`/`abstract`/`async` (§6.4).
-- Relasi struktural antar elemen kode: `extends`, `implements`, `owns`, `refers` (§6.2).
-- Rekursi: relasi `code` ke dirinya sendiri dengan `op call` sekarang valid (§4.4, §10.2).
-- Output JSON: field `code` di node dan `category` di edge (§9).
-- Komposisi multi-file dan `flow` pindah ke rencana v0.3 (§11).
+:::note[Perubahan dari 0.2]
+- Komposisi file: `import`, `extend`, serta `amends` dan `remove` untuk model turunan (§11).
+- `flow` untuk menandai urutan relasi sebagai satu user journey (§12).
+- Output JSON: array `flows` (§9). `span.file` sekarang bisa menunjuk file yang di-import.
+- `import`, `amends`, `extend`, `remove`, dan `flow` sekarang keyword yang dipakai; hanya `this` yang masih dicadangkan (§3.5).
 :::
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:
@@ -116,7 +115,9 @@ Keyword berikut **reserved** dan tidak boleh dipakai sebagai identifier elemen:
 | Keyword | Status |
 |---|---|
 | `person`, `system`, `container`, `component`, `code` | dipakai (jenis elemen) |
-| `import`, `extend`, `amends`, `remove`, `flow`, `this` | dicadangkan untuk versi berikutnya (§11) |
+| `import`, `amends`, `extend`, `remove` | dipakai (komposisi file, §11) |
+| `flow` | dipakai (§12) |
+| `this` | dicadangkan untuk versi berikutnya |
 
 Nama atribut (`tech`, `description`, dst.) **bukan** keyword. Elemen boleh bernama `tech`; parser membedakannya dari konteks (§4.3).
 
@@ -167,9 +168,14 @@ item          = simple ";"
 
 simple        = element_head
               | relation_head
-              | attribute ;
+              | attribute
+              | "import" STRING
+              | "amends" STRING
+              | "remove" path ;
 compound      = element_head block
-              | relation_head block ;
+              | relation_head block
+              | "extend" path block
+              | "flow" IDENT [ STRING ] block ;
 
 element_head  = KIND IDENT [ STRING ] ;
 relation_head = [ IDENT ":" ] path "->" path [ STRING ] ;
@@ -215,6 +221,8 @@ Parser cukup melihat paling banyak dua token ke depan:
 | Token pertama | Token kedua | Statement |
 |---|---|---|
 | `KIND` | apa pun | element |
+| `import`, `amends`, `extend`, `remove` | apa pun | komposisi (§11) |
+| `flow` | apa pun | flow (§12) |
 | `::` | apa pun | relation |
 | `IDENT` | `.`, `->`, atau `:` | relation |
 | `IDENT` | lainnya | attribute |
@@ -227,7 +235,7 @@ Contoh: `tech "Next.js"` adalah atribut, sedangkan `tech -> db` adalah relasi da
 ```
 Blok relasi hanya boleh berisi atribut.
 
-`<id>:` opsional, untuk memberi relasi nama yang stabil supaya bisa dirujuk (mis. oleh `flow` nanti). Lihat §9 untuk id default kalau tidak ditulis.
+`<id>:` opsional, untuk memberi relasi nama yang stabil supaya bisa dirujuk oleh `step` di `flow` (§12) dan oleh `remove` (§11.3). Lihat §9 untuk id default kalau tidak ditulis.
 
 ```dim
 checkout_post: button -> handler "POST /checkout" { op call }
@@ -487,8 +495,8 @@ system shop {
 | `E003` | keyword reserved dipakai sebagai id |
 | `E004` | indentasi string multi-baris tidak konsisten dengan `"""` penutup |
 | `E010` | nesting melanggar §5.1 |
-| `E011` | id duplikat di antara saudara |
-| `E020` | path tidak bisa di-resolve |
+| `E011` | id duplikat di antara saudara, termasuk elemen top-level yang sama di dua file. Pesannya menyarankan `extend`. |
+| `E020` | path tidak bisa di-resolve, atau menunjuk elemen yang sudah dihapus dengan `remove` |
 | `E021` | relasi ke diri sendiri (`a -> a`), kecuali rekursi: elemen `code` dengan `op call` |
 | `E022` | relasi antara elemen dan leluhur/keturunannya sendiri (mis. `shop.api.orders -> shop.api`) |
 | `E023` | id relasi eksplisit duplikat (id eksplisit unik di seluruh model) |
@@ -496,11 +504,20 @@ system shop {
 | `E031` | atribut tidak berlaku untuk jenis elemen ini |
 | `E032` | jumlah/tipe nilai atribut salah |
 | `E033` | atribut duplikat (kecuali `data` di relasi) |
-| `E034` | atribut di top-level, atau elemen/relasi di dalam blok relasi |
+| `E034` | atribut di top-level, statement selain atribut di dalam blok relasi, atau selain `step`/atribut di dalam blok `flow` |
 | `E035` | arah `data` tidak ditulis dan tidak bisa diambil dari `op` (`call`, `use`, atau `op` tak dikenal) |
 | `E036` | nama `param` duplikat dalam satu elemen |
 | `E037` | relasi struktural (`extends`, `implements`, `owns`, `refers`) dengan ujung yang bukan `code` |
 | `E038` | relasi struktural yang menulis `data` |
+| `E040` | file yang di-`import` atau di-`amends` tidak bisa dibaca |
+| `E041` | import melingkar |
+| `E042` | `import`, `amends`, `remove`, atau `flow` di dalam blok, bukan di top-level |
+| `E043` | `amends` bukan statement pertama di file, atau ditulis lebih dari sekali |
+| `E044` | `extend` mengisi atribut yang sudah terisi, di file yang bukan `amends` |
+| `E045` | `remove` di file yang bukan `amends` |
+| `E046` | target `remove` bisa berarti elemen top-level dan id relasi/flow sekaligus |
+| `E050` | `step` merujuk id relasi yang tidak ada |
+| `E051` | id flow duplikat |
 
 `E022` ada karena relasi seperti itu selalu hilang saat lifting (kedua ujung naik ke node yang sama) dan hampir pasti kesalahan model.
 
@@ -516,6 +533,8 @@ system shop {
 | `W011` | nama di scope dalam menutupi nama di scope luar dan dipakai di path. Pesan warning menyarankan path absolut ke elemen yang tertutup. |
 | `W020` | `code` dengan form `class`, `interface`, `struct`, `enum`, `trait`, `function`, atau `method` tanpa `description` |
 | `W021` | `method` atau `field` di luar `code` yang bisa menampungnya (§6.4) |
+| `W030` | `step` dibuang karena relasinya dihapus oleh `remove` (langsung, atau karena ujungnya dihapus) |
+| `W031` | `flow` tanpa `step` |
 
 Setiap diagnostik menyertakan lokasi sumber (file, baris, kolom, rentang).
 
@@ -527,7 +546,7 @@ Parser menghasilkan satu dokumen JSON:
 
 ```json
 {
-  "version": "0.2",
+  "version": "0.3",
   "nodes": [
     {
       "id": "shop.api.orders.repo.find",
@@ -553,31 +572,44 @@ Parser menghasilkan satu dokumen JSON:
         "returns": { "type": "Option<Order>", "description": "None kalau order tidak ada" },
         "throws": []
       },
-      "span": { "file": "shop.dim", "line": 48, "col": 9, "endLine": 54, "endCol": 10 }
+      "span": { "file": "shop.dim", "line": 101, "col": 9, "endLine": 107, "endCol": 10 }
     }
   ],
   "edges": [
     {
-      "id": "shop.api.orders.repo.find->shop.db#0",
-      "from": "shop.api.orders.repo.find",
+      "id": "insert_order",
+      "from": "shop.api.orders.repo.save",
       "to": "shop.db",
-      "label": "SELECT orders",
-      "op": "read",
+      "label": "INSERT orders",
+      "op": "write",
       "category": "interaction",
       "data": [
-        { "dir": "pull", "payload": ["Order"] }
+        { "dir": "push", "payload": ["Order"] }
       ],
       "tech": null,
       "description": null,
       "tags": [],
-      "span": { "file": "shop.dim", "line": 87, "col": 1, "endLine": 87, "endCol": 79 }
+      "span": { "file": "shop.dim", "line": 150, "col": 3, "endLine": 150, "endCol": 86 }
+    }
+  ],
+  "flows": [
+    {
+      "id": "checkout",
+      "name": "Checkout",
+      "description": "Dari pembeli menekan bayar sampai order tersimpan.",
+      "tags": [],
+      "steps": [
+        { "edge": "checkout_click", "label": null },
+        { "edge": "charge", "label": "Tagih dulu" }
+      ],
+      "span": { "file": "main.dim", "line": 25, "col": 1, "endLine": 34, "endCol": 2 }
     }
   ]
 }
 ```
 
 Aturan:
-- `nodes` berurutan sesuai urutan kemunculan di sumber (pre-order). Parent selalu muncul sebelum anaknya.
+- `nodes` berurutan sesuai urutan kemunculan di sumber (pre-order), dengan file yang di-import atau di-amends lebih dulu (§11.4). Parent selalu muncul sebelum anaknya. Anak yang ditambahkan lewat `extend` muncul di posisi `extend`-nya.
 - `parent` bernilai `null` untuk elemen top-level.
 - `from`/`to` selalu path lengkap ke elemen yang ditulis, **tidak pernah** di-lift oleh parser.
 - `code` selalu berupa objek untuk `kind: "code"` (semua field ada, nilai default `null`/`false`/`[]`), dan `null` untuk jenis elemen lain. Isinya mengikuti §6.4.
@@ -590,7 +622,9 @@ Aturan:
   - Kalau tidak, id default adalah `<from>-><to>#<k>`, dengan `k` urutan kemunculan (mulai 0) di antara **semua** relasi yang punya pasangan `from`/`to` sama, termasuk yang punya id eksplisit.
   - Id default stabil terhadap penambahan, penghapusan, atau pemindahan relasi lain. Id baru berubah kalau ujung relasinya sendiri berubah, atau kalau urutan relasi dengan pasangan `from`/`to` yang sama berubah.
   - Id default selalu mengandung `->`, jadi tidak pernah bentrok dengan id eksplisit (yang berupa IDENT).
-- `span.file` adalah path file sumber, relatif terhadap file utama yang diberikan ke parser.
+- `span.file` adalah path file sumber, relatif terhadap folder file utama yang diberikan ke parser.
+- `flows` berurutan sesuai kemunculan. `steps[].edge` selalu id eksplisit sebuah edge yang ada di `edges`. `name` sama dengan `id` kalau tidak ditulis.
+- Elemen, relasi, dan flow yang dihapus dengan `remove` tidak muncul sama sekali.
 - Field opsional yang tidak diisi bernilai `null` (string) atau `[]` (list), bukan dihilangkan.
 
 ---
@@ -657,69 +691,123 @@ Relasi `handler -> repo.save` hilang di level `shop` saja karena kedua ujungnya 
 
 ---
 
-## 11. Rencana versi berikutnya
+## 11. Komposisi file
 
-Bagian ini **belum normatif**. Isinya arah desain yang sudah disepakati supaya keputusan versi sekarang tidak menghalanginya. Keyword yang dipakai di sini sudah dicadangkan di §3.5.
+Model besar bisa dipecah ke beberapa file. Semua file tetap membentuk **satu model**: path, lifting, dan id relasi bekerja seolah semuanya ditulis di satu file.
 
-### 11.1 Komposisi: `import` dan `extend` (v0.3)
-
-Untuk memecah model besar ke beberapa file.
+### 11.1 `import`
 
 ```dim
 // main.dim
-import "systems/shop.dim";
-import "systems/payment.dim";
+import "shop.dim";
+import "payment.dim";
 
-extend shop.api {
-  component audit "Audit Log";
-  audit -> ::shop.db "Simpan log" { op write; data "AuditEntry" }
+person customer "Customer";
+checkout_click: customer -> shop.web.checkout.button "Klik bayar";
+```
+
+- `import "<path>";` memuat semua elemen, relasi, dan flow top-level dari file itu ke model yang sama.
+- Path relatif terhadap **file yang menulis `import`**. `..` boleh dipakai.
+- Satu file hanya dimuat sekali, walau di-import dari beberapa file. Import melingkar adalah error `E041`.
+- `import` hanya boleh di top-level (`E042`), boleh di posisi mana pun di file.
+- Elemen top-level dengan id yang sama di dua file adalah error `E011`, sama seperti dua saudara dengan id sama. Untuk menambah isi elemen yang sudah ada, pakai `extend`.
+
+### 11.2 `extend`
+
+```dim
+extend shop.db {
+  description "Satu instance primer dengan satu replika baca.";
+}
+
+extend shop {
+  container replica "Read Replica" { shape database }
+  replica -> db "Replikasi" { op subscribe; data "WAL" }
 }
 ```
 
-- `import "<path>";` menggabungkan semua elemen dan relasi top-level dari file itu ke model yang sama. Path relatif terhadap file yang meng-import. Satu file hanya dimuat sekali walau di-import berkali-kali; import melingkar adalah error.
-- Top-level id yang sama dideklarasikan di dua file adalah error. Untuk menambah isi elemen yang sudah ada, pakai `extend`.
-- `extend <path> { … }` membuka kembali elemen yang sudah dideklarasikan (di file mana pun) untuk menambah anak, relasi, atau atribut yang **belum** diisi. Mengisi ulang atribut yang sudah ada adalah error, supaya pemecahan file tidak diam-diam mengubah isi.
-- Path di `extend` di-resolve seperti path relasi.
+- `extend <path> { … }` membuka kembali elemen yang sudah dideklarasikan, di file mana pun. Isi bloknya diperlakukan seperti isi deklarasi aslinya: boleh berisi atribut, elemen anak, relasi, dan `extend` lain. Path relasi di dalamnya di-resolve dari scope elemen itu.
+- Path target di-resolve seperti path relasi (§7), dari scope tempat `extend` ditulis. `extend` boleh di top-level maupun di dalam blok elemen.
+- Elemen target harus **sudah dideklarasikan sebelumnya**: di file yang di-import, atau lebih atas di file yang sama. Kalau tidak, error `E020`.
+- `extend` hanya boleh **mengisi atribut yang belum ada**. Mengisi ulang atribut yang sudah terisi adalah error `E044`, supaya memecah file tidak diam-diam mengubah isi. Atribut yang boleh berulang (`param`, `throws`) tetap ditambahkan; `param` dengan nama yang sudah ada tetap `E036`.
+- Nesting anak divalidasi terhadap elemen target (§5.1).
 
-### 11.2 Varian: `amends` (v0.3 atau v0.4)
+### 11.3 `amends` dan `remove`
 
-Terinspirasi `amends` di Pkl: satu file menjadi **turunan** dari model lain, lalu mengubahnya. Kasus pakainya: arsitektur *as-is* vs *to-be*, proposal migrasi, atau varian per environment.
+Satu file bisa menjadi **turunan** dari model lain lalu mengubahnya. Kasus pakainya: arsitektur *as-is* vs *to-be*, proposal migrasi, atau varian per environment. Idenya dari `amends` di [Pkl](https://pkl-lang.org).
 
 ```dim
 // to-be.dim
-amends "as-is.dim";
+amends "main.dim";
+
+remove shop.reports;               // elemen beserta anak dan relasinya
 
 extend shop.api {
-  tech "Go";                     // boleh menimpa, karena file ini amends
+  tech "Rust/axum 0.8";            // menimpa: boleh karena file ini amends
   component audit "Audit Log";
 }
-
-remove shop.legacy_worker;       // hapus elemen beserta anak dan relasinya
-remove checkout_post;            // hapus relasi lewat id eksplisit
 ```
 
-- File dengan `amends` dimulai dari model lengkap file dasar, lalu menerapkan perubahannya. File dasar tetap bisa dipakai sendiri.
-- Di dalam file `amends`, `extend` boleh **menimpa** atribut, dan `remove` boleh menghapus elemen atau relasi.
-- Karena id elemen (path) dan id relasi (§9) stabil, frontend bisa menampilkan **diff** antara model dasar dan turunannya: apa yang ditambah, diubah, dan dihapus.
-- Bedanya dengan Pkl: di Pkl, `amends` dan `extends` bekerja di level modul, dan `amends` tidak boleh menambah properti baru. Di `dim`, `extend` bekerja di level elemen, sedangkan `amends` di level file dan boleh menambah elemen baru, karena arsitektur memang berevolusi.
+- `amends "<path>";` harus menjadi statement pertama di file, dan hanya sekali (`E043`). File dasar dimuat dulu (beserta semua import-nya), lalu isi file turunan diterapkan di atasnya. File dasar tetap bisa dipakai sendiri.
+- Di dalam file `amends`:
+  - `extend` boleh **menimpa** atribut. `param` dengan nama yang sudah ada menggantikan yang lama, begitu juga `throws` dengan tipe yang sama. Flag (`ui`, `external`, `async`, …) belum bisa dimatikan di v0.3.
+  - `remove <target>;` menghapus elemen (beserta semua turunannya dan semua relasi yang menyentuhnya), relasi (lewat id eksplisit), atau flow (lewat id-nya).
+- `remove` di file biasa adalah error `E045`.
+- Target `remove` berupa path. Nama satu segmen tanpa `::` bisa berarti elemen top-level, id relasi, atau id flow; kalau lebih dari satu cocok, error `E046`. Tulis `remove ::nama` untuk elemen.
+- Elemen yang dihapus boleh dideklarasikan ulang dengan id yang sama. Relasi yang ditulis sebelum `remove` tetap merujuk elemen lama, jadi ikut hilang.
+- Relasi atau `extend` yang ditulis **setelah** `remove` dan merujuk elemen yang dihapus adalah error `E020`.
+- `step` yang relasinya hilang karena `remove` dibuang dari flow-nya dengan warning `W030`.
+- File `amends` boleh juga memakai `import`. File dasar diterapkan lebih dulu, lalu file yang di-import, lalu isi file turunan.
 
-Belum diputuskan: apakah `import` dan `amends` boleh dipakai di file yang sama, dan bagaimana urutan penerapannya.
+Karena id elemen (path) dan id relasi (§9) stabil, konsumen bisa menampilkan **diff** antara model dasar dan turunannya: elemen dan relasi yang ditambah, diubah, dan dihapus. Relasi yang dihapus tetap dihitung saat memberi id default (§9), jadi id relasi lain di model turunan sama persis dengan di model dasar.
 
-### 11.3 `flow` (v0.3)
+Bedanya dengan Pkl: di Pkl, `amends` tidak boleh menambah properti baru. Di dim, file `amends` boleh menambah elemen, karena arsitektur memang berevolusi.
 
-Menandai urutan relasi sebagai satu user journey yang bisa di-highlight di semua level zoom. Step merujuk id relasi.
+### 11.4 Urutan penerapan
+
+1. File utama dibaca. File yang ditulisnya di `amends` dan `import` dimuat lebih dulu, rekursif, dengan urutan: `amends`, lalu `import` sesuai urutan tulisan.
+2. Statement di setiap file diterapkan berurutan. Urutan ini menentukan:
+   - `extend` hanya melihat elemen yang sudah ada,
+   - `remove` hanya mengenai apa yang ditulis sebelumnya,
+   - urutan `nodes`, `edges`, dan `flows` di output.
+3. Relasi dan `step` di-resolve setelah semua file selesai diterapkan, jadi relasi boleh merujuk elemen yang dideklarasikan lebih bawah, seperti di satu file.
+
+---
+
+## 12. Flow
+
+`flow` menandai urutan relasi sebagai satu user journey, supaya konsumen bisa menyorotnya di semua level zoom.
 
 ```dim
 flow checkout "Checkout" {
+  description "Dari pembeli menekan bayar sampai order tersimpan.";
   step checkout_click;
   step checkout_post;
+  step charge "Tagih dulu";
   step save_order;
 }
 ```
 
-Saat zoom out, step yang edge-nya menjadi internal (§10.2) ikut tersembunyi, dan step berurutan yang di-lift ke pasangan node yang sama digabung.
+- `flow <id> ["<nama>"] { … }` hanya boleh di top-level (`E042`). Id flow unik di seluruh model (`E051`) dan punya namespace sendiri, terpisah dari id elemen dan relasi.
+- Isi blok: `step`, `description`, dan `tags`. Statement lain adalah `E030`/`E034`.
+- `step <id-relasi> ["<keterangan>"]` merujuk relasi lewat **id eksplisit**-nya (§4.4), boleh relasi di file lain atau yang ditulis lebih bawah. Id yang tidak ada adalah `E050`. Id default (`a->b#0`) tidak bisa dipakai, karena berubah kalau ujung relasinya berubah.
+- Satu relasi boleh muncul di beberapa step atau beberapa flow. Step tidak harus bersambung (ujung step sebelumnya tidak harus sama dengan pangkal step berikutnya), karena journey sering melewati kerja asinkron.
+- Flow tanpa step mendapat warning `W031`.
 
-### 11.4 Di luar bahasa
+**Semantik zoom (untuk konsumen).** Di setiap level, setiap step di-lift seperti relasinya (§10.2):
 
+1. Step yang relasinya menjadi internal disembunyikan.
+2. Step **berurutan** yang jatuh ke panah lift yang sama digabung menjadi satu langkah.
+3. Langkah yang tersisa dinomori ulang 1..n untuk level itu.
+
+Contoh di Z2 untuk flow di atas: `customer → web` (1), `web → api` (2), lalu `charge` dan `save_order` hilang karena keduanya di dalam `api`.
+
+---
+
+## 13. Rencana versi berikutnya
+
+Bagian ini **belum normatif**.
+
+- **`this`** tetap dicadangkan, untuk merujuk elemen yang sedang dibuka di dalam blok (mis. `this -> db`).
+- **Mematikan flag** di file `amends` (mis. `external` yang tidak lagi berlaku) belum ada sintaksnya.
 - **Styling** tidak masuk bahasa. Warna, ikon, dan gaya garis diatur di konfigurasi/theme frontend, dengan selector berdasarkan field yang sudah ada di output JSON: `kind`, `tags`, `shape`, `external`, `ui`, `op`.
 - **Petunjuk layout** ditunda sampai frontend ada dan masalah layout yang konkret sudah kelihatan.

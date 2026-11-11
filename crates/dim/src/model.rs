@@ -4,13 +4,14 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::ast::{Attribute, Element, Ident, Kind, Path, Relation, Stmt, Value};
+use crate::ast::{self, Attribute, Element, Extend, Ident, Kind, Path, Relation, Remove, Stmt, Value};
 use crate::code::{
     self, CodeAttrSpans, CodeDetail, DOCUMENTED_FORMS, KNOWN_FORMS, REPEATABLE, TYPE_FORMS, VISIBILITIES,
 };
 use crate::diag::{Diagnostic, SourceFile, Span};
+use crate::load::Unit;
 
-pub const VERSION: &str = "0.2";
+pub const VERSION: &str = "0.3";
 
 const KNOWN_SHAPES: &[&str] = &[
     "box", "person", "database", "queue", "browser", "mobile", "folder", "cylinder",
@@ -28,6 +29,7 @@ pub struct Model {
     pub version: &'static str,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    pub flows: Vec<Flow>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -61,6 +63,24 @@ pub struct Edge {
     pub description: Option<String>,
     pub tags: Vec<String>,
     pub span: SpanOut,
+}
+
+/// Urutan relasi yang membentuk satu user journey (SPEC §12).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Flow {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub steps: Vec<Step>,
+    pub span: SpanOut,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Step {
+    /// Id relasi (selalu id eksplisit).
+    pub edge: String,
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -113,15 +133,29 @@ fn span_out(files: &[SourceFile], span: Span) -> SpanOut {
 // ---------------------------------------------------------------------------
 
 /// Bangun model dari AST. Mengembalikan `None` kalau ada error (warning tidak menggagalkan).
-pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>) -> Option<Model> {
+/// `units` sudah berurutan: file dasar dan file yang di-import sebelum file yang memakainya.
+pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>) -> Option<Model> {
     let mut a = Analyzer {
         nodes: Vec::new(),
         roots: HashMap::new(),
         diags,
+        seq: 0,
+        amends: false,
+        rels: Vec::new(),
+        flows: Vec::new(),
+        removed_ids: HashMap::new(),
     };
-    let mut rels = Vec::new();
-    a.walk(stmts, None, &mut rels);
-    let edges = a.relations(&rels);
+    for unit in units {
+        a.amends = unit.amends;
+        a.walk(&unit.stmts, None);
+    }
+    for idx in 0..a.nodes.len() {
+        if a.nodes[idx].kind == Kind::Code && a.nodes[idx].removed.is_none() {
+            a.finish_code(idx);
+        }
+    }
+    let edges = a.relations();
+    let flows = a.flows(&edges);
 
     if a.diags.iter().any(Diagnostic::is_error) {
         return None;
@@ -130,6 +164,7 @@ pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>
     let nodes = a
         .nodes
         .iter()
+        .filter(|n| n.removed.is_none())
         .map(|n| Node {
             id: n.path.clone(),
             kind: n.kind.as_str(),
@@ -167,10 +202,23 @@ pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>
         })
         .collect();
 
+    let flows = flows
+        .into_iter()
+        .map(|f| Flow {
+            id: f.id,
+            name: f.name,
+            description: f.description,
+            tags: f.tags,
+            steps: f.steps,
+            span: span_out(files, f.span),
+        })
+        .collect();
+
     Some(Model {
         version: VERSION,
         nodes,
         edges,
+        flows,
     })
 }
 
@@ -190,6 +238,10 @@ struct NodeData {
     code: CodeDetail,
     code_attrs: CodeAttrSpans,
     span: Span,
+    /// Span id di deklarasi, untuk warning yang menunjuk elemennya.
+    id_span: Span,
+    /// Nomor urut statement `remove` yang menghapus elemen ini.
+    removed: Option<usize>,
 }
 
 struct EdgeData {
@@ -203,6 +255,50 @@ struct EdgeData {
     description: Option<String>,
     tags: Vec<String>,
     span: Span,
+    /// Punya id eksplisit (`id: a -> b`), jadi bisa dirujuk `step` dan `remove`.
+    explicit: bool,
+    /// Sudah dihapus lewat `remove <id>`; tetap dihitung untuk id default supaya id lain stabil.
+    removed: bool,
+}
+
+struct FlowData {
+    id: String,
+    name: String,
+    description: Option<String>,
+    tags: Vec<String>,
+    steps: Vec<Step>,
+    span: Span,
+}
+
+/// Relasi yang dikumpulkan di pass 1 beserta scope dan nomor urut statement-nya.
+struct RelEntry<'a> {
+    rel: &'a Relation,
+    scope: Option<usize>,
+    seq: usize,
+}
+
+struct FlowEntry<'a> {
+    flow: &'a ast::Flow,
+    seq: usize,
+}
+
+impl EdgeData {
+    fn removed(from: usize, to: usize) -> Self {
+        EdgeData {
+            id: "-".to_string(),
+            from,
+            to,
+            label: None,
+            op: String::new(),
+            data: Vec::new(),
+            tech: None,
+            description: None,
+            tags: Vec::new(),
+            span: Span::new(0, 0, 0),
+            explicit: false,
+            removed: true,
+        }
+    }
 }
 
 /// Satu atribut `data`: arah eksplisit (kalau ditulis), payload, dan span atributnya.
@@ -222,13 +318,30 @@ struct RelAttrs {
     tags: Vec<String>,
 }
 
-struct Analyzer<'d> {
+struct Analyzer<'a, 'd> {
     nodes: Vec<NodeData>,
     roots: HashMap<String, usize>,
     diags: &'d mut Vec<Diagnostic>,
+    /// Nomor urut statement di seluruh file. Dipakai untuk tahu apakah sesuatu
+    /// ditulis sebelum atau sesudah `remove` yang mengenainya.
+    seq: usize,
+    /// File yang sedang dibaca diawali `amends`.
+    amends: bool,
+    rels: Vec<RelEntry<'a>>,
+    flows: Vec<FlowEntry<'a>>,
+    /// Id relasi dan flow yang dihapus, dengan nomor urut `remove`-nya.
+    removed_ids: HashMap<String, usize>,
 }
 
-impl Analyzer<'_> {
+/// Hasil pencarian path tanpa efek samping.
+struct Found {
+    node: usize,
+    /// Elemen yang cocok dengan segmen pertama, dan scope tempat ia ditemukan (untuk W011).
+    first: usize,
+    found_in: Option<usize>,
+}
+
+impl<'a> Analyzer<'a, '_> {
     fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
         self.diags.push(Diagnostic::error(code, span, msg));
     }
@@ -254,33 +367,64 @@ impl Analyzer<'_> {
         false
     }
 
-    // -- Pass 1: elemen dan atribut ------------------------------------------
+    // -- Pass 1: elemen, atribut, extend, remove ---------------------------
 
-    fn walk<'a>(&mut self, stmts: &'a [Stmt], parent: Option<usize>, rels: &mut Vec<(&'a Relation, Option<usize>)>) {
+    /// Membaca satu blok. Atribut yang sama dua kali di blok yang sama adalah E033.
+    fn walk(&mut self, stmts: &'a [Stmt], parent: Option<usize>) {
+        let mut block_seen = HashSet::new();
         for stmt in stmts {
+            self.seq += 1;
+            let seq = self.seq;
             match stmt {
-                Stmt::Element(e) => self.element(e, parent, rels),
-                Stmt::Relation(r) => rels.push((r, parent)),
+                Stmt::Element(e) => self.element(e, parent),
+                Stmt::Relation(rel) => self.rels.push(RelEntry {
+                    rel,
+                    scope: parent,
+                    seq,
+                }),
                 Stmt::Attribute(a) => match parent {
-                    Some(p) => self.element_attr(p, a),
+                    Some(p) => self.element_attr(p, a, &mut block_seen),
                     None => self.error("E034", a.span, "atribut tidak boleh ditulis di top-level"),
                 },
+                Stmt::Extend(x) => self.extend(x, parent),
+                Stmt::Import(_) | Stmt::Amends(_) | Stmt::Remove(_) | Stmt::Flow(_) if parent.is_some() => {
+                    let what = match stmt {
+                        Stmt::Import(_) => "import",
+                        Stmt::Amends(_) => "amends",
+                        Stmt::Remove(_) => "remove",
+                        _ => "flow",
+                    };
+                    self.error(
+                        "E042",
+                        stmt.span(),
+                        format!("`{what}` hanya boleh ditulis di top-level"),
+                    );
+                }
+                // Sudah ditangani saat memuat file (load.rs).
+                Stmt::Import(_) | Stmt::Amends(_) => {}
+                Stmt::Remove(x) => self.remove(x),
+                Stmt::Flow(flow) => self.flows.push(FlowEntry { flow, seq }),
             }
         }
     }
 
-    fn element<'a>(&mut self, e: &'a Element, parent: Option<usize>, rels: &mut Vec<(&'a Relation, Option<usize>)>) {
+    fn element(&mut self, e: &'a Element, parent: Option<usize>) {
         let parent_kind = parent.map(|p| self.nodes[p].kind);
         if let Some(msg) = nesting_error(e.kind, parent_kind) {
             self.error("E010", e.id.span, msg);
         }
 
-        if let Some(&existing) = self.children_of(parent).get(&e.id.name) {
+        if let Some(&existing) = self.children_of(parent).get(&e.id.name)
+            && self.nodes[existing].removed.is_none()
+        {
             let path = self.nodes[existing].path.clone();
             self.error(
                 "E011",
                 e.id.span,
-                format!("id `{}` sudah dipakai oleh `{path}` di parent yang sama", e.id.name),
+                format!(
+                    "id `{}` sudah dipakai oleh `{path}`; untuk menambah isinya, tulis `extend {path} {{ … }}`",
+                    e.id.name
+                ),
             );
             return;
         }
@@ -306,19 +450,111 @@ impl Analyzer<'_> {
             code: CodeDetail::default(),
             code_attrs: CodeAttrSpans::default(),
             span: e.span,
+            id_span: e.id.span,
+            removed: None,
         });
         match parent {
             Some(p) => self.nodes[p].children.insert(e.id.name.clone(), idx),
             None => self.roots.insert(e.id.name.clone(), idx),
         };
 
-        self.walk(&e.body, Some(idx), rels);
-        if e.kind == Kind::Code {
-            self.finish_code(idx, e);
+        self.walk(&e.body, Some(idx));
+    }
+
+    /// `extend <path> { … }` (SPEC §11.2): isi blok diperlakukan seperti isi deklarasi aslinya.
+    fn extend(&mut self, x: &'a Extend, scope: Option<usize>) {
+        let Some(target) = self.resolve(&x.target, scope) else {
+            return;
+        };
+        if self.nodes[target].removed.is_some() {
+            let path = self.nodes[target].path.clone();
+            return self.error("E020", x.target.span, format!("`{path}` sudah dihapus dengan `remove`"));
+        }
+        self.walk(&x.body, Some(target));
+    }
+
+    /// `remove <path>` (SPEC §11.3). Nama satu segmen bisa berarti elemen top-level,
+    /// id relasi, atau id flow; kalau lebih dari satu cocok, penulis harus memperjelas.
+    fn remove(&mut self, x: &Remove) {
+        if !self.amends {
+            return self.error(
+                "E045",
+                x.span,
+                "`remove` hanya boleh di file yang diawali `amends`; file biasa hanya menambah",
+            );
+        }
+        let target = &x.target;
+        let name = target.segments[0].name.as_str();
+        let single = !target.absolute && target.segments.len() == 1;
+        let rel = single
+            && self
+                .rels
+                .iter()
+                .any(|e| e.rel.id.as_ref().is_some_and(|i| i.name == name) && !self.id_removed(name, e.seq));
+        let flow = single
+            && self
+                .flows
+                .iter()
+                .any(|f| f.flow.id.name == name && !self.id_removed(name, f.seq));
+        let elem = self.lookup(target, None);
+        let elem_live = elem
+            .as_ref()
+            .ok()
+            .filter(|f| self.nodes[f.node].removed.is_none())
+            .map(|f| f.node);
+
+        match (elem_live, rel || flow) {
+            (Some(_), true) => self.error(
+                "E046",
+                target.span,
+                format!(
+                    "`{name}` bisa berarti elemen top-level atau id relasi/flow; untuk elemen tulis `remove ::{name}`"
+                ),
+            ),
+            (Some(node), false) => {
+                for i in 0..self.nodes.len() {
+                    if self.nodes[i].removed.is_none() && (i == node || self.is_ancestor(node, i)) {
+                        self.nodes[i].removed = Some(self.seq);
+                    }
+                }
+            }
+            (None, true) => {
+                self.removed_ids.insert(name.to_string(), self.seq);
+            }
+            (None, false) => {
+                let msg = match elem {
+                    Err((_, msg)) if !single => msg,
+                    _ => format!(
+                        "tidak ada elemen, relasi, atau flow bernama `{}` yang bisa dihapus",
+                        target.display()
+                    ),
+                };
+                self.error("E020", target.span, msg);
+            }
         }
     }
 
-    fn element_attr(&mut self, node: usize, a: &Attribute) {
+    /// Nomor urut `remove` yang mengenai elemen `node` dari sudut pandang statement `seq`.
+    /// Elemen yang dihapus lalu dideklarasikan ulang dianggap tetap terhapus bagi statement
+    /// yang ditulis sebelum `remove`, karena statement itu merujuk elemen lamanya.
+    fn removed_since(&self, node: usize, seq: usize) -> Option<usize> {
+        if let Some(r) = self.nodes[node].removed {
+            return Some(r);
+        }
+        let path = &self.nodes[node].path;
+        self.nodes
+            .iter()
+            .filter(|n| n.path == *path)
+            .filter_map(|n| n.removed)
+            .find(|&r| r > seq)
+    }
+
+    /// Id relasi/flow `name` yang ditulis di statement `seq` sudah dihapus oleh `remove` sesudahnya.
+    fn id_removed(&self, name: &str, seq: usize) -> bool {
+        self.removed_ids.get(name).is_some_and(|&r| r > seq)
+    }
+
+    fn element_attr(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) {
         let key = a.key.name.as_str();
         let kind = self.nodes[node].kind;
         match key {
@@ -331,7 +567,7 @@ impl Analyzer<'_> {
                         format!("atribut `{key}` hanya berlaku untuk `code`, bukan `{}`", kind.as_str()),
                     );
                 }
-                return self.code_attr(node, a);
+                return self.code_attr(node, a, block_seen);
             }
             "op" | "data" => {
                 return self.error(
@@ -342,8 +578,8 @@ impl Analyzer<'_> {
             }
             _ => return self.error("E030", a.key.span, format!("atribut `{key}` tidak dikenal")),
         }
-        if !self.nodes[node].seen_attrs.insert(key.to_string()) {
-            return self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
+        if !self.first_write(node, a, block_seen) {
+            return;
         }
         match key {
             "description" => {
@@ -406,10 +642,10 @@ impl Analyzer<'_> {
     }
 
     /// Atribut detail kode (spesifikasi §6.4). Kecocokan dengan `form` dicek di `finish_code`.
-    fn code_attr(&mut self, node: usize, a: &Attribute) {
+    fn code_attr(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) {
         let key = a.key.name.as_str();
-        if !REPEATABLE.contains(&key) && !self.nodes[node].seen_attrs.insert(key.to_string()) {
-            return self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
+        if !REPEATABLE.contains(&key) && !self.first_write(node, a, block_seen) {
+            return;
         }
         self.nodes[node].code_attrs.push(key, a.key.span);
         match key {
@@ -460,14 +696,16 @@ impl Analyzer<'_> {
             }
             "param" => match code::parse_param(a) {
                 Ok(p) => {
-                    if self.nodes[node].code.params.iter().any(|x| x.name == p.name) {
-                        self.error(
+                    let params = &mut self.nodes[node].code.params;
+                    match params.iter().position(|x| x.name == p.name) {
+                        // Di file amends, param dengan nama sama menggantikan yang lama.
+                        Some(i) if self.amends => params[i] = p,
+                        Some(_) => self.error(
                             "E036",
                             a.span,
                             format!("parameter `{}` ditulis lebih dari sekali", p.name),
-                        );
-                    } else {
-                        self.nodes[node].code.params.push(p);
+                        ),
+                        None => params.push(p),
                     }
                 }
                 Err(d) => self.diags.push(d),
@@ -477,7 +715,13 @@ impl Analyzer<'_> {
                 Err(d) => self.diags.push(d),
             },
             "throws" => match code::parse_type_doc(a) {
-                Ok(t) => self.nodes[node].code.throws.push(t),
+                Ok(t) => {
+                    let throws = &mut self.nodes[node].code.throws;
+                    match throws.iter().position(|x| x.ty == t.ty) {
+                        Some(i) if self.amends => throws[i] = t,
+                        _ => throws.push(t),
+                    }
+                }
                 Err(d) => self.diags.push(d),
             },
             _ => unreachable!(),
@@ -485,7 +729,7 @@ impl Analyzer<'_> {
     }
 
     /// Pengecekan yang butuh seluruh isi elemen `code` sudah dibaca.
-    fn finish_code(&mut self, idx: usize, e: &Element) {
+    fn finish_code(&mut self, idx: usize) {
         let form = self.nodes[idx].code.form.clone();
         let used = std::mem::take(&mut self.nodes[idx].code_attrs.used);
 
@@ -514,7 +758,7 @@ impl Analyzer<'_> {
         if DOCUMENTED_FORMS.contains(&form.as_str()) && self.nodes[idx].description.is_none() {
             self.warning(
                 "W020",
-                e.id.span,
+                self.nodes[idx].id_span,
                 format!(
                     "`{}` (`form {form}`) belum punya `description`; jelaskan apa tugasnya supaya manusia dan AI tidak menebak",
                     self.nodes[idx].path
@@ -539,11 +783,33 @@ impl Analyzer<'_> {
                 };
                 self.warning(
                     "W021",
-                    e.id.span,
+                    self.nodes[idx].id_span,
                     format!("`form {form}` sebaiknya berada di dalam `code` dengan form {wanted}"),
                 );
             }
         }
+    }
+
+    /// Atribut non-repeatable: E033 kalau dua kali di blok yang sama, E044 kalau sudah diisi
+    /// blok lain (deklarasi asli atau `extend` sebelumnya) dan file ini bukan `amends`.
+    fn first_write(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) -> bool {
+        let key = a.key.name.as_str();
+        if !block_seen.insert(key.to_string()) {
+            self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
+            return false;
+        }
+        if !self.nodes[node].seen_attrs.insert(key.to_string()) && !self.amends {
+            let path = self.nodes[node].path.clone();
+            self.error(
+                "E044",
+                a.key.span,
+                format!(
+                    "`{path}` sudah punya `{key}`; `extend` hanya boleh mengisi atribut yang belum ada (untuk menimpa, pakai file `amends`)"
+                ),
+            );
+            return false;
+        }
+        true
     }
 
     fn one_string(&mut self, a: &Attribute) -> Option<String> {
@@ -617,11 +883,24 @@ impl Analyzer<'_> {
 
     // -- Pass 2: relasi ------------------------------------------------------
 
-    fn relations(&mut self, rels: &[(&Relation, Option<usize>)]) -> Vec<EdgeData> {
+    fn relations(&mut self) -> Vec<EdgeData> {
         let mut edges = Vec::new();
         let mut explicit_ids: HashSet<String> = HashSet::new();
+        let rels = std::mem::take(&mut self.rels);
 
-        for &(r, scope) in rels {
+        'rels: for entry in &rels {
+            let (r, scope) = (entry.rel, entry.scope);
+
+            // Dihapus lewat `remove <id>`: tidak divalidasi ulang, hanya dihitung untuk id default.
+            if let Some(id) = &r.id
+                && self.id_removed(&id.name, entry.seq)
+            {
+                if let (Ok(from), Ok(to)) = (self.lookup(&r.from, scope), self.lookup(&r.to, scope)) {
+                    edges.push(EdgeData::removed(from.node, to.node));
+                }
+                continue;
+            }
+
             let from = self.resolve(&r.from, scope);
             let to = self.resolve(&r.to, scope);
             let attrs = self.relation_attrs(r);
@@ -648,6 +927,21 @@ impl Analyzer<'_> {
             }
 
             let (Some(from), Some(to)) = (from, to) else { continue };
+            for (end, path) in [(from, &r.from), (to, &r.to)] {
+                let Some(removed_at) = self.removed_since(end, entry.seq) else {
+                    continue;
+                };
+                if removed_at > entry.seq {
+                    // Ujungnya dihapus belakangan: relasi ikut hilang, begitu juga step yang merujuknya.
+                    if let Some(id) = &r.id {
+                        self.removed_ids.entry(id.name.clone()).or_insert(removed_at);
+                    }
+                } else {
+                    let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[end].path);
+                    self.error("E020", path.span, msg);
+                }
+                continue 'rels;
+            }
             if structural && (self.nodes[from].kind != Kind::Code || self.nodes[to].kind != Kind::Code) {
                 self.error(
                     "E037",
@@ -694,10 +988,13 @@ impl Analyzer<'_> {
                 description: attrs.description,
                 tags: attrs.tags,
                 span: r.span,
+                explicit: r.id.is_some(),
+                removed: false,
             });
         }
 
-        // Id default `<from>-><to>#<k>`, k dihitung atas semua relasi dengan pasangan sama (SPEC §9).
+        // Id default `<from>-><to>#<k>`, k dihitung atas semua relasi dengan pasangan sama (SPEC §9),
+        // termasuk yang dihapus, supaya id relasi lain tidak bergeser di model turunan.
         let mut counts: HashMap<(usize, usize), usize> = HashMap::new();
         for e in &mut edges {
             let k = counts.entry((e.from, e.to)).or_insert(0);
@@ -706,7 +1003,102 @@ impl Analyzer<'_> {
             }
             *k += 1;
         }
+        edges.retain(|e| !e.removed);
         edges
+    }
+
+    // -- Pass 3: flow (SPEC §12) --------------------------------------------
+
+    fn flows(&mut self, edges: &[EdgeData]) -> Vec<FlowData> {
+        let live: HashSet<&str> = edges.iter().filter(|e| e.explicit).map(|e| e.id.as_str()).collect();
+        let mut seen_ids = HashSet::new();
+        let mut out = Vec::new();
+        let flows = std::mem::take(&mut self.flows);
+
+        for &FlowEntry { flow, seq } in &flows {
+            if self.id_removed(&flow.id.name, seq) {
+                continue;
+            }
+            if !seen_ids.insert(flow.id.name.clone()) {
+                self.error(
+                    "E051",
+                    flow.id.span,
+                    format!("id flow `{}` sudah dipakai", flow.id.name),
+                );
+                continue;
+            }
+            let mut f = FlowData {
+                id: flow.id.name.clone(),
+                name: flow
+                    .name
+                    .as_ref()
+                    .map_or_else(|| flow.id.name.clone(), |n| n.value.clone()),
+                description: None,
+                tags: Vec::new(),
+                steps: Vec::new(),
+                span: flow.span,
+            };
+            let mut seen_attrs = HashSet::new();
+            for stmt in &flow.body {
+                let Stmt::Attribute(a) = stmt else {
+                    self.error("E034", stmt.span(), "blok `flow` hanya berisi `step` dan atribut");
+                    continue;
+                };
+                let key = a.key.name.as_str();
+                if !matches!(key, "step" | "description" | "tags") {
+                    self.error(
+                        "E030",
+                        a.key.span,
+                        format!("atribut `{key}` tidak dikenal di `flow` (yang dikenal: step, description, tags)"),
+                    );
+                    continue;
+                }
+                if key != "step" && !seen_attrs.insert(key) {
+                    self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
+                    continue;
+                }
+                match key {
+                    "description" => f.description = self.one_string(a),
+                    "tags" => f.tags = self.strings(a).unwrap_or_default(),
+                    _ => {
+                        let (edge, label) = match a.values.as_slice() {
+                            [Value::Ident(i)] => (i, None),
+                            [Value::Ident(i), Value::Str(l)] => (i, Some(l.value.clone())),
+                            _ => {
+                                self.error("E032", a.span, "`step` ditulis `step <id-relasi> [\"<keterangan>\"]`");
+                                continue;
+                            }
+                        };
+                        if live.contains(edge.name.as_str()) {
+                            f.steps.push(Step {
+                                edge: edge.name.clone(),
+                                label,
+                            });
+                        } else if self.id_removed(&edge.name, seq) {
+                            self.warning(
+                                "W030",
+                                edge.span,
+                                format!("step `{}` dibuang karena relasinya dihapus", edge.name),
+                            );
+                        } else {
+                            self.error(
+                                "E050",
+                                edge.span,
+                                format!(
+                                    "tidak ada relasi dengan id `{}`; step hanya bisa merujuk relasi yang punya id eksplisit (`{}: a -> b`)",
+                                    edge.name, edge.name
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            if f.steps.is_empty() {
+                self.warning("W031", flow.id.span, format!("flow `{}` tidak punya step", f.id));
+            }
+            out.push(f);
+        }
+        out
     }
 
     fn relation_attrs(&mut self, r: &Relation) -> RelAttrs {
@@ -720,6 +1112,10 @@ impl Analyzer<'_> {
                 }
                 Stmt::Relation(x) => {
                     self.error("E034", x.span, "relasi tidak boleh ditulis di dalam blok relasi");
+                    continue;
+                }
+                other => {
+                    self.error("E034", other.span(), "blok relasi hanya berisi atribut");
                     continue;
                 }
             };
@@ -908,43 +1304,61 @@ impl Analyzer<'_> {
     // -- Resolusi path (SPEC §7) ---------------------------------------------
 
     fn resolve(&mut self, path: &Path, scope: Option<usize>) -> Option<usize> {
+        match self.lookup(path, scope) {
+            Ok(found) => {
+                if !path.absolute {
+                    self.check_shadowing(&path.segments[0], found.found_in, found.first);
+                }
+                Some(found.node)
+            }
+            Err((span, msg)) => {
+                self.error("E020", span, msg);
+                None
+            }
+        }
+    }
+
+    /// Cari elemen tanpa mencatat diagnostik. Elemen yang sudah dihapus tetap ditemukan;
+    /// pemanggil yang memutuskan apa artinya.
+    fn lookup(&self, path: &Path, scope: Option<usize>) -> Result<Found, (Span, String)> {
         let first = &path.segments[0];
         let start = if path.absolute {
-            self.roots.get(&first.name).copied()
+            self.roots.get(&first.name).map(|&n| (n, None))
         } else {
-            self.resolve_first(first, scope)
+            let mut s = scope;
+            loop {
+                if let Some(&n) = self.children_of(s).get(&first.name) {
+                    break Some((n, s));
+                }
+                match s {
+                    Some(n) => s = self.nodes[n].parent,
+                    None => break None,
+                }
+            }
         };
-        let Some(mut cur) = start else {
+        let Some((first_node, found_in)) = start else {
             let msg = if path.absolute {
                 format!("tidak ada elemen top-level bernama `{}`", first.name)
             } else {
                 format!("`{}` tidak ditemukan di scope ini maupun scope di atasnya", first.name)
             };
-            self.error("E020", first.span, msg);
-            return None;
+            return Err((first.span, msg));
         };
+        let mut cur = first_node;
         for seg in &path.segments[1..] {
             match self.nodes[cur].children.get(&seg.name) {
                 Some(&next) => cur = next,
                 None => {
                     let msg = format!("`{}` tidak punya anak bernama `{}`", self.nodes[cur].path, seg.name);
-                    self.error("E020", seg.span, msg);
-                    return None;
+                    return Err((seg.span, msg));
                 }
             }
         }
-        Some(cur)
-    }
-
-    fn resolve_first(&mut self, first: &Ident, scope: Option<usize>) -> Option<usize> {
-        let mut s = scope;
-        loop {
-            if let Some(&found) = self.children_of(s).get(&first.name) {
-                self.check_shadowing(first, s, found);
-                return Some(found);
-            }
-            s = self.nodes[s?].parent;
-        }
+        Ok(Found {
+            node: cur,
+            first: first_node,
+            found_in,
+        })
     }
 
     /// W011: nama yang ditemukan di scope dalam menutupi nama yang sama di scope luar.

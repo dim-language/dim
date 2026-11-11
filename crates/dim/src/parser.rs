@@ -137,9 +137,16 @@ impl Parser<'_> {
                 if let Some(kind) = Kind::from_keyword(&name) {
                     return self.element(kind);
                 }
+                match name.as_str() {
+                    "import" | "amends" => return self.file_ref(name == "amends"),
+                    "extend" => return self.extend(),
+                    "remove" => return self.remove(),
+                    "flow" => return self.flow(),
+                    _ => {}
+                }
                 if FUTURE_KEYWORDS.contains(&name.as_str()) {
                     let span = self.span();
-                    self.error(span, format!("`{name}` dicadangkan dan belum didukung di dim v0.1"));
+                    self.error(span, format!("`{name}` dicadangkan untuk versi berikutnya"));
                     return Err(Failed);
                 }
                 match self.peek2() {
@@ -242,6 +249,49 @@ impl Parser<'_> {
             }),
             has_block,
         ))
+    }
+
+    fn file_ref(&mut self, amends: bool) -> PResult<(Stmt, bool)> {
+        let start = self.bump().span;
+        let Some(path) = self.opt_str() else {
+            return Err(self.expected("path file dalam string, mis. `\"systems/shop.dim\"`"));
+        };
+        let r = FileRef {
+            span: start.to(path.span),
+            path,
+        };
+        Ok((if amends { Stmt::Amends(r) } else { Stmt::Import(r) }, false))
+    }
+
+    fn extend(&mut self) -> PResult<(Stmt, bool)> {
+        let start = self.bump().span;
+        let target = self.path()?;
+        if *self.peek() != Tok::LBrace {
+            return Err(self.expected("`{` setelah path `extend`"));
+        }
+        let body = self.block();
+        let span = start.to(self.prev_span());
+        Ok((Stmt::Extend(Extend { target, body, span }), true))
+    }
+
+    fn remove(&mut self) -> PResult<(Stmt, bool)> {
+        let start = self.bump().span;
+        let target = self.path()?;
+        let span = start.to(self.prev_span());
+        Ok((Stmt::Remove(Remove { target, span }), false))
+    }
+
+    fn flow(&mut self) -> PResult<(Stmt, bool)> {
+        let start = self.bump().span;
+        let id = self.ident("id untuk `flow`")?;
+        self.check_not_reserved(&id);
+        let name = self.opt_str();
+        if *self.peek() != Tok::LBrace {
+            return Err(self.expected("`{` berisi `step`"));
+        }
+        let body = self.block();
+        let span = start.to(self.prev_span());
+        Ok((Stmt::Flow(Flow { id, name, body, span }), true))
     }
 
     fn path(&mut self) -> PResult<Path> {
@@ -385,7 +435,34 @@ mod tests {
 
     #[test]
     fn future_keyword_statement() {
-        assert_eq!(codes("import \"x.dim\"; person a;"), vec!["E001"]);
+        assert_eq!(codes("this; person a;"), vec!["E001"]);
+    }
+
+    #[test]
+    fn composition_statements() {
+        let s = ok(r#"amends "base.dim"; import "a/b.dim"; extend shop.api { tech "Go" } remove ::shop.old;"#);
+        assert!(matches!(&s[0], Stmt::Amends(f) if f.path.value == "base.dim"));
+        assert!(matches!(&s[1], Stmt::Import(f) if f.path.value == "a/b.dim"));
+        let Stmt::Extend(x) = &s[2] else { panic!() };
+        assert_eq!(x.target.display(), "shop.api");
+        assert_eq!(x.body.len(), 1);
+        assert!(matches!(&s[3], Stmt::Remove(r) if r.target.display() == "::shop.old"));
+    }
+
+    #[test]
+    fn flow_statement() {
+        let s = ok(r#"flow checkout "Checkout" { step a; step b "label" }"#);
+        let Stmt::Flow(f) = &s[0] else { panic!() };
+        assert_eq!(f.id.name, "checkout");
+        assert_eq!(f.body.len(), 2);
+    }
+
+    #[test]
+    fn composition_syntax_errors() {
+        assert_eq!(codes("import shop;"), vec!["E001"]);
+        assert_eq!(codes("extend shop;"), vec!["E001"]);
+        assert_eq!(codes("flow f;"), vec!["E001"]);
+        assert_eq!(codes("flow import { }"), vec!["E003"]);
     }
 
     #[test]

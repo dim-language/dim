@@ -32,11 +32,13 @@ impl Kind {
     }
 }
 
-/// Keyword yang dicadangkan untuk versi berikutnya (SPEC §3.5).
-pub const FUTURE_KEYWORDS: &[&str] = &["import", "extend", "amends", "remove", "flow", "this"];
+/// Keyword pembuka statement selain jenis elemen (SPEC §3.5).
+pub const STATEMENT_KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "flow"];
+/// Keyword yang dicadangkan untuk versi berikutnya.
+pub const FUTURE_KEYWORDS: &[&str] = &["this"];
 
 pub fn is_reserved(s: &str) -> bool {
-    Kind::from_keyword(s).is_some() || FUTURE_KEYWORDS.contains(&s)
+    Kind::from_keyword(s).is_some() || STATEMENT_KEYWORDS.contains(&s) || FUTURE_KEYWORDS.contains(&s)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,11 +115,47 @@ pub struct Relation {
     pub span: Span,
 }
 
+/// `import "<path>"` atau `amends "<path>"` (SPEC §11).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileRef {
+    pub path: StrLit,
+    pub span: Span,
+}
+
+/// `extend <path> { … }`: membuka kembali elemen yang sudah dideklarasikan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Extend {
+    pub target: Path,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
+/// `remove <path>`: menghapus elemen, relasi, atau flow (hanya di file `amends`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remove {
+    pub target: Path,
+    pub span: Span,
+}
+
+/// `flow <id> ["nama"] { step …; }` (SPEC §12).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flow {
+    pub id: Ident,
+    pub name: Option<StrLit>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Element(Element),
     Relation(Relation),
     Attribute(Attribute),
+    Import(FileRef),
+    Amends(FileRef),
+    Extend(Extend),
+    Remove(Remove),
+    Flow(Flow),
 }
 
 impl Stmt {
@@ -126,6 +164,10 @@ impl Stmt {
             Stmt::Element(e) => e.span,
             Stmt::Relation(r) => r.span,
             Stmt::Attribute(a) => a.span,
+            Stmt::Import(f) | Stmt::Amends(f) => f.span,
+            Stmt::Extend(x) => x.span,
+            Stmt::Remove(x) => x.span,
+            Stmt::Flow(f) => f.span,
         }
     }
 }

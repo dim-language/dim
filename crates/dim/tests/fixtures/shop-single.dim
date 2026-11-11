@@ -1,4 +1,4 @@
-// Contoh lengkap. Versi ringkasnya ada di spesifikasi bahasa §2; level kode memakai fitur v0.2.
+// Fixture test: contoh satu file dari v0.2. Contoh terbaru ada di examples/shop/.
 
 person customer "Customer" {
   description "Belanja online";

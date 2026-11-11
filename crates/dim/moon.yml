@@ -4,6 +4,6 @@ layer: 'library'
 stack: 'backend'
 tasks:
   test:
-    # tests/spec.rs memakai examples/shop.dim sebagai fixture.
+    # tests/composition.rs mengompilasi contoh di examples/shop/.
     inputs:
       - '/examples/**/*'
