@@ -22,6 +22,8 @@ dim adalah peta arsitektur yang bisa di-zoom. Situsnya dibuat seperti peta cetak
 | Batas wilayah (elemen yang sedang dibuka) digambar **garis putus-putus**; tempat (elemen tertutup) digambar **kotak solid** | Konvensi peta: batas administratif putus-putus, tempat solid. Ini membedakan "wilayah yang sedang kamu masuki" dari "tempat yang bisa dibuka". |
 | Label jenis elemen (`system`, `container`, ...) ditulis small caps dengan tracking ringan | Konvensi label kelas fitur di peta. Hanya dipakai di label jenis pada peta zoom, tidak di heading. |
 
+**Logo** (`public/favicon.svg`, `public/apple-touch-icon.png`): satu tempat (kotak solid) di dalam wilayah yang terbuka (empat sudut batas, seperti tanda potong di peta cetak), dengan satu rute vermilion yang keluar lewat celah sudut menuju tempat lain. Ini inti dim dalam satu gambar: elemen bersarang, dan relasi boleh menyeberang level. Warna mengikuti palet; versi SVG berganti ke "peta malam" lewat `prefers-color-scheme`. Judul situs di header tetap teks "dim".
+
 **Motif identitas:** skala zoom Z1–Z4 (Sistem, Container, Komponen, Kode), dipakai sebagai kontrol di peta zoom dan sebagai bahasa di konten ("di Z2 kelihatan...").
 
 ## Tipografi
@@ -51,4 +53,4 @@ Semua pasangan teks/latar, termasuk warna token di blok kode, lolos WCAG AA. Dic
 
 ## Yang sengaja tidak dipakai
 
-Gradien, glow, glassmorphism, background grid, ilustrasi generik, logo buatan (judul situs ditulis sebagai teks "dim", dan favicon hanya huruf "d" sebagai placeholder, sampai ada logo resmi), statistik, testimoni, dan bingkai jendela terminal palsu di blok kode.
+Gradien, glow, glassmorphism, background grid, ilustrasi generik, statistik, testimoni, dan bingkai jendela terminal palsu di blok kode.

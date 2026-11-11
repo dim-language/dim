@@ -13,6 +13,7 @@ export default defineConfig({
 		starlight({
 			title: 'dim',
 			description: 'Bahasa untuk menulis arsitektur software sebagai satu peta yang bisa di-zoom.',
+			head: [{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } }],
 			locales: {
 				root: { label: 'Bahasa Indonesia', lang: 'id' },
 			},

@@ -1,5 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Placeholder: huruf "d" dari nama produk, sampai ada logo resmi (lihat DESIGN.md). -->
-  <rect width="32" height="32" rx="4" fill="#f5f1e6"/>
-  <text x="16" y="24" text-anchor="middle" font-family="Georgia, 'Source Serif 4', serif" font-size="24" font-weight="600" fill="#15232b">d</text>
+  <!--
+    Logo dim: satu "tempat" (kotak solid) di dalam "wilayah" yang terbuka (sudut batas),
+    dengan satu rute vermilion yang keluar menembus batas ke tempat lain.
+    Artinya: elemen bersarang, dan relasi boleh menyeberang level. Lihat apps/docs/DESIGN.md.
+  -->
+  <style>
+    .paper { fill: #f5f1e6; }
+    .ink { fill: #15232b; }
+    .edge { stroke: #15232b; }
+    .route { stroke: #b23a16; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #10181d; }
+      .ink { fill: #f7f3e8; }
+      .edge { stroke: #f7f3e8; }
+      .route { stroke: #f0997a; }
+    }
+  </style>
+  <rect class="paper" width="32" height="32" rx="6"/>
+  <!-- Wilayah: empat sudut batas. Celah di sudut kanan bawah adalah tempat rute keluar. -->
+  <path class="edge" fill="none" stroke-width="2" stroke-linecap="square"
+        d="M4 9V4H9 M16 4H21V9 M4 16V21H9"/>
+  <!-- Tempat di dalam wilayah. -->
+  <rect class="ink" x="7.5" y="7.5" width="8" height="8" rx="1"/>
+  <!-- Rute yang menembus batas. -->
+  <path class="route" fill="none" stroke-width="2.6" stroke-linecap="round" d="M15.5 15.5L23 23"/>
+  <!-- Tempat di luar wilayah. -->
+  <rect class="ink" x="21.5" y="21.5" width="7" height="7" rx="1"/>
 </svg>
