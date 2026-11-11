@@ -42,7 +42,13 @@ pub struct Token {
 /// Memecah sumber jadi token. Selalu diakhiri `Tok::Eof`.
 /// Kesalahan dicatat ke `diags`, lalu lexer lanjut supaya error berikutnya tetap terdeteksi.
 pub fn lex(file: u32, src: &str, diags: &mut Vec<Diagnostic>) -> Vec<Token> {
-    let mut lx = Lexer { file, src, pos: 0, diags, tokens: Vec::new() };
+    let mut lx = Lexer {
+        file,
+        src,
+        pos: 0,
+        diags,
+        tokens: Vec::new(),
+    };
     lx.run();
     lx.tokens
 }
@@ -125,7 +131,10 @@ impl Lexer<'_, '_> {
             }
         }
         let end = self.src.len();
-        self.tokens.push(Token { tok: Tok::Eof, span: Span::new(self.file, end, end) });
+        self.tokens.push(Token {
+            tok: Tok::Eof,
+            span: Span::new(self.file, end, end),
+        });
     }
 
     fn single(&mut self, tok: Tok) {
@@ -242,12 +251,18 @@ impl Lexer<'_, '_> {
         loop {
             if self.pos >= self.src.len() {
                 let span = Span::new(self.file, start, start + 3);
-                self.error("E002", span, "string multi-baris tidak ditutup (`\"\"\"` penutup tidak ditemukan)");
+                self.error(
+                    "E002",
+                    span,
+                    "string multi-baris tidak ditutup (`\"\"\"` penutup tidak ditemukan)",
+                );
                 self.push(Tok::Str(String::new()), start);
                 return;
             }
             let line_start = self.pos;
-            let line_end = self.src[line_start..].find('\n').map_or(self.src.len(), |i| line_start + i);
+            let line_end = self.src[line_start..]
+                .find('\n')
+                .map_or(self.src.len(), |i| line_start + i);
             let line = self.src[line_start..line_end].trim_end_matches('\r');
             let trimmed = line.trim_start_matches([' ', '\t']);
             if trimmed.starts_with("\"\"\"") {

@@ -168,7 +168,10 @@ impl Parser<'_> {
             self.diags.push(Diagnostic::error(
                 "E003",
                 id.span,
-                format!("`{}` adalah keyword reserved dan tidak boleh dipakai sebagai id", id.name),
+                format!(
+                    "`{}` adalah keyword reserved dan tidak boleh dipakai sebagai id",
+                    id.name
+                ),
             ));
         }
     }
@@ -187,9 +190,22 @@ impl Parser<'_> {
         let id = self.ident(&format!("id untuk `{}`", kind.as_str()))?;
         self.check_not_reserved(&id);
         let name = self.opt_str();
-        let (body, has_block) = if *self.peek() == Tok::LBrace { (self.block(), true) } else { (Vec::new(), false) };
+        let (body, has_block) = if *self.peek() == Tok::LBrace {
+            (self.block(), true)
+        } else {
+            (Vec::new(), false)
+        };
         let span = start.to(self.prev_span());
-        Ok((Stmt::Element(Element { kind, id, name, body, span }), has_block))
+        Ok((
+            Stmt::Element(Element {
+                kind,
+                id,
+                name,
+                body,
+                span,
+            }),
+            has_block,
+        ))
     }
 
     fn relation(&mut self) -> PResult<(Stmt, bool)> {
@@ -209,9 +225,23 @@ impl Parser<'_> {
         self.bump();
         let to = self.path()?;
         let label = self.opt_str();
-        let (body, has_block) = if *self.peek() == Tok::LBrace { (self.block(), true) } else { (Vec::new(), false) };
+        let (body, has_block) = if *self.peek() == Tok::LBrace {
+            (self.block(), true)
+        } else {
+            (Vec::new(), false)
+        };
         let span = start.to(self.prev_span());
-        Ok((Stmt::Relation(Relation { id, from, to, label, body, span }), has_block))
+        Ok((
+            Stmt::Relation(Relation {
+                id,
+                from,
+                to,
+                label,
+                body,
+                span,
+            }),
+            has_block,
+        ))
     }
 
     fn path(&mut self) -> PResult<Path> {
@@ -228,12 +258,18 @@ impl Parser<'_> {
             segments.push(self.ident("nama elemen setelah `.`")?);
         }
         let span = start.to(self.prev_span());
-        Ok(Path { absolute, segments, span })
+        Ok(Path {
+            absolute,
+            segments,
+            span,
+        })
     }
 
     fn attribute(&mut self) -> Attribute {
         let tok = self.bump();
-        let Tok::Ident(name) = tok.tok else { unreachable!("attribute() dipanggil tanpa ident") };
+        let Tok::Ident(name) = tok.tok else {
+            unreachable!("attribute() dipanggil tanpa ident")
+        };
         let key = Ident { name, span: tok.span };
         let mut values = Vec::new();
         loop {

@@ -1,4 +1,4 @@
-//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `SPEC.md`.
+//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `docs/spec.md` di root repo.
 
 pub mod ast;
 pub mod diag;
@@ -24,7 +24,11 @@ impl Output {
 
     /// Semua diagnostik dalam format terminal.
     pub fn render_diagnostics(&self) -> String {
-        self.diagnostics.iter().map(|d| diag::render(d, &self.files[d.span.file as usize])).collect::<Vec<_>>().join("\n")
+        self.diagnostics
+            .iter()
+            .map(|d| diag::render(d, &self.files[d.span.file as usize]))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
@@ -36,5 +40,9 @@ pub fn compile(name: &str, text: &str) -> Output {
     let stmts = parser::parse(tokens, &mut diagnostics);
     let model = model::analyze(&stmts, &files, &mut diagnostics);
     diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
-    Output { model, diagnostics, files }
+    Output {
+        model,
+        diagnostics,
+        files,
+    }
 }

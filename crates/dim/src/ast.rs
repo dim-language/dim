@@ -55,7 +55,12 @@ pub struct Path {
 impl Path {
     /// Path seperti ditulis di sumber, mis. `::shop.db`.
     pub fn display(&self) -> String {
-        let joined = self.segments.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(".");
+        let joined = self
+            .segments
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
         if self.absolute { format!("::{joined}") } else { joined }
     }
 }

@@ -9,7 +9,9 @@ use crate::diag::{Diagnostic, SourceFile, Span};
 
 pub const VERSION: &str = "0.1";
 
-const KNOWN_SHAPES: &[&str] = &["box", "person", "database", "queue", "browser", "mobile", "folder", "cylinder"];
+const KNOWN_SHAPES: &[&str] = &[
+    "box", "person", "database", "queue", "browser", "mobile", "folder", "cylinder",
+];
 const KNOWN_OPS: &[&str] = &["use", "call", "read", "write", "publish", "subscribe"];
 
 // ---------------------------------------------------------------------------
@@ -88,7 +90,13 @@ fn span_out(files: &[SourceFile], span: Span) -> SpanOut {
     let file = &files[span.file as usize];
     let (line, col) = file.line_col(span.start);
     let (end_line, end_col) = file.line_col(span.end);
-    SpanOut { file: file.name.clone(), line, col, end_line, end_col }
+    SpanOut {
+        file: file.name.clone(),
+        line,
+        col,
+        end_line,
+        end_col,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -97,7 +105,11 @@ fn span_out(files: &[SourceFile], span: Span) -> SpanOut {
 
 /// Bangun model dari AST. Mengembalikan `None` kalau ada error (warning tidak menggagalkan).
 pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>) -> Option<Model> {
-    let mut a = Analyzer { nodes: Vec::new(), roots: HashMap::new(), diags };
+    let mut a = Analyzer {
+        nodes: Vec::new(),
+        roots: HashMap::new(),
+        diags,
+    };
     let mut rels = Vec::new();
     a.walk(stmts, None, &mut rels);
     let edges = a.relations(&rels);
@@ -140,7 +152,11 @@ pub fn analyze(stmts: &[Stmt], files: &[SourceFile], diags: &mut Vec<Diagnostic>
         })
         .collect();
 
-    Some(Model { version: VERSION, nodes, edges })
+    Some(Model {
+        version: VERSION,
+        nodes,
+        edges,
+    })
 }
 
 struct NodeData {
@@ -244,7 +260,11 @@ impl Analyzer<'_> {
 
         if let Some(&existing) = self.children_of(parent).get(&e.id.name) {
             let path = self.nodes[existing].path.clone();
-            self.error("E011", e.id.span, format!("id `{}` sudah dipakai oleh `{path}` di parent yang sama", e.id.name));
+            self.error(
+                "E011",
+                e.id.span,
+                format!("id `{}` sudah dipakai oleh `{path}` di parent yang sama", e.id.name),
+            );
             return;
         }
 
@@ -282,7 +302,11 @@ impl Analyzer<'_> {
         match key {
             "description" | "tech" | "tags" | "shape" | "external" | "ui" => {}
             "op" | "data" => {
-                return self.error("E031", a.key.span, format!("atribut `{key}` hanya berlaku untuk relasi"));
+                return self.error(
+                    "E031",
+                    a.key.span,
+                    format!("atribut `{key}` hanya berlaku untuk relasi"),
+                );
             }
             _ => return self.error("E030", a.key.span, format!("atribut `{key}` tidak dikenal")),
         }
@@ -316,7 +340,11 @@ impl Analyzer<'_> {
                         self.warning(
                             "W001",
                             v.span,
-                            format!("shape `{}` tidak dikenal, dipakai `box` (dikenal: {})", v.name, KNOWN_SHAPES.join(", ")),
+                            format!(
+                                "shape `{}` tidak dikenal, dipakai `box` (dikenal: {})",
+                                v.name,
+                                KNOWN_SHAPES.join(", ")
+                            ),
                         );
                     }
                 }
@@ -331,7 +359,10 @@ impl Analyzer<'_> {
                     return self.error(
                         "E031",
                         a.key.span,
-                        format!("atribut `ui` hanya berlaku untuk `container` dan `component`, bukan `{}`", kind.as_str()),
+                        format!(
+                            "atribut `ui` hanya berlaku untuk `container` dan `component`, bukan `{}`",
+                            kind.as_str()
+                        ),
                     );
                 }
                 if self.flag(a) {
@@ -346,7 +377,11 @@ impl Analyzer<'_> {
         match a.values.as_slice() {
             [Value::Str(s)] => Some(s.value.clone()),
             _ => {
-                self.error("E032", a.span, format!("atribut `{}` butuh tepat satu string", a.key.name));
+                self.error(
+                    "E032",
+                    a.span,
+                    format!("atribut `{}` butuh tepat satu string", a.key.name),
+                );
                 None
             }
         }
@@ -356,19 +391,39 @@ impl Analyzer<'_> {
         match a.values.as_slice() {
             [Value::Ident(i)] => Some(i.clone()),
             _ => {
-                self.error("E032", a.span, format!("atribut `{}` butuh tepat satu nilai berupa nama (tanpa kutip)", a.key.name));
+                self.error(
+                    "E032",
+                    a.span,
+                    format!(
+                        "atribut `{}` butuh tepat satu nilai berupa nama (tanpa kutip)",
+                        a.key.name
+                    ),
+                );
                 None
             }
         }
     }
 
     fn strings(&mut self, a: &Attribute) -> Option<Vec<String>> {
-        let all: Option<Vec<String>> =
-            a.values.iter().map(|v| if let Value::Str(s) = v { Some(s.value.clone()) } else { None }).collect();
+        let all: Option<Vec<String>> = a
+            .values
+            .iter()
+            .map(|v| {
+                if let Value::Str(s) = v {
+                    Some(s.value.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
         match all {
             Some(v) if !v.is_empty() => Some(v),
             _ => {
-                self.error("E032", a.span, format!("atribut `{}` butuh satu atau lebih string", a.key.name));
+                self.error(
+                    "E032",
+                    a.span,
+                    format!("atribut `{}` butuh satu atau lebih string", a.key.name),
+                );
                 None
             }
         }
@@ -378,7 +433,11 @@ impl Analyzer<'_> {
         if a.values.is_empty() {
             true
         } else {
-            self.error("E032", a.span, format!("atribut `{}` adalah flag dan tidak menerima nilai", a.key.name));
+            self.error(
+                "E032",
+                a.span,
+                format!("atribut `{}` adalah flag dan tidak menerima nilai", a.key.name),
+            );
             false
         }
     }
@@ -405,7 +464,11 @@ impl Analyzer<'_> {
 
             let (Some(from), Some(to)) = (from, to) else { continue };
             if from == to {
-                self.error("E021", r.span, format!("relasi ke diri sendiri (`{}`)", self.nodes[from].path));
+                self.error(
+                    "E021",
+                    r.span,
+                    format!("relasi ke diri sendiri (`{}`)", self.nodes[from].path),
+                );
                 continue;
             }
             if self.is_ancestor(from, to) || self.is_ancestor(to, from) {
@@ -466,7 +529,11 @@ impl Analyzer<'_> {
             match key {
                 "op" | "data" | "tech" | "description" | "tags" => {}
                 "shape" | "external" | "ui" => {
-                    self.error("E031", a.key.span, format!("atribut `{key}` hanya berlaku untuk elemen"));
+                    self.error(
+                        "E031",
+                        a.key.span,
+                        format!("atribut `{key}` hanya berlaku untuk elemen"),
+                    );
                     continue;
                 }
                 _ => {
@@ -508,7 +575,11 @@ impl Analyzer<'_> {
     /// `data [push|pull] "payload"...` (SPEC §6.3).
     fn data_attr(&mut self, a: &Attribute) -> Option<DataAttr> {
         if a.values.is_empty() {
-            self.error("E032", a.span, "`data` butuh arah (`push`/`pull`), payload, atau keduanya");
+            self.error(
+                "E032",
+                a.span,
+                "`data` butuh arah (`push`/`pull`), payload, atau keduanya",
+            );
             return None;
         }
         let mut dir = None;
@@ -520,7 +591,11 @@ impl Analyzer<'_> {
                     "push" => dir = Some((Dir::Push, id.span)),
                     "pull" => dir = Some((Dir::Pull, id.span)),
                     other => {
-                        self.error("E032", id.span, format!("arah data harus `push` atau `pull`, bukan `{other}`"));
+                        self.error(
+                            "E032",
+                            id.span,
+                            format!("arah data harus `push` atau `pull`, bukan `{other}`"),
+                        );
                         ok = false;
                     }
                 },
@@ -528,30 +603,53 @@ impl Analyzer<'_> {
                     self.error(
                         "E032",
                         id.span,
-                        format!("payload `data` harus string (tulis \"{}\"), dan arah hanya boleh di posisi pertama", id.name),
+                        format!(
+                            "payload `data` harus string (tulis \"{}\"), dan arah hanya boleh di posisi pertama",
+                            id.name
+                        ),
                     );
                     ok = false;
                 }
                 Value::Str(s) => payload.push(s.value.clone()),
             }
         }
-        ok.then_some(DataAttr { dir, payload, span: a.span })
+        ok.then_some(DataAttr {
+            dir,
+            payload,
+            span: a.span,
+        })
     }
 
     fn resolve_data(&mut self, op: &str, attrs: &RelAttrs) -> Vec<DataFlow> {
         let default = default_dir(op);
         if attrs.data.is_empty() {
-            return default.map(|dir| vec![DataFlow { dir, payload: Vec::new() }]).unwrap_or_default();
+            return default
+                .map(|dir| {
+                    vec![DataFlow {
+                        dir,
+                        payload: Vec::new(),
+                    }]
+                })
+                .unwrap_or_default();
         }
         let mut out = Vec::new();
-        for DataAttr { dir: explicit, payload, span } in &attrs.data {
+        for DataAttr {
+            dir: explicit,
+            payload,
+            span,
+        } in &attrs.data
+        {
             let dir = match (explicit, default) {
                 (Some((d, dspan)), Some(def)) => {
                     if *d != def {
                         self.warning(
                             "W003",
                             *dspan,
-                            format!("arah `{}` bertentangan dengan `op {op}` (defaultnya `{}`)", d.as_str(), def.as_str()),
+                            format!(
+                                "arah `{}` bertentangan dengan `op {op}` (defaultnya `{}`)",
+                                d.as_str(),
+                                def.as_str()
+                            ),
                         );
                     }
                     *d
@@ -562,12 +660,17 @@ impl Analyzer<'_> {
                     self.error(
                         "E035",
                         *span,
-                        format!("arah `data` wajib ditulis (`push` atau `pull`) karena `op {op}` tidak punya arah default"),
+                        format!(
+                            "arah `data` wajib ditulis (`push` atau `pull`) karena `op {op}` tidak punya arah default"
+                        ),
                     );
                     continue;
                 }
             };
-            out.push(DataFlow { dir, payload: payload.clone() });
+            out.push(DataFlow {
+                dir,
+                payload: payload.clone(),
+            });
         }
         out
     }

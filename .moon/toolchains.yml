@@ -1,0 +1,4 @@
+$schema: './cache/schemas/toolchains.json'
+rust:
+  # Versi diambil dari .prototools, lalu disinkronkan ke rust-toolchain.toml.
+  syncToolchainConfig: true

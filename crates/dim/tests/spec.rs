@@ -1,9 +1,9 @@
-//! Test integrasi terhadap SPEC.md: setiap aturan normatif dan setiap kode diagnostik.
+//! Test integrasi terhadap docs/spec.md: setiap aturan normatif dan setiap kode diagnostik.
 
 use dim::compile;
 use dim::model::{Dir, Model};
 
-const SHOP: &str = include_str!("../examples/shop.dim");
+const SHOP: &str = include_str!("../../../examples/shop.dim");
 
 fn model(src: &str) -> Model {
     let out = compile("test.dim", src);
@@ -74,7 +74,10 @@ fn shop_node_fields() {
     assert_eq!(web.tech.as_deref(), Some("Next.js"));
 
     let api = node("shop.api");
-    assert_eq!(api.description.as_deref(), Some("Backend utama.\nMenangani checkout dan order."));
+    assert_eq!(
+        api.description.as_deref(),
+        Some("Backend utama.\nMenangani checkout dan order.")
+    );
 
     let db = node("shop.db");
     assert_eq!(db.shape, "database");
@@ -130,7 +133,19 @@ fn json_shape_matches_spec() {
     assert_eq!(v["version"], "0.1");
 
     let node = &v["nodes"][0];
-    for key in ["id", "kind", "name", "parent", "description", "tech", "shape", "tags", "external", "ui", "span"] {
+    for key in [
+        "id",
+        "kind",
+        "name",
+        "parent",
+        "description",
+        "tech",
+        "shape",
+        "tags",
+        "external",
+        "ui",
+        "span",
+    ] {
         assert!(node.get(key).is_some(), "node tidak punya field `{key}`");
     }
     assert!(node["tech"].is_null(), "field opsional harus null, bukan hilang");
@@ -143,10 +158,24 @@ fn json_shape_matches_spec() {
     }
 
     let edge = &v["edges"][4];
-    for key in ["id", "from", "to", "label", "op", "data", "tech", "description", "tags", "span"] {
+    for key in [
+        "id",
+        "from",
+        "to",
+        "label",
+        "op",
+        "data",
+        "tech",
+        "description",
+        "tags",
+        "span",
+    ] {
         assert!(edge.get(key).is_some(), "edge tidak punya field `{key}`");
     }
-    assert_eq!(edge["data"], serde_json::json!([{ "dir": "pull", "payload": ["Order"] }]));
+    assert_eq!(
+        edge["data"],
+        serde_json::json!([{ "dir": "pull", "payload": ["Order"] }])
+    );
 }
 
 #[test]
@@ -170,7 +199,8 @@ fn name_defaults_to_id() {
 #[test]
 fn whitespace_insensitive() {
     let a = model("system s { container a; container b; a -> b \"x\" { op call; data push } }");
-    let b = model("system s\n{\n container a\n ;\n container b;\n a\n ->\n b\n \"x\"\n {\n op call;\n data push\n }\n}");
+    let b =
+        model("system s\n{\n container a\n ;\n container b;\n a\n ->\n b\n \"x\"\n {\n op call;\n data push\n }\n}");
     assert_eq!(a.edges[0].id, b.edges[0].id);
     assert_eq!(a.nodes.len(), b.nodes.len());
 }
@@ -231,7 +261,10 @@ fn same_id_under_different_parents() {
 #[test]
 fn e030_unknown_attribute() {
     assert_codes("system s { desciption \"x\"; }", &["E030"]);
-    assert_codes("system s { container a; container b; a -> b { colour \"red\" } }", &["E030"]);
+    assert_codes(
+        "system s { container a; container b; a -> b { colour \"red\" } }",
+        &["E030"],
+    );
 }
 
 #[test]
@@ -255,13 +288,19 @@ fn e032_wrong_values() {
 #[test]
 fn e033_duplicate_attribute() {
     assert_codes("system s { tech \"a\"; tech \"b\"; }", &["E033"]);
-    assert_codes("system s { container a; container b; a -> b { op read; op write } }", &["E033"]);
+    assert_codes(
+        "system s { container a; container b; a -> b { op read; op write } }",
+        &["E033"],
+    );
 }
 
 #[test]
 fn e034_misplaced_statement() {
     assert_codes("tech \"x\";", &["E034"]);
-    assert_codes("system s { container a; container b; a -> b { container c; } }", &["E034"]);
+    assert_codes(
+        "system s { container a; container b; a -> b { container c; } }",
+        &["E034"],
+    );
     assert_codes("system s { container a; container b; a -> b { a -> b } }", &["E034"]);
 }
 
@@ -294,7 +333,11 @@ fn w002_unknown_op_is_kept() {
 const AB: &str = "system s { container a; container b; }\n";
 
 fn edge_data(rel: &str) -> Vec<(Dir, Vec<String>)> {
-    model(&format!("{AB}{rel}")).edges[0].data.iter().map(|d| (d.dir, d.payload.clone())).collect()
+    model(&format!("{AB}{rel}")).edges[0]
+        .data
+        .iter()
+        .map(|d| (d.dir, d.payload.clone()))
+        .collect()
 }
 
 #[test]
@@ -302,7 +345,10 @@ fn data_default_direction_from_op() {
     assert_eq!(edge_data("s.a -> s.b { op read }"), [(Dir::Pull, vec![])]);
     assert_eq!(edge_data("s.a -> s.b { op subscribe }"), [(Dir::Pull, vec![])]);
     assert_eq!(edge_data("s.a -> s.b { op write }"), [(Dir::Push, vec![])]);
-    assert_eq!(edge_data("s.a -> s.b { op publish; data \"Event\" }"), [(Dir::Push, vec!["Event".into()])]);
+    assert_eq!(
+        edge_data("s.a -> s.b { op publish; data \"Event\" }"),
+        [(Dir::Push, vec!["Event".into()])]
+    );
 }
 
 #[test]
@@ -315,7 +361,10 @@ fn data_without_op_default_is_empty() {
 fn data_multiple_entries() {
     assert_eq!(
         edge_data("s.a -> s.b { op call; data push \"Req\" \"Meta\"; data pull \"Res\" }"),
-        [(Dir::Push, vec!["Req".into(), "Meta".into()]), (Dir::Pull, vec!["Res".into()])]
+        [
+            (Dir::Push, vec!["Req".into(), "Meta".into()]),
+            (Dir::Pull, vec!["Res".into()])
+        ]
     );
 }
 
@@ -401,7 +450,10 @@ fn e020_unresolved() {
     assert_codes(&format!("{AB}x -> s.a;"), &["E020"]);
     assert_codes(&format!("{AB}s.a -> ::a;"), &["E020"]);
     // Tidak ada pencarian ulang ke atas di tengah path.
-    assert_codes("system s { container a { component x; } container b; } s.b.a -> s.a;", &["E020"]);
+    assert_codes(
+        "system s { container a { component x; } container b; } s.b.a -> s.a;",
+        &["E020"],
+    );
 }
 
 #[test]
@@ -421,7 +473,9 @@ fn e022_ancestor_relation() {
 
 #[test]
 fn default_edge_ids_count_same_pair() {
-    let m = model(&format!("{AB}s.a -> s.b \"1\"; x: s.a -> s.b \"2\"; s.b -> s.a; s.a -> s.b \"3\";"));
+    let m = model(&format!(
+        "{AB}s.a -> s.b \"1\"; x: s.a -> s.b \"2\"; s.b -> s.a; s.a -> s.b \"3\";"
+    ));
     let ids: Vec<_> = m.edges.iter().map(|e| e.id.as_str()).collect();
     assert_eq!(ids, ["s.a->s.b#0", "x", "s.b->s.a#0", "s.a->s.b#2"]);
 }
@@ -458,7 +512,10 @@ fn w010_person_to_non_ui() {
 
 #[test]
 fn w010_ui_on_component() {
-    assert_codes("person p; system s { container c { component page { ui; } } } p -> s.c.page;", &[]);
+    assert_codes(
+        "person p; system s { container c { component page { ui; } } } p -> s.c.page;",
+        &[],
+    );
 }
 
 // ---------------------------------------------------------------------------

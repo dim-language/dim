@@ -15,7 +15,11 @@ impl Span {
 
     /// Span dari awal `self` sampai akhir `other`.
     pub fn to(self, other: Span) -> Span {
-        Span { file: self.file, start: self.start, end: other.end }
+        Span {
+            file: self.file,
+            start: self.start,
+            end: other.end,
+        }
     }
 }
 
@@ -35,11 +39,21 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     pub fn error(code: &'static str, span: Span, message: impl Into<String>) -> Self {
-        Diagnostic { severity: Severity::Error, code, message: message.into(), span }
+        Diagnostic {
+            severity: Severity::Error,
+            code,
+            message: message.into(),
+            span,
+        }
     }
 
     pub fn warning(code: &'static str, span: Span, message: impl Into<String>) -> Self {
-        Diagnostic { severity: Severity::Warning, code, message: message.into(), span }
+        Diagnostic {
+            severity: Severity::Warning,
+            code,
+            message: message.into(),
+            span,
+        }
     }
 
     pub fn is_error(&self) -> bool {
@@ -58,7 +72,11 @@ impl SourceFile {
         let text = text.into();
         let mut line_starts = vec![0];
         line_starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
-        SourceFile { name: name.into(), text, line_starts }
+        SourceFile {
+            name: name.into(),
+            text,
+            line_starts,
+        }
     }
 
     /// Baris dan kolom (mulai dari 1, kolom dihitung per karakter) untuk offset byte.
@@ -88,7 +106,11 @@ pub fn render(diag: &Diagnostic, file: &SourceFile) -> String {
     let (line, col) = file.line_col(diag.span.start);
     let (end_line, end_col) = file.line_col(diag.span.end);
     let text = file.line_text(line);
-    let width = if end_line == line { end_col.saturating_sub(col).max(1) } else { 1 };
+    let width = if end_line == line {
+        end_col.saturating_sub(col).max(1)
+    } else {
+        1
+    };
     let gutter = line.to_string().len();
 
     let mut out = String::new();

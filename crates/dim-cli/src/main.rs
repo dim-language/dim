@@ -36,7 +36,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let name = Path::new(path).file_name().map_or(path.as_str(), |n| n.to_str().unwrap_or(path));
+    let name = Path::new(path)
+        .file_name()
+        .map_or(path.as_str(), |n| n.to_str().unwrap_or(path));
     let out = dim::compile(name, &text);
 
     if !out.diagnostics.is_empty() {
@@ -48,7 +50,11 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     if emit_json {
-        let json = if compact { serde_json::to_string(&model) } else { serde_json::to_string_pretty(&model) };
+        let json = if compact {
+            serde_json::to_string(&model)
+        } else {
+            serde_json::to_string_pretty(&model)
+        };
         println!("{}", json.expect("model selalu bisa diserialisasi"));
     } else {
         eprintln!("ok: {} elemen, {} relasi", model.nodes.len(), model.edges.len());

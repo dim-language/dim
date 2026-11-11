@@ -1,0 +1,9 @@
+$schema: '../../.moon/cache/schemas/project.json'
+language: 'rust'
+layer: 'library'
+stack: 'backend'
+tasks:
+  test:
+    # tests/spec.rs memakai examples/shop.dim sebagai fixture.
+    inputs:
+      - '/examples/**/*'
