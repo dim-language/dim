@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="id">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>dim editor</title>
+		<meta name="description" content="Tulis model arsitektur dim dan lihat peta zoom-nya langsung." />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<script>
+			// Tema dipasang sebelum render pertama supaya tidak berkedip. Nilai: auto | light | dark.
+			try {
+				const t = localStorage.getItem('dim-editor:theme');
+				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+			} catch {}
+		</script>
+		<script type="module" src="/src/main.ts"></script>
+	</head>
+	<body>
+		<div class="app" id="app" data-tab="peta">
+			<header class="topbar">
+				<h1 class="brand">
+					<!-- Logo dim (apps/docs/DESIGN.md): tempat di dalam wilayah, satu rute vermilion menembus batas. -->
+					<svg class="brand-logo" viewBox="2 2 28 28" width="28" height="28" aria-hidden="true" focusable="false">
+						<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" d="M4 9V4H9 M16 4H21V9 M4 16V21H9" />
+						<rect fill="currentColor" x="7.5" y="7.5" width="8" height="8" rx="1" />
+						<path class="brand-route" fill="none" stroke-width="2.6" stroke-linecap="round" d="M15.5 15.5L23 23" />
+						<rect fill="currentColor" x="21.5" y="21.5" width="7" height="7" rx="1" />
+					</svg>
+					<span>dim</span>
+					<span class="brand-sub">editor</span>
+				</h1>
+				<div class="field file-field">
+					<label for="file-name">File</label>
+					<input id="file-name" type="text" spellcheck="false" autocomplete="off" />
+				</div>
+				<div class="topbar-actions">
+					<button type="button" class="btn" id="load-example">Muat contoh</button>
+					<button type="button" class="btn" id="download">Unduh .dim</button>
+					<div class="field">
+						<label for="theme">Tema</label>
+						<select id="theme">
+							<option value="auto">Otomatis</option>
+							<option value="light">Terang</option>
+							<option value="dark">Gelap</option>
+						</select>
+					</div>
+				</div>
+			</header>
+
+			<div class="tabs" role="tablist" aria-label="Tampilan editor">
+				<button type="button" role="tab" class="tab" id="tab-kode" aria-controls="code-panel" aria-selected="false" tabindex="-1">Kode</button>
+				<button type="button" role="tab" class="tab" id="tab-peta" aria-controls="canvas-area" aria-selected="true">Peta</button>
+			</div>
+
+			<main class="workspace zm-map" id="workspace">
+				<section class="panel code-panel" id="code-panel" aria-labelledby="code-title">
+					<div class="panel-head">
+						<h2 id="code-title">Kode</h2>
+						<label class="switch">
+							<input type="checkbox" role="switch" id="auto-update" />
+							<span>Perbarui otomatis</span>
+						</label>
+						<a class="link" id="docs-link" target="_blank" rel="noopener" hidden>Dokumentasi</a>
+						<button type="button" class="btn icon-btn close-code" id="code-close" aria-label="Tutup panel kode"><span aria-hidden="true">×</span></button>
+					</div>
+					<div class="run-row" id="run-row" hidden>
+						<button type="button" class="btn" id="run" aria-keyshortcuts="Control+Enter Meta+Enter">Perbarui peta</button>
+						<span class="hint" id="run-hint"></span>
+					</div>
+					<div class="note" id="storage-note" role="status" hidden>
+						<p>Browser tidak mengizinkan penyimpanan lokal, jadi perubahan hilang saat halaman ditutup. Pakai Unduh .dim untuk menyimpannya.</p>
+						<button type="button" class="btn" id="storage-note-close">Mengerti</button>
+					</div>
+					<div class="code-editor" id="editor"></div>
+					<section class="problems" aria-labelledby="problems-title">
+						<h3 id="problems-title">Masalah</h3>
+						<ul class="problem-list" id="problems" aria-live="polite"></ul>
+					</section>
+					<div class="resize-handle" id="resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="code-panel" aria-label="Lebar panel kode"></div>
+				</section>
+
+				<section class="canvas-area" id="canvas-area" aria-labelledby="map-title">
+					<h2 class="sr-only" id="map-title">Peta</h2>
+					<!-- Urutan DOM mengikuti urutan baca: skala level di atas, lalu kanvas, lalu kontrol di bawah. -->
+					<div class="map-top">
+						<div class="map-bar">
+							<button type="button" class="btn open-code" id="code-open" hidden>Buka panel kode</button>
+							<div class="zm-scale" role="group" aria-label="Level zoom: mengubah isi peta">
+								<button type="button" class="zm-level" data-level="1" aria-pressed="false"><span class="zm-level-z">Z1</span><span class="zm-level-name">Sistem</span></button>
+								<button type="button" class="zm-level" data-level="2" aria-pressed="true"><span class="zm-level-z">Z2</span><span class="zm-level-name">Container</span></button>
+								<button type="button" class="zm-level" data-level="3" aria-pressed="false"><span class="zm-level-z">Z3</span><span class="zm-level-name">Komponen</span></button>
+								<button type="button" class="zm-level" data-level="4" aria-pressed="false"><span class="zm-level-z">Z4</span><span class="zm-level-name">Kode</span></button>
+							</div>
+						</div>
+						<p class="panel stale-note" id="stale-note" role="status" hidden></p>
+					</div>
+
+					<div
+						class="canvas"
+						id="canvas"
+						tabindex="0"
+						aria-label="Kanvas peta. Tombol panah menggeser, + dan − memperbesar dan memperkecil, 0 pas ke layar."
+					>
+						<div class="world" id="world">
+							<div class="zm-stage" id="stage"></div>
+						</div>
+					</div>
+
+					<div class="canvas-state" id="canvas-state" role="status">
+						<div class="panel canvas-state-box">
+							<p id="canvas-state-text">Memuat compiler dim…</p>
+							<button type="button" class="btn" id="canvas-state-action" hidden></button>
+						</div>
+					</div>
+
+					<div class="panel view-controls" role="group" aria-labelledby="view-label">
+						<span class="view-label" id="view-label">Tampilan</span>
+						<button type="button" class="btn icon-btn" id="zoom-out" aria-label="Perkecil"><span aria-hidden="true">−</span></button>
+						<button type="button" class="btn icon-btn" id="zoom-in" aria-label="Perbesar"><span aria-hidden="true">+</span></button>
+						<button type="button" class="btn" id="fit">Pas ke layar</button>
+					</div>
+
+					<button type="button" class="btn panel sheet-open" id="side-open" aria-controls="side-panel" aria-expanded="false">Alur dan panah</button>
+
+					<aside class="panel side-panel" id="side-panel" aria-labelledby="side-title">
+						<div class="panel-head">
+							<h2 id="side-title">Alur dan panah</h2>
+							<button type="button" class="btn" id="side-toggle" aria-controls="side-body" aria-expanded="true">Lipat</button>
+							<button type="button" class="btn icon-btn sheet-close" id="side-close" aria-label="Tutup alur dan panah"><span aria-hidden="true">×</span></button>
+						</div>
+						<div class="side-body" id="side-body">
+							<section class="zm-flows" id="flows-section" aria-labelledby="flows-title" hidden>
+								<h3 class="zm-routes-title" id="flows-title">Alur</h3>
+								<div class="zm-flows-body" id="flows" aria-live="polite"></div>
+							</section>
+							<section class="zm-routes" aria-labelledby="routes-title">
+								<h3 class="zm-routes-title" id="routes-title">Panah yang tampil</h3>
+								<div class="zm-routes-body" id="routes" aria-live="polite"></div>
+							</section>
+						</div>
+					</aside>
+				</section>
+			</main>
+
+			<dialog class="panel dialog" id="confirm-example" aria-labelledby="confirm-title">
+				<h2 id="confirm-title">Ganti isi dengan contoh?</h2>
+				<p>Contoh toko online akan menimpa isi editor. Kalau isinya masih dibutuhkan, unduh dulu sebagai .dim.</p>
+				<form method="dialog" class="dialog-actions">
+					<button type="submit" class="btn" value="cancel">Batal</button>
+					<button type="submit" class="btn btn-strong" value="ok">Ganti dengan contoh</button>
+				</form>
+			</dialog>
+		</div>
+	</body>
+</html>

@@ -2,6 +2,12 @@ $schema: './cache/schemas/toolchains.json'
 rust:
   # Versi diambil dari .prototools, lalu disinkronkan ke rust-toolchain.toml.
   syncToolchainConfig: true
+  # crates/dim-wasm dikompilasi ke WebAssembly untuk apps/web-editor.
+  targets:
+    - 'wasm32-unknown-unknown'
+  # Versi wasm-bindgen-cli harus sama persis dengan crate wasm-bindgen di crates/dim-wasm/Cargo.toml.
+  bins:
+    - 'wasm-bindgen-cli@0.2.130'
 javascript:
   packageManager: 'bun'
 bun: {}

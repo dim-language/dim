@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "docs-preview",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd apps/docs && ASTRO_PREVIEW_BACKGROUND=0 bun --bun astro preview --port 4321"],
+      "port": 4321
+    },
+    {
+      "name": "web-editor-dev",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd apps/web-editor && bun --bun vite --port 5173 --strictPort"],
+      "port": 5173
+    }
+  ]
+}

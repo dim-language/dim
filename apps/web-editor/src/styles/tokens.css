@@ -1,0 +1,104 @@
+/*
+ * Palet editor: nilai dari apps/docs/DESIGN.md, alasan tambahan di apps/web-editor/DESIGN.md.
+ * Mode terang bawaan; gelap lewat prefers-color-scheme atau [data-theme='dark'] dari pemilih tema.
+ */
+
+:root {
+	color-scheme: light;
+
+	--paper: #f5f1e6;
+	--surface: #faf7ef;
+	--ink: #15232b;
+	--text: #2c3a41;
+	--muted: #4f5a5e;
+	--rule: #cfc6b0;
+	--hover: #ece5d3;
+	--route: #b23a16;
+	--error: #9e1b3f;
+
+	/* Peta zoom, sama dengan docs terang. */
+	--place-bg: #faf7ef;
+	--place-border: #4f5a5e;
+	--region-border: #8a8f86;
+	--edge: #6c736c;
+
+	/* Token kode, sama dengan blok kode docs (apps/docs/src/code/themes.mjs). */
+	--code-bg: #faf7ef;
+	--code-fg: #2c3a41;
+	--code-muted: #5f6a6b;
+	--code-strong: #15232b;
+	--code-kind: #1f4e66;
+	--code-string: #6b4a12;
+	--code-constant: #3d5c2e;
+	--code-property: #4a3f6b;
+	--code-route: #b23a16;
+	--code-selection: #ece5d3;
+
+	--font: 'Source Sans 3', system-ui, sans-serif;
+	--font-display: 'Source Serif 4', Georgia, serif;
+	--font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+	--text-xs: 0.8125rem;
+	--text-sm: 0.875rem;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
+
+	--paper: #10181d;
+	--surface: #18232a;
+	--ink: #f7f3e8;
+	--text: #cfcbbe;
+	--muted: #8e9893;
+	--rule: #26333b;
+	--hover: #22303a;
+	--route: #f0997a;
+	--error: #ff9cb4;
+
+	--place-bg: #18232a;
+	--place-border: #8e9893;
+	--region-border: #5e6b70;
+	--edge: #8e9893;
+
+	--code-bg: #141e24;
+	--code-fg: #cfcbbe;
+	--code-muted: #8e9893;
+	--code-strong: #f7f3e8;
+	--code-kind: #8fc1d6;
+	--code-string: #d9c08a;
+	--code-constant: #a9c99a;
+	--code-property: #c3b6e6;
+	--code-route: #f0997a;
+	--code-selection: #26333b;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		color-scheme: dark;
+
+		--paper: #10181d;
+		--surface: #18232a;
+		--ink: #f7f3e8;
+		--text: #cfcbbe;
+		--muted: #8e9893;
+		--rule: #26333b;
+		--hover: #22303a;
+		--route: #f0997a;
+		--error: #ff9cb4;
+
+		--place-bg: #18232a;
+		--place-border: #8e9893;
+		--region-border: #5e6b70;
+		--edge: #8e9893;
+
+		--code-bg: #141e24;
+		--code-fg: #cfcbbe;
+		--code-muted: #8e9893;
+		--code-strong: #f7f3e8;
+		--code-kind: #8fc1d6;
+		--code-string: #d9c08a;
+		--code-constant: #a9c99a;
+		--code-property: #c3b6e6;
+		--code-route: #f0997a;
+		--code-selection: #26333b;
+	}
+}

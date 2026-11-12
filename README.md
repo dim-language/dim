@@ -8,8 +8,12 @@ Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis ya
 |---|---|
 | `crates/dim` | library: lexer, parser, analisis, output JSON |
 | `crates/dim-cli` | binary `dim` |
+| `crates/dim-wasm` | compiler dim untuk WebAssembly, dipakai editor web |
+| `packages/zoom-map` | peta zoom (model, layout, render, controller, CSS), dipakai docs dan editor |
 | `apps/docs` | situs dokumentasi (Astro + Starlight), termasuk spesifikasi bahasa |
+| `apps/web-editor` | editor web (Vite + CodeMirror 6): tulis `.dim` di kiri, peta zoom langsung di kanan |
 | `examples/shop/` | contoh model multi-file: `main.dim` dan turunannya `to-be.dim` (juga dikompilasi di test) |
+| `examples/editor/` | contoh satu file yang dimuat editor web saat pertama dibuka |
 
 ## Setup
 
@@ -18,6 +22,7 @@ Tool dipin lewat [proto](https://moonrepo.dev/proto) (`.prototools`), task dijal
 ```bash
 proto use
 bun install
+moon setup   # target wasm32-unknown-unknown dan wasm-bindgen-cli untuk crates/dim-wasm
 ```
 
 Repo ini juga mendaftarkan server MCP [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) di `.mcp.json`, supaya agent AI bisa membaca dokumentasi Astro terbaru saat mengerjakan `apps/docs`.
@@ -31,7 +36,12 @@ moon run dim-cli:smoke                # CLI terhadap examples/shop/
 moon run dim-cli:build                # binary release di target/release/dim
 moon run docs:dev                     # situs docs di http://localhost:4321
 moon run docs:build                   # build statis ke apps/docs/dist
+moon run dim-wasm:build               # compiler wasm ke apps/web-editor/src/wasm (di-gitignore)
+moon run web-editor:dev               # editor web di http://localhost:5173
+moon run web-editor:build             # build statis ke apps/web-editor/dist
 ```
+
+Tautan "Dokumentasi" di editor hanya tampil kalau `VITE_DOCS_URL` diisi, misalnya `VITE_DOCS_URL=https://docs.example.com moon run web-editor:build`.
 
 CLI:
 

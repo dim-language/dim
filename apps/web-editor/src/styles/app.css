@@ -1,0 +1,851 @@
+/*
+ * Tata letak editor. Arah visual: apps/web-editor/DESIGN.md.
+ * Panel mengambang = kotak legenda peta cetak: permukaan solid, garis tinta 1.5px, radius 2px.
+ */
+
+/* Token peta zoom (packages/zoom-map/src/map.css) diisi dari palet editor. */
+.zm-map {
+	--zm-ink: var(--ink);
+	--zm-text: var(--text);
+	--zm-muted: var(--muted);
+	--zm-paper: var(--paper);
+	--zm-rule: var(--rule);
+	--zm-hover: var(--hover);
+	--zm-accent: var(--route);
+	--zm-route: var(--route);
+	--zm-edge: var(--edge);
+	--zm-place-bg: var(--place-bg);
+	--zm-place-border: var(--place-border);
+	--zm-region-border: var(--region-border);
+	--zm-font-mono: var(--font-mono);
+	--zm-text-xs: var(--text-xs);
+	--zm-text-sm: var(--text-sm);
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	overflow: hidden;
+	background: var(--paper);
+	color: var(--text);
+	font: 1rem/1.5 var(--font);
+	-webkit-font-smoothing: antialiased;
+}
+
+/* Kontrol interaktif selalu menunjukkan bisa diklik (R-39). */
+:is(a[href], button, summary, select, label[for], [role='button'], [role='tab'], [role='switch']):not(:disabled) {
+	cursor: pointer;
+}
+
+:is(button, select, input):disabled {
+	cursor: not-allowed;
+}
+
+:focus-visible {
+	outline: 2px solid var(--route);
+	outline-offset: 2px;
+}
+
+[hidden] {
+	display: none !important;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+h2,
+h3 {
+	margin: 0;
+	color: var(--ink);
+}
+
+.app {
+	display: grid;
+	grid-template-rows: auto auto minmax(0, 1fr);
+	height: 100vh;
+	height: 100dvh;
+}
+
+/* ---------------------------------------------------------------- Kontrol */
+
+.btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	min-width: 44px;
+	min-height: 44px;
+	padding: 0 0.85rem;
+	border: 1.5px solid var(--ink);
+	border-radius: 2px;
+	background: var(--surface);
+	color: var(--ink);
+	font: inherit;
+	font-weight: 600;
+	line-height: 1.2;
+	white-space: nowrap;
+}
+
+.btn:hover {
+	background: var(--hover);
+}
+
+.btn:active {
+	transform: translateY(1px);
+}
+
+.btn-strong {
+	background: var(--ink);
+	color: var(--surface);
+}
+
+.btn-strong:hover {
+	background: var(--text);
+}
+
+.icon-btn {
+	padding: 0;
+	font-size: 1.35rem;
+	font-weight: 400;
+}
+
+.field {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+	min-width: 0;
+}
+
+.field label {
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+
+input[type='text'],
+select {
+	min-height: 44px;
+	min-width: 0;
+	padding: 0 0.6rem;
+	border: 1.5px solid var(--ink);
+	border-radius: 2px;
+	background: var(--paper);
+	color: var(--ink);
+	font: inherit;
+}
+
+input[type='text'] {
+	font-family: var(--font-mono);
+	font-size: var(--text-sm);
+}
+
+input[type='text']:hover,
+select:hover {
+	background: var(--hover);
+}
+
+.link {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 0 0.4rem;
+	color: var(--ink);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.link:hover {
+	text-decoration-thickness: 2px;
+}
+
+/* Sakelar: kotak centang bergaya tombol geser, label teksnya selalu tampil. */
+.switch {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 44px;
+	padding: 0 0.4rem;
+	color: var(--ink);
+	font-size: var(--text-sm);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.switch input {
+	appearance: none;
+	position: relative;
+	flex: none;
+	width: 2.25rem;
+	height: 1.25rem;
+	margin: 0;
+	border: 1.5px solid var(--ink);
+	border-radius: 2px;
+	background: var(--paper);
+}
+
+.switch input::after {
+	content: '';
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: calc(1.25rem - 7px);
+	height: calc(1.25rem - 7px);
+	border-radius: 1px;
+	background: var(--muted);
+}
+
+.switch input:checked {
+	background: var(--ink);
+}
+
+.switch input:checked::after {
+	left: auto;
+	right: 2px;
+	background: var(--paper);
+}
+
+.switch:hover input {
+	outline: 1px solid var(--ink);
+}
+
+.hint {
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+
+kbd {
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+}
+
+/* ---------------------------------------------------------------- Bilah atas */
+
+.topbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 1.25rem;
+	padding: 0.4rem 1rem;
+	border-bottom: 1.5px solid var(--ink);
+	background: var(--surface);
+}
+
+.brand {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+	color: var(--ink);
+	font-family: var(--font-display);
+	font-size: 1.5rem;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: 1;
+}
+
+.brand-route {
+	stroke: var(--route);
+}
+
+.brand-sub {
+	font-family: var(--font);
+	font-size: var(--text-sm);
+	font-weight: 400;
+	letter-spacing: 0;
+	color: var(--muted);
+}
+
+.file-field input {
+	width: 14rem;
+}
+
+.topbar-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	margin-left: auto;
+}
+
+/* ---------------------------------------------------------------- Ruang kerja */
+
+/* Baris grid ditulis eksplisit: tab disembunyikan di layar lebar, ruang kerja tetap di baris ketiga. */
+.workspace {
+	grid-row: 3;
+	position: relative;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.panel {
+	border: 1.5px solid var(--ink);
+	border-radius: 2px;
+	background: var(--surface);
+	color: var(--text);
+}
+
+.panel-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+	border-bottom: 1px solid var(--rule);
+}
+
+.panel-head h2 {
+	margin-right: auto;
+	font-family: var(--font-display);
+	font-size: 1.125rem;
+	font-weight: 600;
+}
+
+/* Panel kode: mengambang di kiri, lebar bisa digeser. */
+.code-panel {
+	position: absolute;
+	z-index: 5;
+	top: 16px;
+	bottom: 16px;
+	left: 16px;
+	display: flex;
+	flex-direction: column;
+	width: var(--code-w, 440px);
+}
+
+.workspace[data-code='closed'] .code-panel {
+	display: none;
+}
+
+.run-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.6rem;
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--rule);
+}
+
+.note {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
+	padding: 0.6rem 0.75rem;
+	border-bottom: 1.5px solid var(--ink);
+	font-size: var(--text-sm);
+	color: var(--ink);
+}
+
+.note p {
+	flex: 1 1 14rem;
+	margin: 0;
+}
+
+.code-editor {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.code-editor .cm-editor {
+	height: 100%;
+}
+
+/* CodeMirror melepas outline bawaannya; fokus editor ditandai di pembungkusnya. */
+.code-editor:focus-within {
+	outline: 2px solid var(--route);
+	outline-offset: -2px;
+}
+
+.problems {
+	flex: 0 0 auto;
+	max-height: 35%;
+	overflow: auto;
+	padding: 0.5rem 0.5rem 0.6rem;
+	border-top: 1.5px solid var(--ink);
+}
+
+.problems h3 {
+	margin: 0 0 0.25rem 0.25rem;
+	font-size: var(--text-sm);
+	font-weight: 600;
+}
+
+.problem-list {
+	display: grid;
+	gap: 2px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.problem-none {
+	padding: 0.35rem 0.25rem;
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+
+.problem {
+	display: grid;
+	grid-template-columns: auto auto minmax(0, 1fr);
+	align-items: baseline;
+	gap: 0.1rem 0.5rem;
+	width: 100%;
+	min-height: 44px;
+	padding: 0.4rem 0.5rem;
+	border: 1px solid transparent;
+	border-radius: 2px;
+	background: none;
+	color: var(--text);
+	font: inherit;
+	font-size: var(--text-sm);
+	text-align: start;
+}
+
+.problem:hover {
+	border-color: var(--rule);
+	background: var(--hover);
+}
+
+/* Jenis masalah ditulis sebagai teks dan memakai bentuk garis bawah yang sama dengan di editor. */
+.problem-sev {
+	font-weight: 600;
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 3px;
+}
+
+.problem--error .problem-sev {
+	color: var(--error);
+	text-decoration-line: underline;
+	text-decoration-style: wavy;
+}
+
+.problem--warning .problem-sev {
+	color: var(--ink);
+	text-decoration-line: underline;
+	text-decoration-style: dashed;
+}
+
+.problem-code {
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+	color: var(--ink);
+}
+
+.problem-msg {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.problem-msg code {
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+	color: var(--ink);
+}
+
+.problem-loc {
+	grid-column: 3;
+	font-size: var(--text-xs);
+	color: var(--muted);
+}
+
+.resize-handle {
+	position: absolute;
+	top: 0;
+	right: -10px;
+	bottom: 0;
+	width: 18px;
+	cursor: col-resize;
+	touch-action: none;
+}
+
+.resize-handle::after {
+	content: '';
+	position: absolute;
+	top: 50%;
+	left: 7px;
+	width: 4px;
+	height: 3rem;
+	border-radius: 1px;
+	background: var(--muted);
+	transform: translateY(-50%);
+}
+
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after {
+	background: var(--ink);
+}
+
+/* ---------------------------------------------------------------- Kanvas */
+
+.canvas-area {
+	position: absolute;
+	inset: 0;
+	--left-space: 16px;
+	--right-space: 16px;
+}
+
+.canvas {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	background: var(--paper);
+	cursor: grab;
+	touch-action: none;
+}
+
+.canvas.is-dragging {
+	cursor: grabbing;
+}
+
+.canvas:focus-visible {
+	outline: 2px solid var(--route);
+	outline-offset: -4px;
+}
+
+.world {
+	position: absolute;
+	top: 0;
+	left: 0;
+	transform-origin: 0 0;
+}
+
+.map-top {
+	position: absolute;
+	z-index: 3;
+	top: 16px;
+	left: var(--left-space);
+	right: var(--right-space);
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	pointer-events: none;
+}
+
+.map-top > * {
+	pointer-events: auto;
+}
+
+.map-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	max-width: 100%;
+}
+
+.map-bar .zm-scale {
+	background: var(--paper);
+}
+
+.stale-note {
+	max-width: 30rem;
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+	color: var(--ink);
+	font-size: var(--text-sm);
+}
+
+.canvas-state {
+	position: absolute;
+	z-index: 2;
+	top: 50%;
+	left: var(--left-space);
+	right: var(--right-space);
+	display: flex;
+	justify-content: center;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+
+.canvas-state-box {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.75rem;
+	max-width: 28rem;
+	padding: 0.9rem 1rem;
+	color: var(--ink);
+	pointer-events: auto;
+}
+
+.canvas-state-box p {
+	margin: 0;
+}
+
+.canvas-state-box code {
+	font-family: var(--font-mono);
+	font-size: var(--text-sm);
+}
+
+.view-controls {
+	position: absolute;
+	z-index: 3;
+	right: 16px;
+	bottom: 16px;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px;
+}
+
+.view-controls .btn {
+	border-color: transparent;
+}
+
+.view-controls .btn:hover {
+	border-color: var(--ink);
+}
+
+.view-label {
+	padding: 0 0.4rem;
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+
+/*
+ * Panel alur dan panah: mengambang di kanan, tepat di atas kotak Tampilan, dan tumbuh ke atas.
+ * Saat dilipat ia hanya sebaris judul di pojok bawah, jadi skala level di atas tetap punya ruang.
+ */
+.side-panel {
+	position: absolute;
+	z-index: 4;
+	right: 16px;
+	bottom: calc(16px + 52px + 8px);
+	display: flex;
+	flex-direction: column;
+	width: 20rem;
+	max-height: calc(100% - 16px - 52px - 8px - 16px);
+}
+
+.side-body {
+	overflow: auto;
+	padding: 0.75rem;
+}
+
+.side-body > section + section {
+	margin-top: 1.25rem;
+}
+
+.side-panel .zm-routes-title {
+	font-size: var(--text-sm);
+}
+
+.side-panel[data-collapsed='true'] .side-body {
+	display: none;
+}
+
+.side-panel[data-collapsed='true'] .panel-head {
+	border-bottom: 0;
+}
+
+.sheet-open,
+.sheet-close,
+.tabs {
+	display: none;
+}
+
+/* Tanpa peta (memuat, kosong, error tanpa model valid) kontrol peta tidak punya arti. */
+.canvas-area[data-map='none'] :is(.zm-scale, .view-controls, .side-panel, .sheet-open) {
+	display: none !important;
+}
+
+/* ---------------------------------------------------------------- Dialog */
+
+.dialog {
+	max-width: min(28rem, calc(100vw - 32px));
+	padding: 1.25rem;
+	color: var(--text);
+}
+
+.dialog::backdrop {
+	background: rgb(16 24 29 / 0.45);
+}
+
+.dialog h2 {
+	font-family: var(--font-display);
+	font-size: 1.25rem;
+	font-weight: 600;
+}
+
+.dialog p {
+	margin: 0.6rem 0 1.1rem;
+}
+
+.dialog-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+
+/* ---------------------------------------------------------------- Layar sempit */
+
+@media (max-width: 47.99rem) {
+	.topbar {
+		gap: 0.4rem 0.75rem;
+		padding: 0.4rem 0.75rem;
+	}
+
+	.brand {
+		font-size: 1.3rem;
+	}
+
+	.file-field {
+		flex: 1 1 10rem;
+	}
+
+	.file-field input {
+		width: 100%;
+	}
+
+	/* Baris kedua: dua tombol dan tema muat dalam ~350px dengan padding yang lebih rapat. */
+	.topbar-actions {
+		width: 100%;
+		gap: 0.375rem;
+		margin-left: 0;
+	}
+
+	.topbar-actions .btn {
+		padding: 0 0.55rem;
+	}
+
+	.topbar-actions .field {
+		gap: 0.375rem;
+		margin-left: auto;
+	}
+
+	.topbar-actions select {
+		padding: 0 0.35rem;
+	}
+
+	.tabs {
+		display: flex;
+		border-bottom: 1.5px solid var(--ink);
+		background: var(--surface);
+	}
+
+	.tab {
+		flex: 1 1 0;
+		min-height: 44px;
+		border: 0;
+		border-bottom: 3px solid transparent;
+		background: none;
+		color: var(--muted);
+		font: inherit;
+		font-weight: 600;
+	}
+
+	.tab:hover {
+		color: var(--ink);
+		background: var(--hover);
+	}
+
+	.tab[aria-selected='true'] {
+		border-bottom-color: var(--route);
+		color: var(--ink);
+	}
+
+	.tab:focus-visible {
+		outline-offset: -3px;
+	}
+
+	.app[data-tab='peta'] .code-panel,
+	.app[data-tab='kode'] .canvas-area {
+		display: none;
+	}
+
+	.code-panel,
+	.workspace[data-code='closed'] .code-panel {
+		display: flex;
+		inset: 0;
+		width: auto;
+		border: 0;
+		border-radius: 0;
+	}
+
+	.close-code,
+	.resize-handle,
+	.open-code {
+		display: none !important;
+	}
+
+	.map-top {
+		top: 8px;
+		left: 8px;
+		right: 8px;
+	}
+
+	.zm-level {
+		padding: 0.3rem 0.5rem;
+	}
+
+	.view-controls {
+		right: 8px;
+		bottom: 8px;
+	}
+
+	.view-label {
+		display: none;
+	}
+
+	.sheet-open {
+		display: inline-flex;
+		position: absolute;
+		z-index: 3;
+		left: 8px;
+		bottom: 8px;
+	}
+
+	/* Alur dan panah jadi lembar dari bawah; dibuka dari tombol di tab Peta. */
+	.side-panel {
+		display: none;
+		top: auto;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		width: auto;
+		max-height: 70%;
+		border-width: 1.5px 0 0;
+		border-radius: 0;
+	}
+
+	.side-panel[data-sheet='open'] {
+		display: flex;
+	}
+
+	.side-panel[data-collapsed='true'] .side-body {
+		display: block;
+	}
+
+	#side-toggle {
+		display: none;
+	}
+
+	.sheet-close {
+		display: inline-flex;
+	}
+}
+
+/* Di bawah ~360px tombol lembar dan kotak Tampilan tidak muat sebaris: tombol lembar naik satu baris. */
+@media (max-width: 22.49rem) {
+	.sheet-open {
+		bottom: calc(8px + 52px + 8px);
+	}
+}

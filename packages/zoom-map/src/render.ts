@@ -55,10 +55,13 @@ function dataText(e: LiftedEdge): string {
 const arrow = (id: string, cls: string) =>
 	`<marker id="${id}" class="${cls}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>`;
 
-function boxHtml(tree: Tree, b: Box, W: number, H: number): string {
+function boxHtml(tree: Tree, b: Box, W: number, H: number, selectable: boolean): string {
 	const n = tree.nodes.get(b.id)!;
 	const style = `left:${pct(b.x, W)};top:${pct(b.y, H)};width:${pct(b.w, W)};height:${pct(b.h, H)}`;
 	const id = esc(b.id);
+	// Kotak yang bisa dipilih (editor) memakai <button> supaya bisa difokus dan diaktifkan dengan keyboard.
+	const leaf = selectable ? 'button type="button"' : 'div';
+	const leafEnd = selectable ? 'button' : 'div';
 
 	if (b.member) {
 		const c = n.code;
@@ -67,7 +70,7 @@ function boxHtml(tree: Tree, b: Box, W: number, H: number): string {
 			.filter(Boolean)
 			.join(' ');
 		const visLabel = c?.visibility ? `<span class="sr-only">${esc(c.visibility)}</span>` : '';
-		return `<div class="${cls}" style="${style}" data-id="${id}" title="${esc(memberTitle(n))}"><span class="zm-vis" aria-hidden="true">${vis}</span>${visLabel}<span class="zm-sig">${esc(memberLine(n))}</span></div>`;
+		return `<${leaf} class="${cls}" style="${style}" data-id="${id}" title="${esc(memberTitle(n))}"><span class="zm-vis" aria-hidden="true">${vis}</span>${visLabel}<span class="zm-sig">${esc(memberLine(n))}</span></${leafEnd}>`;
 	}
 
 	const kindLabel = n.code?.form ?? n.kind;
@@ -89,7 +92,7 @@ function boxHtml(tree: Tree, b: Box, W: number, H: number): string {
 	if ((tree.children.get(b.id)?.length ?? 0) > 0) {
 		return `<button type="button" class="zm-place zm-place--opens" style="${style}" data-id="${id}" data-toggle="${id}" aria-expanded="false" aria-label="Buka ${esc(n.name)} (${esc(kindLabel)})">${inner}<span class="zm-more" aria-hidden="true">+</span></button>`;
 	}
-	return `<div class="zm-place" style="${style}" data-id="${id}">${inner}</div>`;
+	return `<${leaf} class="zm-place" style="${style}" data-id="${id}">${inner}</${leafEnd}>`;
 }
 
 export interface Rendered {
@@ -110,7 +113,12 @@ export interface View {
 	flow: string | null;
 }
 
-export function render(tree: Tree, view: View, uid: string): Rendered {
+export interface RenderOptions {
+	/** Tempat dan baris kartu dirender sebagai tombol supaya bisa dipilih (dipakai editor). */
+	selectable?: boolean;
+}
+
+export function render(tree: Tree, view: View, uid: string, options: RenderOptions = {}): Rendered {
 	const lay = layout(tree, view.expanded);
 	const W = lay.width;
 	const H = lay.height;
@@ -123,7 +131,7 @@ export function render(tree: Tree, view: View, uid: string): Rendered {
 	// Wilayah dan kartu di bawah garis; tempat dan baris di atasnya.
 	const layer = (b: Box) => (b.region || b.card ? 0 : 1);
 	const ordered = [...lay.boxes].sort((a, b) => layer(a) - layer(b) || a.depth - b.depth);
-	const boxesHtml = ordered.map((b) => boxHtml(tree, b, W, H)).join('');
+	const boxesHtml = ordered.map((b) => boxHtml(tree, b, W, H, options.selectable ?? false)).join('');
 
 	// Hanya kotak solid yang dihindari; garis memang boleh melintasi batas wilayah.
 	const obstacles = lay.boxes.filter((b) => !b.region && !b.card && !b.member);

@@ -1,7 +1,9 @@
 ---
 // Peta zoom interaktif. Data berasal dari output parser dim (`dim parse`), bukan ditulis tangan.
-import { buildTree, expandedForLevel, LEVELS, type DimModel } from './model';
-import { render } from './render';
+// Isi peta (model, layout, render, controller, CSS) ada di packages/zoom-map; file ini hanya
+// markup docs, pemetaan token Starlight, dan tata letak figure.
+import { buildTree, expandedForLevel, LEVELS, render, type DimModel } from '@dim/zoom-map';
+import '@dim/zoom-map/map.css';
 
 interface Props {
 	model: DimModel;
@@ -20,7 +22,7 @@ const expanded = expandedForLevel(tree, level);
 const initial = render(tree, { expanded, pinned: null, flow }, uid);
 ---
 
-<figure class="zoom-map not-content" data-zoom-map data-uid={uid} data-level={level} data-flow={flow ?? ''}>
+<figure class="zoom-map zm-map not-content" data-zoom-map data-uid={uid} data-level={level} data-flow={flow ?? ''}>
 	<div class="zm-toolbar">
 		<div class="zm-scale" role="group" aria-label="Level zoom">
 			{
@@ -59,8 +61,7 @@ const initial = render(tree, { expanded, pinned: null, flow }, uid);
 </figure>
 
 <script>
-	import { buildTree, expandedForLevel, sameSet, type DimModel } from './model';
-	import { render } from './render';
+	import { createZoomMap, type DimModel } from '@dim/zoom-map';
 
 	function mount(root: HTMLElement) {
 		const raw = root.querySelector<HTMLScriptElement>('[data-zoom-data]')?.textContent;
@@ -77,105 +78,36 @@ const initial = render(tree, { expanded, pinned: null, flow }, uid);
 			return;
 		}
 
-		const uid = root.dataset.uid ?? 'zm';
-		const tree = buildTree(model);
-		let expanded = expandedForLevel(tree, Number(root.dataset.level ?? 2));
-		let pinned: number | null = null;
-		let flow: string | null = root.dataset.flow || null;
-		let flowRoutes = new Set<number>();
-		const levelButtons = [...root.querySelectorAll<HTMLButtonElement>('.zm-level')];
-
-		// Panah menyala kalau sedang di-hover/disematkan, atau bagian dari flow yang dipilih.
-		const highlight = (index: number | null) => {
-			root.querySelectorAll('.zm-edge').forEach((el) => {
-				const i = Number(el.getAttribute('data-route'));
-				const on = i === index || (index === null && flowRoutes.has(i));
-				el.classList.toggle('is-route', on);
-				el.setAttribute('marker-end', `url(#${uid}-arrow${on ? '-route' : ''})`);
-			});
-		};
-
-		const draw = (focusId?: string) => {
-			const out = render(tree, { expanded, pinned, flow }, uid);
-			flowRoutes = new Set(out.flowRoutes);
-			stage.style.setProperty('--zm-w', String(out.width));
-			stage.style.setProperty('--zm-h', String(out.height));
-			stage.innerHTML = out.stage;
-			routes.innerHTML = out.routes;
-			if (flows) flows.innerHTML = out.flows;
-			for (const b of levelButtons) {
-				const lvl = Number(b.dataset.level);
-				b.setAttribute('aria-pressed', String(sameSet(expanded, expandedForLevel(tree, lvl))));
-			}
-			if (focusId) root.querySelector<HTMLElement>(focusId)?.focus();
-		};
-		draw();
-
-		root.addEventListener('click', (ev) => {
-			const target = ev.target as HTMLElement;
-			const level = target.closest<HTMLButtonElement>('.zm-level');
-			if (level) {
-				expanded = expandedForLevel(tree, Number(level.dataset.level));
-				pinned = null;
-				draw();
-				return;
-			}
-			const flowButton = target.closest<HTMLButtonElement>('.zm-flow');
-			if (flowButton) {
-				const id = flowButton.dataset.flow!;
-				flow = flow === id ? null : id;
-				pinned = null;
-				draw(`[data-flow="${CSS.escape(id)}"]`);
-				return;
-			}
-			const toggle = target.closest<HTMLElement>('[data-toggle]');
-			if (toggle) {
-				const id = toggle.dataset.toggle!;
-				expanded = new Set(expanded);
-				if (expanded.has(id)) {
-					// Menutup wilayah juga menutup semua isinya.
-					for (const x of [...expanded]) if (x === id || x.startsWith(`${id}.`)) expanded.delete(x);
-				} else {
-					expanded.add(id);
-				}
-				pinned = null;
-				draw(`[data-toggle="${CSS.escape(id)}"]`);
-				return;
-			}
-			const route = target.closest<HTMLButtonElement>('.zm-route');
-			if (route) {
-				const i = Number(route.dataset.route);
-				pinned = pinned === i ? null : i;
-				if (pinned !== null && flow !== null) {
-					// Menyematkan satu panah melepas sorotan flow.
-					flow = null;
-					draw(`.zm-route[data-route="${i}"]`);
-					return;
-				}
-				routes.querySelectorAll('.zm-route').forEach((b) => b.setAttribute('aria-pressed', String(b === route && pinned !== null)));
-				highlight(pinned);
-			}
-		});
-
-		// Hover/focus di daftar rute menyorot panahnya di peta.
-		const preview = (ev: Event) => {
-			const route = (ev.target as HTMLElement).closest<HTMLElement>('.zm-route');
-			if (route) highlight(Number(route.dataset.route));
-		};
-		const restore = () => highlight(pinned);
-		routes.addEventListener('mouseover', preview);
-		routes.addEventListener('focusin', preview);
-		routes.addEventListener('mouseleave', restore);
-		routes.addEventListener('focusout', restore);
+		const map = createZoomMap(
+			{ root, stage, routes, flows, levelButtons: [...root.querySelectorAll<HTMLButtonElement>('.zm-level')] },
+			{ uid: root.dataset.uid ?? 'zm', level: Number(root.dataset.level ?? 2), flow: root.dataset.flow || null },
+		);
+		map.setModel(model);
 	}
 
 	document.querySelectorAll<HTMLElement>('[data-zoom-map]').forEach(mount);
 </script>
 
 <style>
+	/* Token peta (packages/zoom-map/src/map.css) diisi dari tema Starlight docs. */
 	.zoom-map {
+		--zm-ink: var(--sl-color-white);
+		--zm-text: var(--sl-color-gray-2);
+		--zm-muted: var(--sl-color-gray-3);
+		--zm-paper: var(--sl-color-black);
+		--zm-rule: var(--sl-color-gray-5);
+		--zm-hover: var(--sl-color-gray-6);
+		--zm-accent: var(--sl-color-accent);
+		--zm-route: var(--dim-route);
+		--zm-edge: var(--dim-edge);
+		--zm-place-bg: var(--dim-place-bg);
+		--zm-place-border: var(--dim-place-border);
+		--zm-region-border: var(--dim-region-border);
+		--zm-font-mono: var(--sl-font-mono);
+		--zm-text-xs: var(--sl-text-xs);
+		--zm-text-sm: var(--sl-text-sm);
+
 		margin: 2rem 0;
-		color: var(--sl-color-gray-2);
 	}
 
 	.zm-toolbar {
@@ -184,64 +116,6 @@ const initial = render(tree, { expanded, pinned: null, flow }, uid);
 		align-items: center;
 		gap: 0.75rem 1.25rem;
 		margin-bottom: 0.75rem;
-	}
-
-	/* Kontrol level digambar seperti skala peta: segmen berjajar dengan garis tinta. */
-	.zm-scale {
-		display: inline-flex;
-		max-width: 100%;
-		border: 1.5px solid var(--sl-color-white);
-		border-radius: 2px;
-	}
-
-	.zm-level {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		flex: 1 1 auto;
-		min-height: 44px;
-		min-width: 0;
-		padding: 0.3rem 0.6rem;
-		border: 0;
-		border-inline-start: 1.5px solid var(--sl-color-white);
-		background: var(--sl-color-black);
-		color: var(--sl-color-white);
-		font: inherit;
-		line-height: 1.15;
-		text-align: start;
-	}
-
-	.zm-level:first-child {
-		border-inline-start: 0;
-	}
-
-	.zm-level-z {
-		font-family: var(--sl-font-mono);
-		font-size: var(--sl-text-xs);
-		font-weight: 600;
-	}
-
-	.zm-level-name {
-		font-size: var(--sl-text-sm);
-	}
-
-	.zm-level:hover {
-		background: var(--sl-color-gray-6);
-	}
-
-	.zm-level[aria-pressed='true'] {
-		background: var(--sl-color-white);
-		color: var(--sl-color-black);
-	}
-
-	.zm-level:focus-visible {
-		outline: 2px solid var(--sl-color-accent);
-		outline-offset: 2px;
-		position: relative;
-	}
-
-	.zm-level:active {
-		transform: translateY(1px);
 	}
 
 	.zm-hint {
@@ -263,238 +137,12 @@ const initial = render(tree, { expanded, pinned: null, flow }, uid);
 	}
 
 	/*
-	 * Panggung diskalakan murni lewat CSS: posisi dalam persen, ukuran teks dalam cqw.
+	 * Di docs panggung mengikuti lebar kolom: posisi dalam persen, ukuran teks dalam cqw.
 	 * Lebar minimum menjaga teks tetap terbaca di layar sempit (viewport bisa digeser).
 	 */
 	.zm-stage {
-		--u: calc(100cqw / var(--zm-w));
-		position: relative;
-		container-type: inline-size;
 		width: max(min(100%, calc(var(--zm-w) * 1px)), calc(var(--zm-w) * 0.8px));
-		aspect-ratio: var(--zm-w) / var(--zm-h);
 		margin-inline: auto;
-	}
-
-	.zm-stage :global(.zm-edges) {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		overflow: visible;
-		pointer-events: none;
-		/* Di atas wilayah, di bawah tempat: garis tidak menutupi nama di dalam kotak. */
-		z-index: 1;
-	}
-
-	.zm-stage :global(.zm-badges) {
-		z-index: 3;
-	}
-
-	.zm-stage :global(.zm-edge) {
-		stroke: var(--dim-edge);
-		stroke-width: 1.5;
-		vector-effect: non-scaling-stroke;
-	}
-
-	/* Relasi struktural (extends, implements, owns, refers): garis putus-putus, bukan kejadian runtime. */
-	.zm-stage :global(.zm-edge--structure) {
-		stroke-dasharray: 5 4;
-	}
-
-	.zm-stage :global(path.zm-edge) {
-		fill: none;
-	}
-
-	.zm-stage :global(.zm-edge.is-route) {
-		stroke: var(--dim-route);
-		stroke-width: 3;
-	}
-
-	.zm-stage :global(.zm-arrow path) {
-		fill: var(--dim-edge);
-	}
-
-	.zm-stage :global(.zm-arrow--route path) {
-		fill: var(--dim-route);
-	}
-
-	.zm-stage :global(:is(.zm-place, .zm-region, .zm-card, .zm-member)) {
-		position: absolute;
-		box-sizing: border-box;
-		font-size: calc(var(--u) * 14);
-		line-height: 1.2;
-	}
-
-	/* Tempat: kotak solid. */
-	.zm-stage :global(.zm-place) {
-		z-index: 2;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		gap: calc(var(--u) * 2);
-		padding: calc(var(--u) * 8) calc(var(--u) * 10);
-		border: 1.5px solid var(--dim-place-border);
-		border-radius: 3px;
-		background: var(--dim-place-bg);
-		color: var(--sl-color-white);
-		font-family: inherit;
-		text-align: start;
-	}
-
-	.zm-stage :global(.zm-place--opens) {
-		border-width: 2px;
-		border-color: var(--sl-color-white);
-	}
-
-	.zm-stage :global(.zm-place--opens:hover) {
-		background: var(--sl-color-gray-6);
-	}
-
-	/* Wilayah: batas putus-putus seperti batas administratif di peta. */
-	.zm-stage :global(.zm-region) {
-		z-index: 0;
-		border: 1.5px dashed var(--dim-region-border);
-		border-radius: 2px;
-	}
-
-	/* Nama wilayah di atas, label jenis di bawahnya, supaya nama panjang tidak terpotong. */
-	.zm-stage :global(.zm-region-head) {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: calc(var(--u) * 1);
-		width: 100%;
-		padding: calc(var(--u) * 6) calc(var(--u) * 10);
-		border: 0;
-		background: none;
-		color: var(--sl-color-white);
-		font: inherit;
-		text-align: start;
-	}
-
-	.zm-stage :global(.zm-region-head:hover .zm-name) {
-		text-decoration: underline;
-	}
-
-	.zm-stage :global(:is(.zm-place, .zm-region-head):focus-visible) {
-		outline: 2px solid var(--sl-color-accent);
-		outline-offset: 2px;
-	}
-
-	.zm-stage :global(.zm-name) {
-		max-width: 100%;
-		font-weight: 600;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	/* Label kelas fitur ala peta: small caps, tracking ringan. */
-	.zm-stage :global(.zm-kind) {
-		font-size: 0.8em;
-		font-variant: small-caps;
-		letter-spacing: 0.04em;
-		color: var(--sl-color-gray-3);
-	}
-
-	.zm-stage :global(.zm-tech) {
-		font-family: var(--sl-font-mono);
-		font-size: 0.72em;
-		color: var(--sl-color-gray-3);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	/* Kartu tipe (class, interface, struct): kotak solid seperti class diagram, isinya baris. */
-	.zm-stage :global(.zm-card) {
-		z-index: 0;
-		border: 1.5px solid var(--dim-place-border);
-		border-radius: 3px;
-		background: var(--dim-place-bg);
-	}
-
-	.zm-stage :global(.zm-card-head) {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: calc(var(--u) * 1);
-		width: 100%;
-		padding: calc(var(--u) * 7) calc(var(--u) * 10);
-		border: 0;
-		background: none;
-		color: var(--sl-color-white);
-		font: inherit;
-		text-align: start;
-	}
-
-	.zm-stage :global(.zm-card-head > *) {
-		max-width: 100%;
-	}
-
-	.zm-stage :global(.zm-card-head:hover .zm-name) {
-		text-decoration: underline;
-	}
-
-	/* Notasi UML: tipe dan method abstract ditulis miring, member static digarisbawahi. */
-	.zm-stage :global(.zm-card.is-abstract .zm-name),
-	.zm-stage :global(.zm-member.is-abstract .zm-sig) {
-		font-style: italic;
-	}
-
-	.zm-stage :global(.zm-member.is-static .zm-sig) {
-		text-decoration: underline;
-	}
-
-	.zm-stage :global(.zm-member) {
-		z-index: 2;
-		display: flex;
-		align-items: center;
-		gap: calc(var(--u) * 6);
-		padding: 0 calc(var(--u) * 10);
-		border-top: 1px solid var(--sl-color-gray-5);
-		background: var(--dim-place-bg);
-		color: var(--sl-color-gray-2);
-		font-family: var(--sl-font-mono);
-		font-size: calc(var(--u) * 11.5);
-	}
-
-	/* Garis tebal memisahkan field dan method, seperti kompartemen class diagram. */
-	.zm-stage :global(.zm-member--divider) {
-		border-top: 1.5px solid var(--dim-place-border);
-	}
-
-	.zm-stage :global(.zm-vis) {
-		flex: none;
-		width: 1ch;
-		color: var(--sl-color-gray-3);
-	}
-
-	.zm-stage :global(.zm-sig) {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	/* Nomor langkah flow di tengah panahnya. */
-	.zm-stage :global(.zm-step rect) {
-		fill: var(--dim-route);
-	}
-
-	.zm-stage :global(.zm-step text) {
-		fill: var(--sl-color-black);
-		font-family: var(--sl-font-mono);
-		font-size: 12px;
-		font-weight: 600;
-		text-anchor: middle;
-	}
-
-	.zm-stage :global(.zm-more) {
-		position: absolute;
-		top: calc(var(--u) * 4);
-		right: calc(var(--u) * 8);
-		font-weight: 600;
-		color: var(--sl-color-white);
 	}
 
 	.zm-panels {
@@ -503,170 +151,9 @@ const initial = render(tree, { expanded, pinned: null, flow }, uid);
 		margin-top: 1rem;
 	}
 
-	.zm-routes-title {
-		margin: 0 0 0.4rem;
-		font-weight: 600;
-		color: var(--sl-color-white);
-	}
-
-	.zm-routes :global(.zm-route-list) {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-		gap: 0.25rem 1rem;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	.zm-routes :global(.zm-route-list li) {
-		margin: 0;
-	}
-
-	.zm-routes :global(.zm-route) {
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
-		width: 100%;
-		min-height: 44px;
-		padding: 0.35rem 0.5rem;
-		border: 1px solid transparent;
-		border-radius: 3px;
-		background: none;
-		color: var(--sl-color-gray-2);
-		font: inherit;
-		text-align: start;
-	}
-
-	.zm-routes :global(.zm-route:hover) {
-		border-color: var(--sl-color-gray-5);
-	}
-
-	.zm-routes :global(.zm-route[aria-pressed='true']) {
-		border-color: var(--dim-route);
-	}
-
-	.zm-routes :global(.zm-route:focus-visible) {
-		outline: 2px solid var(--sl-color-accent);
-		outline-offset: 1px;
-	}
-
-	.zm-routes :global(.zm-route-ends) {
-		color: var(--sl-color-white);
-		font-weight: 600;
-	}
-
-	.zm-routes :global(.zm-route-meta) {
-		font-size: var(--sl-text-sm);
-		color: var(--sl-color-gray-3);
-	}
-
-	.zm-flows :global(.zm-flow-list) {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	.zm-flows :global(.zm-flow) {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		min-height: 44px;
-		padding: 0.35rem 0.75rem;
-		border: 1.5px solid var(--sl-color-white);
-		border-radius: 3px;
-		background: none;
-		color: var(--sl-color-white);
-		font: inherit;
-		font-weight: 600;
-		text-align: start;
-	}
-
-	.zm-flows :global(.zm-flow:hover) {
-		background: var(--sl-color-gray-6);
-	}
-
-	.zm-flows :global(.zm-flow[aria-pressed='true']) {
-		border-color: var(--dim-route);
-		box-shadow: inset 0 0 0 1px var(--dim-route);
-	}
-
-	.zm-flows :global(.zm-flow:focus-visible) {
-		outline: 2px solid var(--sl-color-accent);
-		outline-offset: 2px;
-	}
-
-	.zm-flows :global(.zm-flow .zm-route-meta) {
-		font-weight: 400;
-	}
-
-	.zm-flows :global(.zm-flow-steps) {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-		gap: 0.5rem 1rem;
-		margin: 0.75rem 0 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	/* Nomor sama dengan penanda di tengah panah pada peta. */
-	.zm-flows :global(.zm-flow-steps li) {
-		display: flex;
-		gap: 0.6rem;
-		align-items: flex-start;
-		margin: 0;
-	}
-
-	.zm-flows :global(.zm-step-no) {
-		flex: none;
-		min-width: 1.5rem;
-		padding: 0.05rem 0.3rem;
-		border-radius: 3px;
-		background: var(--dim-route);
-		color: var(--sl-color-black);
-		font-family: var(--sl-font-mono);
-		font-size: var(--sl-text-sm);
-		font-weight: 600;
-		text-align: center;
-	}
-
-	.zm-flows :global(.zm-step-text) {
-		display: flex;
-		flex-direction: column;
-	}
-
-	.zm-flows :global(.zm-flow-note) {
-		margin: 0.6rem 0 0;
-		font-size: var(--sl-text-sm);
-		color: var(--sl-color-gray-3);
-	}
-
-	.zoom-map :global(:is(.zm-route-ends)) {
-		color: var(--sl-color-white);
-		font-weight: 600;
-	}
-
-	.zoom-map :global(.zm-route-meta) {
-		font-size: var(--sl-text-sm);
-		color: var(--sl-color-gray-3);
-	}
-
-	.zm-routes :global(.zm-empty) {
-		margin: 0;
-		color: var(--sl-color-gray-3);
-	}
-
 	.zoom-map figcaption {
 		margin-top: 0.75rem;
 		font-size: var(--sl-text-sm);
 		color: var(--sl-color-gray-3);
-	}
-
-	.zoom-map :global(.sr-only) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 </style>

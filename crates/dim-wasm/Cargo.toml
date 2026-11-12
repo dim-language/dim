@@ -1,0 +1,16 @@
+[package]
+name = "dim-wasm"
+description = "Compiler dim untuk WebAssembly (dipakai apps/web-editor)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dim.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.130"

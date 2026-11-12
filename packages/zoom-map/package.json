@@ -1,0 +1,16 @@
+{
+  "name": "@dim/zoom-map",
+  "description": "Peta zoom dim: model, layout, render, controller, dan CSS peta",
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./map.css": "./src/map.css"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@types/bun": "^1.4.4",
+    "typescript": "^6"
+  }
+}

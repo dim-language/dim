@@ -4,6 +4,7 @@ layer: 'application'
 stack: 'frontend'
 dependsOn:
   - 'dim-cli'
+  - 'zoom-map'
 fileGroups:
   site:
     - 'src/**/*'
@@ -11,6 +12,7 @@ fileGroups:
     - 'astro.config.mjs'
     - 'tsconfig.json'
     - 'package.json'
+    - '/packages/zoom-map/src/**/*'
 tasks:
   # Data demo di docs dihasilkan oleh parser asli dari examples/shop/.
   example-json:

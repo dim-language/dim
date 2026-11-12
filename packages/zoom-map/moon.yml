@@ -1,0 +1,20 @@
+$schema: '../../.moon/cache/schemas/project.json'
+language: 'typescript'
+layer: 'library'
+stack: 'frontend'
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'test/**/*'
+    - 'tsconfig.json'
+    - 'package.json'
+tasks:
+  check:
+    command: 'bun --bun tsc --noEmit'
+    inputs:
+      - '@group(sources)'
+  test:
+    command: 'bun test'
+    inputs:
+      - '@group(sources)'
+      - 'bunfig.toml'

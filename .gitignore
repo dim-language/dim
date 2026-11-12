@@ -2,3 +2,5 @@
 .moon/cache
 .moon/docker
 node_modules/
+# Hasil `moon run dim-wasm:build`.
+/apps/web-editor/src/wasm/

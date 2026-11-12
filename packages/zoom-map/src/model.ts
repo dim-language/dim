@@ -1,6 +1,15 @@
 // Model peta zoom: membaca output JSON parser dim, lalu menghitung lifting, aggregasi
 // (spesifikasi §10), dan lifting flow (§12). Dipakai saat build (render awal) dan di browser.
 
+/** Lokasi di sumber (§9). Baris dan kolom mulai dari 1; kolom dihitung per karakter. */
+export interface DimSpan {
+	file: string;
+	line: number;
+	col: number;
+	endLine: number;
+	endCol: number;
+}
+
 export interface DimCode {
 	form: string | null;
 	visibility?: string | null;
@@ -22,6 +31,7 @@ export interface DimNode {
 	tech: string | null;
 	external: boolean;
 	code?: DimCode | null;
+	span?: DimSpan;
 }
 
 export interface DimEdge {
@@ -32,6 +42,7 @@ export interface DimEdge {
 	op: string;
 	category?: 'interaction' | 'structure';
 	data: { dir: 'push' | 'pull'; payload: string[] }[];
+	span?: DimSpan;
 }
 
 export interface DimFlow {
@@ -39,6 +50,7 @@ export interface DimFlow {
 	name: string;
 	description: string | null;
 	steps: { edge: string; label: string | null }[];
+	span?: DimSpan;
 }
 
 export interface DimModel {
