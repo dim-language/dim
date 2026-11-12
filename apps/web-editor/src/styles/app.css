@@ -620,7 +620,7 @@ kbd {
 }
 
 /*
- * Panel alur dan panah: mengambang di kanan, tepat di atas kotak Tampilan, dan tumbuh ke atas.
+ * Panel rincian (elemen terpilih, alur, panah): mengambang di kanan, tepat di atas kotak Tampilan, dan tumbuh ke atas.
  * Saat dilipat ia hanya sebaris judul di pojok bawah, jadi skala level di atas tetap punya ruang.
  */
 .side-panel {
@@ -644,6 +644,85 @@ kbd {
 }
 
 .side-panel .zm-routes-title {
+	font-size: var(--text-sm);
+}
+
+/* Rincian elemen terpilih: description utuh dan kontrak kode, yang tidak muat di kotak peta. */
+.detail-body p {
+	margin: 0;
+}
+
+.detail-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.1rem 0.5rem;
+}
+
+.detail-name {
+	color: var(--ink);
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+/* Label jenis memakai konvensi yang sama dengan kotak di peta. */
+.detail-kind {
+	font-size: var(--text-sm);
+	font-variant: small-caps;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+}
+
+.detail-id,
+.detail-code {
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+	overflow-wrap: anywhere;
+}
+
+.detail-id {
+	color: var(--muted);
+}
+
+.detail-body .detail-description {
+	margin-top: 0.6rem;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+}
+
+.detail-empty {
+	color: var(--muted);
+}
+
+.detail-id + .detail-empty {
+	margin-top: 0.6rem;
+}
+
+.detail-list {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.35rem 0.75rem;
+	margin: 0.75rem 0 0;
+	padding-top: 0.6rem;
+	border-top: 1px solid var(--rule);
+}
+
+.detail-term {
+	font-size: var(--text-sm);
+	color: var(--muted);
+}
+
+.detail-value {
+	margin: 0;
+	min-width: 0;
+}
+
+.detail-code {
+	color: var(--ink);
+}
+
+.detail-note {
+	display: block;
 	font-size: var(--text-sm);
 }
 
@@ -813,7 +892,7 @@ kbd {
 		bottom: 8px;
 	}
 
-	/* Alur dan panah jadi lembar dari bawah; dibuka dari tombol di tab Peta. */
+	/* Rincian jadi lembar dari bawah; dibuka dari tombol di tab Peta. */
 	.side-panel {
 		display: none;
 		top: auto;

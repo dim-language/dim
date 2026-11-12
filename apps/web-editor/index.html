@@ -121,15 +121,19 @@
 						<button type="button" class="btn" id="fit">Pas ke layar</button>
 					</div>
 
-					<button type="button" class="btn panel sheet-open" id="side-open" aria-controls="side-panel" aria-expanded="false">Alur dan panah</button>
+					<button type="button" class="btn panel sheet-open" id="side-open" aria-controls="side-panel" aria-expanded="false">Rincian</button>
 
 					<aside class="panel side-panel" id="side-panel" aria-labelledby="side-title">
 						<div class="panel-head">
-							<h2 id="side-title">Alur dan panah</h2>
+							<h2 id="side-title">Rincian</h2>
 							<button type="button" class="btn" id="side-toggle" aria-controls="side-body" aria-expanded="true">Lipat</button>
-							<button type="button" class="btn icon-btn sheet-close" id="side-close" aria-label="Tutup alur dan panah"><span aria-hidden="true">×</span></button>
+							<button type="button" class="btn icon-btn sheet-close" id="side-close" aria-label="Tutup rincian"><span aria-hidden="true">×</span></button>
 						</div>
 						<div class="side-body" id="side-body">
+							<section class="detail" aria-labelledby="detail-title">
+								<h3 class="zm-routes-title" id="detail-title">Elemen terpilih</h3>
+								<div class="detail-body" id="detail" aria-live="polite"></div>
+							</section>
 							<section class="zm-flows" id="flows-section" aria-labelledby="flows-title" hidden>
 								<h3 class="zm-routes-title" id="flows-title">Alur</h3>
 								<div class="zm-flows-body" id="flows" aria-live="polite"></div>

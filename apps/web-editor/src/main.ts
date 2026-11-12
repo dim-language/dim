@@ -17,6 +17,7 @@ import { compile, loadCompiler, type CompileResult } from './compiler';
 import { createEditor } from './editor/setup';
 import { createCanvasState } from './panels/canvas-state';
 import { setupCodePanel } from './panels/code-panel';
+import { renderDetail } from './panels/detail';
 import { renderProblems } from './panels/problems';
 import { setupSidePanel } from './panels/side-panel';
 import { setupTabs } from './panels/tabs';
@@ -118,6 +119,7 @@ new ResizeObserver(() => updateSpaces()).observe(sidePanel);
 
 // ------------------------------------------------------------------ Peta
 
+const side = setupSidePanel({ onLayout: () => updateSpaces() });
 const flowsSection = $('flows-section');
 const map = createZoomMap(
 	{
@@ -131,6 +133,9 @@ const map = createZoomMap(
 		uid: 'ed',
 		level: 2,
 		onSelect(id) {
+			// Rincian tetap bisa dibuka selama peta usang: isinya dari model yang sedang tampil.
+			showDetail(id);
+			side.expand();
 			// Tautan peta → teks. Mati selama peta usang, karena span-nya tidak lagi cocok dengan teks.
 			if (!linked()) return;
 			const span = shown?.nodes.find((n) => n.id === id)?.span;
@@ -143,6 +148,13 @@ const map = createZoomMap(
 		},
 	},
 );
+
+/** Elemen yang rinciannya tampil di panel kanan: kotak yang terakhir diklik atau elemen tempat kursor berada. */
+let detailId: string | null = null;
+function showDetail(id: string | null) {
+	detailId = id;
+	renderDetail($('detail'), shown?.nodes.find((n) => n.id === id) ?? null);
+}
 
 $('zoom-in').addEventListener('click', () => panzoom.zoomBy(1.2));
 $('zoom-out').addEventListener('click', () => panzoom.zoomBy(1 / 1.2));
@@ -183,6 +195,8 @@ function recompile() {
 		fitted = true;
 		map.setLevel(2);
 	}
+	// Isi rincian mengikuti model baru; elemen yang sudah dihapus dilepas.
+	showDetail(shown?.nodes.some((n) => n.id === detailId) ? detailId : null);
 	syncCurrent();
 }
 
@@ -199,7 +213,10 @@ function syncCurrent() {
 		return;
 	}
 	const at = offsetToLineCol(editor.view.state.doc, editor.view.state.selection.main.head);
-	map.setCurrent(nodeAt(shown, at));
+	const id = nodeAt(shown, at);
+	map.setCurrent(id);
+	// Kursor di luar semua elemen tidak mengosongkan rincian yang sedang dibaca.
+	if (id !== null) showDetail(id);
 }
 
 // ------------------------------------------------------------------ Panel dan editor
@@ -239,7 +256,7 @@ const topbar = setupTopbar({
 	},
 });
 
-setupSidePanel({ onLayout: () => updateSpaces() });
+
 setupTabs({
 	app,
 	onShowMap() {
