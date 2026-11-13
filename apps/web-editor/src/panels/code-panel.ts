@@ -3,8 +3,8 @@
 
 import type { Storage } from '../storage';
 
-const MIN_WIDTH = 300;
-const DEFAULT_WIDTH = 440;
+const MIN_WIDTH = 320;
+const DEFAULT_WIDTH = 432;
 /** Ruang peta yang selalu disisakan di samping panel. */
 const MAP_RESERVE = 240;
 

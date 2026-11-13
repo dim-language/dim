@@ -1,67 +1,95 @@
 # DESIGN.md: editor web dim
 
-Arah visual untuk `apps/web-editor`. Turunan dari [`apps/docs/DESIGN.md`](../docs/DESIGN.md): identitas, palet, dan tipografi sama persis. File ini hanya mencatat keputusan yang khusus untuk editor.
+Arah visual untuk `apps/web-editor`. Editor **tidak lagi** mengikuti bahasa visual "peta cetak" milik [`apps/docs/DESIGN.md`](../docs/DESIGN.md): tampilannya mengikuti aplikasi macOS. Yang masih sama dengan docs hanya logo dan vermilion sebagai warna aksen.
 
 ## Design Read
 
-Reading this as: alat kerja satu layar untuk engineer dan arsitek yang menulis model dim, dalam bahasa visual **kartografi** (peta cetak) yang sama dengan docs, dial **ENERGY 2 / RHYTHM 1 / MOTION 1**.
-
-- **ENERGY 2**: karakter peta cetak tetap terasa (kertas, tinta, garis putus-putus wilayah, satu rute vermilion), tapi ini alat yang dipakai berjam-jam, jadi tenang.
-- **RHYTHM 1**: satu layar kerja, tidak ada bagian yang berganti komposisi. Keseragaman ini disengaja.
-- **MOTION 1**: hanya state hover/focus. Ganti level, pas ke layar, buka/tutup panel, dan pindah tab terjadi instan.
+Alat kerja satu layar untuk engineer dan arsitek yang menulis model dim, dengan rasa aplikasi Mac: kanvas penuh, panel kaca yang mengambang, kontrol kapsul, font sistem. Tenang, karena dipakai berjam-jam; satu-satunya warna adalah aksen vermilion.
 
 ## Komposisi
 
 | Keputusan | Alasan |
 |---|---|
-| Kanvas peta memenuhi layar, panel kode mengambang di kiri | Teks adalah sumber kebenaran, peta adalah tampilannya; keduanya harus terlihat bersamaan saat menulis. |
-| Panel mengambang digambar seperti **kotak legenda di peta cetak**: permukaan kertas solid, garis tinta 1.5px, radius 2px (sama dengan skala Z1–Z4) | Di peta cetak, legenda dan skala adalah kotak yang menempel di atas peta. Tanpa blur, glass, glow, atau bayangan: kotak legenda tidak melayang, ia dicetak di atas kertas yang sama. |
-| Kanvas kertas polos, **tanpa kisi titik** | `apps/docs/DESIGN.md` melarang background grid. Editor acuan (Mermaid Chart) memakai kisi titik; di sini tidak, karena peta cetak tidak punya kisi di bawah tempat dan wilayah. |
-| Skala level Z1–Z4 (motif identitas docs) di kotak legenda atas; tombol `−`, `+`, "Pas ke layar" di kotak terpisah di kanan bawah, berlabel "Tampilan" | Z1–Z4 mengubah isi peta, `+`/`−` hanya mengubah ukuran tampilan. Letak, bentuk, dan label yang berbeda membuat keduanya tidak tertukar. |
-| Panel "Rincian" (elemen terpilih, alur, panah) mengambang di kanan, tepat di atas kotak Tampilan, bisa dilipat | Isi yang sama dengan panel di bawah peta docs, tapi di samping supaya kanvas tetap penuh. Terlipat, ia hanya sebaris judul di pojok bawah, jadi skala level di atas tidak pernah tertutup. |
-| Tanpa peta (memuat, dokumen kosong, error tanpa model valid), skala level, kotak Tampilan, dan panel alur disembunyikan; kanvas hanya berisi satu kotak keterangan dengan langkah berikutnya | Kontrol peta tanpa peta tidak punya arti; keterangan menyebut sebab dan apa yang bisa dilakukan. |
-| Satu titik fokus per layar: peta. Panel kode adalah alat, bukan pusat | Di layar sempit, tab Kode dan Peta bergantian menjadi satu-satunya isi. |
-| Layar sempit (< 768px): dua tab Kode dan Peta; panel alur/panah jadi lembar dari bawah | Di bawah 768px panel kode yang mengambang menutupi lebih dari separuh peta, jadi keduanya tidak lagi berguna berdampingan. |
+| Kanvas peta memenuhi jendela; panel kode di kiri dan panel Rincian di kanan mengambang di atasnya | Teks adalah sumber kebenaran, peta adalah tampilannya; keduanya harus terlihat bersamaan. Peta tetap terlihat menerus di balik panel. |
+| Panel dan kapsul adalah kaca buram: latar tembus dengan blur, bayangan lembut, sudut 20px, tanpa garis tepi | Bahan yang sama dengan sidebar dan toolbar macOS. Kalau blur tidak tersedia atau pengguna meminta transparansi dikurangi, permukaannya jadi solid. |
+| Level Z1–Z4 di kapsul atas, ukuran tampilan (`−`, persen, `+`, "Pas ke layar") di kapsul bawah, keduanya di sumbu tengah ruang kanvas yang bebas | Z1–Z4 mengubah isi peta, kapsul bawah hanya mengubah ukuran. Letak yang berseberangan membuat keduanya tidak tertukar, dan sumbu yang sama dengan peta membuat komposisinya simetris. |
+| Panel Rincian punya tiga tab: Elemen, Alur, Panah | Tiga daftar bertumpuk membuat panel harus digulir; tab menampilkan satu hal sekaligus. Tab Alur hilang kalau model tidak punya alur. |
+| Aksi aplikasi (menu "Lainnya" dan "Unduh") berada di kepala panel Rincian | Pola toolbar macOS: aksi penutup berada di atas inspector. Panel yang dilipat, atau belum ada peta, tinggal baris kepalanya, jadi aksi itu selalu terjangkau. |
+| File: satu tab per file dalam satu baris yang bisa digulir; "File baru" tombol `+`; ganti nama, jadikan utama, dan hapus di menu `⋯`. Klik ganda pada tab juga mengganti nama | Aksi yang jarang dipakai tidak perlu baris permanen di atas kode. |
+| File utama ditandai titik aksen; file yang tidak ter-import diredupkan. Keduanya juga ditulis sebagai teks untuk pembaca layar dan tooltip, dan file yang tidak dimuat menampilkan catatan saat dibuka | Tanda tidak boleh bergantung pada warna saja. |
+| Masalah jadi satu baris di bilah status ("Tidak ada masalah", "2 error, 1 peringatan"); daftarnya terbuka di atasnya selama ada isinya, dan bisa ditutup dari bilah itu | Saat tidak ada masalah, daftar kosong hanya memakan ruang kode. |
+| Tanpa peta (memuat, dokumen kosong, error tanpa model valid): kapsul level dan tampilan disembunyikan, panel Rincian tinggal kepalanya, kanvas berisi satu kotak keterangan dengan langkah berikutnya | Kontrol peta tanpa peta tidak punya arti. |
+| Layar sempit (< 768px): bilah atas berisi tab Kode/Peta dan aksi aplikasi; panel kode memenuhi layar; Rincian jadi lembar dari bawah | Di bawah 768px panel yang mengambang menutupi lebih dari separuh peta. |
 
-## Palet
+## Grid
 
-Palet sama dengan docs. Satu-satunya tambahan adalah warna error, plus satu abu-abu hover untuk mode gelap.
+Satuan dasar 8px, setengah langkah 4px untuk jarak di dalam kontrol. Semua jarak memakai token di `tokens.css`; tidak ada angka lepas di `app.css`.
+
+| Token | Nilai | Dipakai untuk |
+|---|---|---|
+| `--s1` … `--s6` | 4, 8, 12, 16, 24px | Jarak |
+| `--gutter` | 12px | Panel ke tepi jendela, dan antar-permukaan |
+| `--margin` | 16px | Satu margin isi untuk semua baris di dalam panel |
+| `--ctl` | 28px (44px di layar sentuh) | Tinggi kontrol |
+| `--bar` | 36px | Tinggi kapsul: kontrol + 2 × 4px |
+| `--r-panel`, `--r-inner` | 20px, 8px | Sudut konsentris: sudut dalam = sudut panel − gutter |
+| `--r-place` | 12px | Kartu di peta, menu |
+
+Kedua panel berbagi garis yang sama, diukur dari atas jendela pada kontrol 28px:
+
+- kontrol baris kepala di y 24–52, sejajar dengan kapsul level (titik tengah y 38);
+- baris tab (tab file, tab Rincian) di y 60–88;
+- garis pemisah di y 100, isi mulai di y 112.
+
+Di dalam panel, semua baris mulai di margin 16px. Di panel kode, nomor baris rata kanan di x 40 dan kode mulai di x 48. Tombol ikon di ujung baris digeser supaya glyph-nya, bukan kotak hover-nya, yang jatuh di margin.
+
+Tinggi baris teks kelipatan 4px: 11/16, 12/16, 12/20 (kode), 13/20, 15/20, 20/24.
+
+Garis rambut digambar dengan `box-shadow: inset`, bukan `border`, supaya tidak menambah tinggi dan menggeser isi dari grid.
+
+Yang tidak ikut grid: lebar tombol dan tab (mengikuti teksnya), dan posisi kotak di peta (dihitung `packages/zoom-map`, yang juga dipakai docs).
+
+## Warna
 
 | Token | Terang | Gelap | Dipakai untuk |
 |---|---|---|---|
-| `--paper` | `#F5F1E6` | `#10181D` | Kanvas |
-| `--surface` | `#FAF7EF` | `#18232A` | Kotak legenda (panel, toolbar, bilah atas) |
-| `--code-bg` | `#FAF7EF` | `#141E24` | Area kode, sama dengan blok kode docs (`themes.mjs`) |
-| `--ink` | `#15232B` | `#F7F3E8` | Teks kuat, garis kotak legenda |
-| `--text` | `#2C3A41` | `#CFCBBE` | Teks |
-| `--muted` | `#4F5A5E` | `#8E9893` | Teks redup |
-| `--rule` | `#CFC6B0` | `#26333B` | Garis tipis pemisah |
-| `--hover` | `#ECE5D3` | `#22303A` | Latar hover. Di docs gelap hover sama dengan warna kotak; di editor kotak legenda memakai warna itu, jadi hover perlu satu tingkat lebih terang (turunan tinta di atas kertas, bukan warna baru). |
-| `--route` | `#B23A16` | `#F0997A` | Vermilion, lihat aturan di bawah |
-| `--error` | `#9E1B3F` | `#FF9CB4` | Garis bawah error dan label "Error". **Warna baru**: error harus terbaca sebagai masalah, dan vermilion sudah berarti "yang sedang dilihat"; memakai vermilion untuk error akan membuat rute yang disorot terbaca sebagai kesalahan. Merah tua keunguan dipilih supaya tetap berbeda dari vermilion di kedua mode. |
+| `--paper` | `#F2F2F4` | `#161618` | Kanvas |
+| `--glass` | putih 74% | `#28282B` 76% | Panel dan kapsul, di atas blur |
+| `--surface` | `#FFFFFF` | `#2A2A2D` | Dialog, tooltip, dan pengganti kaca tanpa blur |
+| `--fill`, `--hover` | abu 12%, 20% | abu 24%, 36% | Latar hover, daftar berkelompok, tab terpilih |
+| `--ink`, `--text` | `#1D1D1F` | `#F5F5F7` | Teks |
+| `--muted` | `#5F5F66` | `#B4B4BB` | Teks redup |
+| `--route` | `#C2410C` | `#FF8F6B` | Aksen vermilion |
+| `--error` | `#B3261E` | `#FF8A80` | Garis bawah error dan label "error" |
+| `--ok` | `#1F7A3D` | `#5FD083` | Ikon "tidak ada masalah" |
 
-**Vermilion hanya untuk "yang sedang dilihat"**: rute dan alur yang disorot, kotak `is-current` (elemen tempat kursor berada), garis bawah tab yang aktif di layar sempit, dan cincin fokus keyboard. Tombol level yang aktif tetap diisi tinta seperti di docs. Tidak untuk dekorasi, tombol utama, tautan, atau ikon.
+**Vermilion untuk "yang sedang dilihat" dan satu aksi utama**: rute dan alur yang disorot, cincin elemen terpilih di peta, label Z pada level aktif, titik file utama, sakelar yang menyala, cincin fokus keyboard, dan tombol "Unduh". Tidak untuk dekorasi.
 
-**Error dan warning tidak dibedakan dengan warna saja.** Error: garis bawah bergelombang berwarna `--error`, label teks "Error". Warning: garis bawah putus-putus berwarna tinta redup, label teks "Peringatan". Di daftar masalah keduanya juga membawa kode (`E020`, `W001`).
+**Error dan warning tidak dibedakan dengan warna saja.** Error: garis bawah bergelombang, label teks "Error". Warning: garis bawah putus-putus, label "Peringatan". Di daftar masalah keduanya juga membawa kode (`E020`, `W001`), dan ringkasan di bilah status berupa teks.
 
-Semua pasangan teks/latar dicek dengan skrip kontras (`antislop-human/contrast-check.py`). Rasio terendah untuk teks: 4.55:1 (`--muted` di atas `--hover` gelap). `--error` 7.31:1 (terang, di atas `--surface`) dan 8.13:1 (gelap). Warna token kode di atas `--code-bg` sama dengan blok kode docs, jadi rasionya sama (sudah lolos AA di docs).
+Rasio kontras pasangan teks/latar baru **belum dicek ulang** dengan skrip kontras setelah palet diganti.
 
 ## Tipografi
 
-Sama dengan docs, lewat `@fontsource` (tidak ada request ke pihak ketiga):
+Font sistem: San Francisco di macOS (`-apple-system`), dan `ui-monospace` (SF Mono) untuk kode. Tidak ada font yang dibundel; di sistem lain jatuh ke font sistem setempat.
 
-| Peran | Font | Alasan |
-|---|---|---|
-| Teks UI | Source Sans 3 | Label peta; jelas di ukuran kecil. |
-| Nama aplikasi | Source Serif 4 (600) | Judul peta cetak, sama dengan judul situs docs. |
-| Kode, kode diagnostik | IBM Plex Mono | Sama dengan blok kode docs. |
+## Peta
+
+Posisi dan ukuran kotak tetap dihitung `packages/zoom-map`. `app.css` hanya menimpa permukaannya untuk editor, jadi docs tidak berubah:
+
+- tempat: kartu bersudut 12px dengan bayangan tipis, tanpa garis tepi;
+- wilayah: bidang lembut bersudut 24px, tanpa garis putus-putus;
+- kartu tipe (class, interface): sudut 8px, karena baris terakhirnya berjarak 6px dari bawah;
+- elemen yang sedang dilihat: cincin aksen 2px dengan pendar lembut.
 
 ## Kontrol
 
-- Semua kontrol berlabel teks. Ikon hanya untuk `+`, `−`, dan tutup (`×`), masing-masing dengan `aria-label`. Tidak memakai pustaka ikon: ketiga glyph itu karakter teks biasa.
-- Target sentuh minimal 44px. Fokus keyboard selalu terlihat (cincin vermilion 2px).
+- Tombol polos sampai di-hover; hanya aksi utama yang berisi warna.
+- Ikon digambar sebagai SVG sebaris (tanpa pustaka ikon), dan setiap tombol ikon punya `aria-label` dan tooltip.
+- Fokus keyboard selalu terlihat: garis aksen 2px. Di editor kode, baris kursor disorot selama editor memegang fokus.
 - Kotak di peta adalah tombol: tempat, wilayah, kartu, dan baris kartu bisa difokus dan diaktifkan dengan Enter/Spasi.
+- Menu memakai Popover API, bisa dijelajahi dengan tombol panah, dan menutup dengan Escape.
 
 ## Yang sengaja tidak dipakai
 
-Kisi titik, gradien, glow, glassmorphism, bayangan lembut, animasi transisi, angka atau lencana status, ilustrasi, dan pustaka ikon.
+Animasi transisi, gradien, kisi titik di kanvas, lencana angka, ilustrasi, dan pustaka ikon.

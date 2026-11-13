@@ -1,5 +1,5 @@
 // Geser dan perbesar kanvas. Panggung peta berukuran piksel tetap; yang berubah hanya
-// `transform: translate() scale()` di pembungkusnya. Tanpa animasi (MOTION 1).
+// `transform: translate() scale()` di pembungkusnya. Tanpa animasi.
 
 export interface Rect {
 	left: number;
@@ -17,6 +17,8 @@ export interface PanZoomOptions {
 	content(): { width: number; height: number } | null;
 	/** Bagian kanvas yang tidak tertutup panel mengambang, dalam koordinat kanvas. */
 	freeArea(): Rect;
+	/** Dipanggil setiap skala berubah (1 = ukuran asli). */
+	onZoom?(scale: number): void;
 }
 
 export interface PanZoom {
@@ -39,8 +41,13 @@ export function createPanZoom(options: PanZoomOptions): PanZoom {
 	let y = 0;
 	let k = 1;
 
+	let reported = 0;
 	const apply = () => {
 		world.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+		if (k !== reported) {
+			reported = k;
+			options.onZoom?.(k);
+		}
 	};
 
 	const zoomAt = (factor: number, cx: number, cy: number) => {

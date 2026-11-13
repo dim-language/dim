@@ -40,11 +40,11 @@ export function spanContains(span: DimSpan, at: LineCol): boolean {
 	return !before(at, { line: span.line, col: span.col }) && !before({ line: span.endLine, col: span.endCol }, at);
 }
 
-/** Id elemen terdalam yang span-nya memuat posisi, atau null. */
-export function nodeAt(model: DimModel, at: LineCol): string | null {
+/** Id elemen terdalam di `file` yang span-nya memuat posisi, atau null. */
+export function nodeAt(model: DimModel, at: LineCol, file: string): string | null {
 	let best: { id: string; span: DimSpan } | null = null;
 	for (const n of model.nodes) {
-		if (!n.span || !spanContains(n.span, at)) continue;
+		if (!n.span || n.span.file !== file || !spanContains(n.span, at)) continue;
 		// Elemen bersarang selalu mulai setelah induknya, jadi yang mulai paling akhir adalah yang terdalam.
 		if (!best || before({ line: best.span.line, col: best.span.col }, { line: n.span.line, col: n.span.col })) {
 			best = { id: n.id, span: n.span };

@@ -1,14 +1,18 @@
-//! Compiler dim untuk browser. Satu fungsi ekspor, [`compile`], yang mengembalikan JSON:
-//! `{ "model": Model | null, "diagnostics": [{ severity, code, message, line, col, endLine, endCol }] }`.
+//! Compiler dim untuk browser. Satu fungsi ekspor, [`compile`], yang menerima nama file utama dan
+//! semua file project (JSON `{ "<nama>": "<isi>" }`), lalu mengembalikan JSON:
+//! `{ "model": Model | null, "diagnostics": [{ file, severity, code, message, line, col, endLine, endCol }], "files": [nama] }`.
 //!
-//! Logikanya ada di [`compile_json`] supaya bisa diuji native; pembungkus wasm hanya memanggilnya.
+//! Logikanya ada di [`compile_project`] supaya bisa diuji native; pembungkus wasm hanya memanggilnya.
+
+use std::collections::HashMap;
 
 use dim::diag::Severity;
+use dim::load::MemLoader;
 use dim::model::Model;
 use serde::Serialize;
-use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
-/// Nama file di `span.file` dan pesan diagnostik. Editor hanya punya satu dokumen.
+/// Nama file untuk [`compile_source`], yang hanya punya satu dokumen.
 pub const FILE_NAME: &str = "main.dim";
 
 /// Diagnostik dengan posisi baris/kolom, formatnya sama dengan `SpanOut` di model
@@ -16,6 +20,8 @@ pub const FILE_NAME: &str = "main.dim";
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Diag {
+    /// Nama file tempat diagnostik ini berada, sama dengan `span.file` di model.
+    pub file: String,
     pub severity: &'static str,
     pub code: &'static str,
     pub message: String,
@@ -30,11 +36,15 @@ pub struct Compiled {
     /// `None` kalau ada minimal satu error.
     pub model: Option<Model>,
     pub diagnostics: Vec<Diag>,
+    /// File yang ikut dimuat: file utama, lalu semua yang terjangkau lewat `import`/`amends`.
+    pub files: Vec<String>,
 }
 
-/// Kompilasi satu dokumen. `import` dan `amends` gagal dengan E040 karena tidak ada file lain.
-pub fn compile_source(text: &str) -> Compiled {
-    let out = dim::compile(FILE_NAME, text);
+/// Kompilasi `entry` beserta file lain di `files` yang ia `import` atau `amends`.
+/// `entry` yang tidak ada di `files` dianggap file kosong.
+pub fn compile_project(entry: &str, files: HashMap<String, String>) -> Compiled {
+    let text = files.get(entry).cloned().unwrap_or_default();
+    let out = dim::compile_with(entry, &text, &MemLoader { files });
     let diagnostics = out
         .diagnostics
         .iter()
@@ -43,6 +53,7 @@ pub fn compile_source(text: &str) -> Compiled {
             let (line, col) = file.line_col(d.span.start);
             let (end_line, end_col) = file.line_col(d.span.end);
             Diag {
+                file: file.name.clone(),
                 severity: match d.severity {
                     Severity::Error => "error",
                     Severity::Warning => "warning",
@@ -59,18 +70,25 @@ pub fn compile_source(text: &str) -> Compiled {
     Compiled {
         model: out.model,
         diagnostics,
+        files: out.files.into_iter().map(|f| f.name).collect(),
     }
 }
 
-/// Seperti [`compile_source`], tapi langsung dalam bentuk JSON.
-pub fn compile_json(text: &str) -> String {
-    serde_json::to_string(&compile_source(text)).expect("model dim selalu bisa diserialisasi")
+/// Kompilasi satu dokumen tanpa file lain. `import` dan `amends` gagal dengan E040.
+pub fn compile_source(text: &str) -> Compiled {
+    compile_project(FILE_NAME, HashMap::from([(FILE_NAME.to_string(), text.to_string())]))
 }
 
-/// Ekspor untuk JavaScript: `compile(text: string): string` (JSON).
+/// Seperti [`compile_project`], dengan `files` dan hasilnya dalam bentuk JSON.
+pub fn compile_json(entry: &str, files: &str) -> Result<String, serde_json::Error> {
+    let files: HashMap<String, String> = serde_json::from_str(files)?;
+    serde_json::to_string(&compile_project(entry, files))
+}
+
+/// Ekspor untuk JavaScript: `compile(entry: string, files: string): string` (keduanya JSON kecuali `entry`).
 #[wasm_bindgen(js_name = compile)]
-pub fn compile_wasm(text: &str) -> String {
-    compile_json(text)
+pub fn compile_wasm(entry: &str, files: &str) -> Result<String, JsError> {
+    compile_json(entry, files).map_err(|e| JsError::new(&format!("daftar file bukan JSON yang valid: {e}")))
 }
 
 #[cfg(test)]
@@ -79,7 +97,13 @@ mod tests {
     use serde_json::Value;
 
     fn json(text: &str) -> Value {
-        serde_json::from_str(&compile_json(text)).unwrap()
+        serde_json::to_value(compile_source(text)).unwrap()
+    }
+
+    fn project(entry: &str, files: &[(&str, &str)]) -> Value {
+        let files: HashMap<&str, &str> = files.iter().copied().collect();
+        let out = compile_json(entry, &serde_json::to_string(&files).unwrap()).unwrap();
+        serde_json::from_str(&out).unwrap()
     }
 
     #[test]
@@ -134,5 +158,75 @@ mod tests {
         assert!(v["model"].is_object());
         assert_eq!(v["diagnostics"][0]["severity"], "warning");
         assert_eq!(v["diagnostics"][0]["code"], "W001");
+    }
+
+    #[test]
+    fn import_and_extend_across_files() {
+        let v = project(
+            "main.dim",
+            &[
+                ("main.dim", "import \"shop.dim\";\nextend shop.api { tech \"Rust\" }\n"),
+                ("shop.dim", "system shop {\n  container api;\n}\n"),
+                ("unused.dim", "system nope {"),
+            ],
+        );
+        assert_eq!(v["diagnostics"].as_array().unwrap().len(), 0);
+        assert_eq!(v["files"], serde_json::json!(["main.dim", "shop.dim"]));
+        let api = &v["model"]["nodes"][1];
+        assert_eq!(api["id"], "shop.api");
+        assert_eq!(api["tech"], "Rust");
+        assert_eq!(api["span"]["file"], "shop.dim");
+        assert_eq!(api["span"]["line"], 2);
+    }
+
+    #[test]
+    fn diagnostics_name_their_file() {
+        let v = project(
+            "main.dim",
+            &[
+                ("main.dim", "import \"shop.dim\";\nimport \"gone.dim\";\n"),
+                ("shop.dim", "system shop;\nshop -> nope;\n"),
+            ],
+        );
+        assert!(v["model"].is_null());
+        let found: Vec<(&str, &str, u64)> = v["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["file"].as_str().unwrap(),
+                    d["code"].as_str().unwrap(),
+                    d["line"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(found, vec![("main.dim", "E040", 2), ("shop.dim", "E020", 2)]);
+    }
+
+    #[test]
+    fn amends_entry_overrides_base() {
+        let v = project(
+            "to-be.dim",
+            &[
+                ("main.dim", "system shop {\n  container old;\n}\n"),
+                (
+                    "to-be.dim",
+                    "amends \"main.dim\";\nremove shop.old;\nextend shop { container fresh; }\n",
+                ),
+            ],
+        );
+        let ids: Vec<&str> = v["model"]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["shop", "shop.fresh"]);
+    }
+
+    #[test]
+    fn invalid_file_list_is_an_error() {
+        assert!(compile_json("main.dim", "[]").is_err());
     }
 }

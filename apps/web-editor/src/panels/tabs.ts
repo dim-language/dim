@@ -17,6 +17,10 @@ export function setupTabs(o: TabsOptions): void {
 		peta: { tab: document.getElementById('tab-peta') as HTMLButtonElement, panel: document.getElementById('canvas-area')! },
 	};
 	const media = window.matchMedia(NARROW);
+	// Aksi aplikasi (menu Lainnya, Unduh) tinggal di kepala panel Rincian; di layar sempit panel itu
+	// jadi lembar yang biasanya tertutup, jadi aksinya dipindahkan ke bilah tab.
+	const actions = document.getElementById('app-actions')!;
+	const homes = { narrow: document.getElementById('narrow-bar')!, wide: document.getElementById('side-head')! };
 
 	const select = (which: Tab, focus: boolean) => {
 		o.app.dataset.tab = which;
@@ -39,6 +43,8 @@ export function setupTabs(o: TabsOptions): void {
 				panel.setAttribute('aria-labelledby', panel.id === 'code-panel' ? 'code-title' : 'map-title');
 			}
 		}
+		const home = media.matches ? homes.narrow : homes.wide;
+		if (actions.parentElement !== home) home.append(actions);
 		if (!media.matches) o.onShowMap();
 	};
 

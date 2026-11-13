@@ -8,24 +8,40 @@ beforeAll(() => {
 	initSync({ module: readFileSync(new URL('../src/wasm/dim_bg.wasm', import.meta.url)) });
 });
 
+const shop = (name: string) => readFileSync(new URL(`../../../examples/shop/${name}`, import.meta.url), 'utf-8');
+const SHOP = Object.fromEntries(['main.dim', 'shop.dim', 'payment.dim', 'to-be.dim'].map((n) => [n, shop(n)]));
+
 describe('compile (wasm)', () => {
-	test('contoh awal editor terkompilasi tanpa error dan punya alur', () => {
-		const text = readFileSync(new URL('../../../examples/editor/toko.dim', import.meta.url), 'utf-8');
-		const out = compile(text);
+	test('contoh awal editor terkompilasi tanpa error, punya alur, dan memuat file yang di-import', () => {
+		const out = compile('main.dim', SHOP);
 		expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
-		expect(out.model).not.toBeNull();
 		expect(out.model!.flows!.length).toBeGreaterThan(0);
-		expect(out.model!.nodes[0].span?.file).toBe('main.dim');
+		expect(out.files).toEqual(['main.dim', 'shop.dim', 'payment.dim']);
+		expect(out.model!.nodes.find((n) => n.id === 'shop.api')!.span?.file).toBe('shop.dim');
+	});
+
+	test('file amends sebagai file utama mengubah model dasarnya', () => {
+		const out = compile('to-be.dim', SHOP);
+		expect(out.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+		const ids = out.model!.nodes.map((n) => n.id);
+		expect(ids).toContain('shop.analytics');
+		expect(ids).not.toContain('shop.reports');
+	});
+
+	test('import ke file yang tidak ada: E040 di file pengimpor', () => {
+		const out = compile('main.dim', { 'main.dim': 'import "hilang.dim";\n' });
+		expect(out.model).toBeNull();
+		expect(out.diagnostics[0]).toMatchObject({ file: 'main.dim', code: 'E040', line: 1 });
 	});
 
 	test('sumber rusak: model null, diagnostik berposisi', () => {
-		const out = compile('system a {\n  container b;\n');
+		const out = compile('main.dim', { 'main.dim': 'system a {\n  container b;\n' });
 		expect(out.model).toBeNull();
-		expect(out.diagnostics[0]).toMatchObject({ severity: 'error', code: 'E001' });
+		expect(out.diagnostics[0]).toMatchObject({ severity: 'error', code: 'E001', file: 'main.dim' });
 	});
 
 	test('dokumen kosong menghasilkan model kosong', () => {
-		const out = compile('');
+		const out = compile('main.dim', { 'main.dim': '' });
 		expect(out.model?.nodes).toEqual([]);
 		expect(out.diagnostics).toEqual([]);
 	});

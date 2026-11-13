@@ -58,17 +58,21 @@ describe('nodeAt', () => {
 	};
 
 	test('memilih elemen terdalam', () => {
-		expect(nodeAt(model, { line: 3, col: 5 })).toBe('shop.api');
-		expect(nodeAt(model, { line: 5, col: 10 })).toBe('shop.web');
-		expect(nodeAt(model, { line: 1, col: 3 })).toBe('shop');
+		expect(nodeAt(model, { line: 3, col: 5 }, 'main.dim')).toBe('shop.api');
+		expect(nodeAt(model, { line: 5, col: 10 }, 'main.dim')).toBe('shop.web');
+		expect(nodeAt(model, { line: 1, col: 3 }, 'main.dim')).toBe('shop');
 	});
 
 	test('kursor tepat setelah } masih di elemennya', () => {
 		expect(spanContains(span(2, 3, 4, 4), { line: 4, col: 4 })).toBe(true);
-		expect(nodeAt(model, { line: 4, col: 4 })).toBe('shop.api');
+		expect(nodeAt(model, { line: 4, col: 4 }, 'main.dim')).toBe('shop.api');
+	});
+
+	test('elemen dari file lain tidak ikut', () => {
+		expect(nodeAt(model, { line: 3, col: 5 }, 'shop.dim')).toBeNull();
 	});
 
 	test('di luar semua elemen', () => {
-		expect(nodeAt(model, { line: 8, col: 1 })).toBeNull();
+		expect(nodeAt(model, { line: 8, col: 1 }, 'main.dim')).toBeNull();
 	});
 });

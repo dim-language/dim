@@ -1,9 +1,10 @@
-// Simpanan lokal untuk isi dokumen dan preferensi. localStorage bisa tidak tersedia (mode privat,
+// Simpanan lokal untuk isi file dan preferensi. localStorage bisa tidak tersedia (mode privat,
 // data situs diblokir) atau penuh; editor tetap bekerja, hanya tidak menyimpan.
 
 const PREFIX = 'dim-editor:';
 
-export type Key = 'doc' | 'fileName' | 'panelWidth' | 'autoUpdate' | 'theme';
+/** `doc` dan `fileName` adalah simpanan versi satu file; hanya dibaca saat migrasi (lihat project.ts). */
+export type Key = 'files' | 'active' | 'entry' | 'doc' | 'fileName' | 'panelWidth' | 'autoUpdate' | 'theme';
 
 export interface Storage {
 	/** False kalau localStorage tidak bisa dipakai sama sekali. */

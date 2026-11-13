@@ -1,21 +1,24 @@
-// Bilah atas: nama file, "Muat contoh" (dengan konfirmasi), "Unduh .dim", dan pemilih tema.
+// Aksi aplikasi di kepala panel Rincian: "Unduh" untuk file yang sedang dibuka, dan menu "Lainnya"
+// berisi "Muat contoh" (dengan konfirmasi) dan pemilih tema.
 
 import type { Storage } from '../storage';
 
 export interface TopbarOptions {
 	storage: Storage;
-	getText(): string;
-	/** Ganti isi editor dengan contoh. */
+	/** Nama dan isi file yang sedang dibuka, untuk diunduh. */
+	activeFile(): { name: string; text: string };
+	/** Project hanya berisi file kosong, jadi contoh boleh dimuat tanpa konfirmasi. */
+	isBlank(): boolean;
+	/** Ganti semua file dengan contoh. */
 	loadExample(): void;
 }
 
 export interface Topbar {
-	/** Muat contoh; minta konfirmasi dulu kalau dokumen tidak kosong. */
+	/** Muat contoh; minta konfirmasi dulu kalau ada isi yang akan tertimpa. */
 	requestExample(): void;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const DEFAULT_NAME = 'main.dim';
 
 /** Nama file yang aman untuk diunduh, selalu berakhiran .dim. */
 export function downloadName(raw: string): string {
@@ -27,17 +30,13 @@ export function downloadName(raw: string): string {
 }
 
 export function setupTopbar(o: TopbarOptions): Topbar {
-	// Nama file
-	const name = $<HTMLInputElement>('file-name');
-	name.value = o.storage.get('fileName') ?? DEFAULT_NAME;
-	name.addEventListener('input', () => o.storage.set('fileName', name.value));
-
 	// Unduh
 	$('download').addEventListener('click', () => {
-		const url = URL.createObjectURL(new Blob([o.getText()], { type: 'text/plain;charset=utf-8' }));
+		const file = o.activeFile();
+		const url = URL.createObjectURL(new Blob([file.text], { type: 'text/plain;charset=utf-8' }));
 		const a = document.createElement('a');
 		a.href = url;
-		a.download = downloadName(name.value);
+		a.download = downloadName(file.name);
 		document.body.append(a);
 		a.click();
 		a.remove();
@@ -48,7 +47,7 @@ export function setupTopbar(o: TopbarOptions): Topbar {
 	const dialog = $<HTMLDialogElement>('confirm-example');
 	const trigger = $<HTMLButtonElement>('load-example');
 	const requestExample = () => {
-		if (o.getText().trim() === '') {
+		if (o.isBlank()) {
 			o.loadExample();
 			return;
 		}
@@ -61,15 +60,17 @@ export function setupTopbar(o: TopbarOptions): Topbar {
 	});
 
 	// Tema: otomatis mengikuti prefers-color-scheme.
-	const theme = $<HTMLSelectElement>('theme');
-	const saved = o.storage.get('theme');
-	theme.value = saved === 'light' || saved === 'dark' ? saved : 'auto';
-	theme.addEventListener('change', () => {
+	const themes = [...document.querySelectorAll<HTMLButtonElement>('[data-theme-value]')];
+	const setTheme = (value: string, save: boolean) => {
 		const root = document.documentElement;
-		if (theme.value === 'auto') delete root.dataset.theme;
-		else root.dataset.theme = theme.value;
-		o.storage.set('theme', theme.value);
-	});
+		if (value === 'light' || value === 'dark') root.dataset.theme = value;
+		else delete root.dataset.theme;
+		for (const b of themes) b.setAttribute('aria-checked', String(b.dataset.themeValue === value));
+		if (save) o.storage.set('theme', value);
+	};
+	const saved = o.storage.get('theme');
+	setTheme(saved === 'light' || saved === 'dark' ? saved : 'auto', false);
+	for (const b of themes) b.addEventListener('click', () => setTheme(b.dataset.themeValue!, true));
 
 	return { requestExample };
 }

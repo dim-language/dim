@@ -15,7 +15,7 @@ fileGroups:
     - 'tsconfig.json'
     - 'package.json'
     - '/packages/zoom-map/src/**/*'
-    - '/examples/editor/**/*'
+    - '/examples/shop/**/*'
 tasks:
   # Compiler wasm di src/wasm/ dihasilkan dim-wasm:build (di-gitignore), jadi semua task bergantung padanya.
   dev:

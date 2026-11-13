@@ -4,6 +4,8 @@ import type { DimModel } from '@dim/zoom-map';
 import init, { compile as compileJson } from './wasm/dim.js';
 
 export interface Diagnostic {
+	/** Nama file tempat diagnostik ini berada, sama dengan `span.file` di model. */
+	file: string;
 	severity: 'error' | 'warning';
 	code: string;
 	message: string;
@@ -18,6 +20,8 @@ export interface CompileResult {
 	/** `null` kalau ada minimal satu error. */
 	model: DimModel | null;
 	diagnostics: Diagnostic[];
+	/** File yang ikut dimuat: file utama, lalu yang terjangkau lewat `import`/`amends`. */
+	files: string[];
 }
 
 /** Muat modul WebAssembly. Gagal kalau browser tidak mendukung WebAssembly atau file tidak bisa diambil. */
@@ -25,6 +29,7 @@ export async function loadCompiler(): Promise<void> {
 	await init();
 }
 
-export function compile(text: string): CompileResult {
-	return JSON.parse(compileJson(text)) as CompileResult;
+/** Kompilasi file `entry`; `files` adalah semua file project sebagai `{ nama: isi }`. */
+export function compile(entry: string, files: Record<string, string>): CompileResult {
+	return JSON.parse(compileJson(entry, JSON.stringify(files))) as CompileResult;
 }

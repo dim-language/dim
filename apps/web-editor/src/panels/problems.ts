@@ -1,20 +1,35 @@
-// Daftar masalah di bawah panel kode: jenis (teks, bukan warna saja), kode, pesan, lokasi.
+// Masalah dari compiler: ringkasan di bilah status, dan daftarnya (jenis sebagai teks, kode, pesan, lokasi).
 
 import type { Diagnostic } from '../compiler';
 
 const SEVERITY = { error: 'Error', warning: 'Peringatan' } as const;
 
-export function renderProblems(list: HTMLElement, diagnostics: Diagnostic[] | null, onPick: (d: Diagnostic) => void): void {
+export interface ProblemSummary {
+	text: string;
+	state: 'waiting' | 'ok' | 'problems';
+}
+
+/** Ringkasan satu baris untuk bilah status. `null`: compiler belum pernah jalan. */
+export function problemSummary(diagnostics: Diagnostic[] | null): ProblemSummary {
+	if (diagnostics === null) return { text: 'Menunggu compiler.', state: 'waiting' };
+	const errors = diagnostics.filter((d) => d.severity === 'error').length;
+	const warnings = diagnostics.length - errors;
+	if (errors + warnings === 0) return { text: 'Tidak ada masalah', state: 'ok' };
+	const parts: string[] = [];
+	if (errors) parts.push(`${errors} error`);
+	if (warnings) parts.push(`${warnings} peringatan`);
+	return { text: parts.join(', '), state: 'problems' };
+}
+
+/** `showFile`: sertakan nama file di lokasi; dipakai kalau project punya lebih dari satu file. */
+export function renderProblems(
+	list: HTMLElement,
+	diagnostics: Diagnostic[] | null,
+	onPick: (d: Diagnostic) => void,
+	showFile = false,
+): void {
 	list.replaceChildren();
-	if (diagnostics === null) {
-		list.append(item('problem-none', 'Menunggu compiler.'));
-		return;
-	}
-	if (diagnostics.length === 0) {
-		list.append(item('problem-none', 'Tidak ada masalah.'));
-		return;
-	}
-	for (const d of diagnostics) {
+	for (const d of diagnostics ?? []) {
 		const button = document.createElement('button');
 		button.type = 'button';
 		button.className = `problem problem--${d.severity}`;
@@ -22,7 +37,7 @@ export function renderProblems(list: HTMLElement, diagnostics: Diagnostic[] | nu
 			span('problem-sev', SEVERITY[d.severity]),
 			span('problem-code', d.code),
 			message(d.message),
-			span('problem-loc', `baris ${d.line}, kolom ${d.col}`),
+			span('problem-loc', `${showFile ? `${d.file}, ` : ''}baris ${d.line}, kolom ${d.col}`),
 		);
 		button.addEventListener('click', () => onPick(d));
 		const li = document.createElement('li');
@@ -47,11 +62,4 @@ function span(cls: string, text: string): HTMLSpanElement {
 	s.className = cls;
 	s.textContent = text;
 	return s;
-}
-
-function item(cls: string, text: string): HTMLLIElement {
-	const li = document.createElement('li');
-	li.className = cls;
-	li.textContent = text;
-	return li;
 }
