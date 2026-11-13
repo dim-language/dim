@@ -23,6 +23,8 @@ export interface PanZoomOptions {
 
 export interface PanZoom {
 	fit(): void;
+	/** Pas ke layar hanya kalau sebagian peta berada di luar ruang bebas kanvas. */
+	fitIfOverflowing(): void;
 	zoomBy(factor: number): void;
 	panBy(dx: number, dy: number): void;
 }
@@ -70,9 +72,18 @@ export function createPanZoom(options: PanZoomOptions): PanZoom {
 		const w = Math.max(a.width - PAD * 2, 50);
 		const h = Math.max(a.height - PAD * 2, 50);
 		k = clamp(Math.min(w / size.width, h / size.height), MIN, FIT_MAX);
-		x = a.left + (a.width - size.width * k) / 2;
-		y = a.top + Math.max(PAD, (a.height - size.height * k) / 2);
+		// Dibulatkan ke piksel utuh: pada skala 100% kotak peta jatuh tepat di grid 8px, tanpa tepi yang buram.
+		x = Math.round(a.left + (a.width - size.width * k) / 2);
+		y = Math.round(a.top + Math.max(PAD, (a.height - size.height * k) / 2));
 		apply();
+	};
+
+	/** Isi peta keluar dari ruang bebas kanvas (misalnya setelah sebuah elemen dibuka dan peta melebar). */
+	const overflows = () => {
+		const size = options.content();
+		if (!size) return false;
+		const a = options.freeArea();
+		return x < a.left || y < a.top || x + size.width * k > a.left + a.width || y + size.height * k > a.top + a.height;
 	};
 
 	const panBy = (dx: number, dy: number) => {
@@ -224,6 +235,9 @@ export function createPanZoom(options: PanZoomOptions): PanZoom {
 	apply();
 	return {
 		fit,
+		fitIfOverflowing() {
+			if (overflows()) fit();
+		},
 		zoomBy(factor) {
 			const { cx, cy } = center();
 			zoomAt(factor, cx, cy);

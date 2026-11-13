@@ -30,8 +30,9 @@ actions!(
 
 /// Level saat file pertama kali dibuka: sistem beserta container-nya.
 const FIRST_LEVEL: u8 = 2;
-const SIDE_WIDTH: f32 = 300.0;
-const MARGIN: f32 = 16.0;
+const SIDE_WIDTH: f32 = 280.0;
+/// Jarak panel ke tepi jendela; sama dengan `--gutter` di editor web.
+const MARGIN: f32 = 12.0;
 /// Pointer boleh bergeser sejauh ini dan tetap dihitung klik, bukan geser peta.
 const CLICK_SLOP: f32 = 4.0;
 const PAN_STEP: f32 = 80.0;
@@ -379,40 +380,39 @@ impl MapView {
 }
 
 fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, pressed: bool, t: &Theme) -> Stateful<Div> {
-    let (bg, fg, hover) = if pressed {
-        (t.ink, t.paper, t.ink)
-    } else {
-        (t.surface, t.ink, t.hover)
-    };
+    // Tombol kapsul tanpa garis: polos sampai di-hover, dan yang sedang aktif berlatar abu dengan teks tebal.
+    let (bg, hover) = if pressed { (t.hover, t.hover) } else { (t.surface, t.fill) };
     let ink = t.ink;
     div()
         .id(id)
         .tab_index(0)
         .h(px(28.0))
-        .px(px(10.0))
+        .px(px(12.0))
         .flex()
         .flex_none()
         .items_center()
-        .rounded(px(2.0))
+        .rounded(px(14.0))
         .border_1()
-        .border_color(if pressed { t.ink } else { t.region_border })
+        .border_color(bg)
         .bg(bg)
-        .text_color(fg)
+        .text_color(t.ink)
+        .when(pressed, |s| s.font_weight(FontWeight::SEMIBOLD))
         .cursor_pointer()
         .hover_style(move |s| s.bg(hover))
         .focus_visible_style(move |s| s.border_color(ink).bg(hover))
         .child(label.into())
 }
 
-/// Panel mengambang: kotak legenda di peta cetak. Permukaan solid, garis tinta, tanpa bayangan.
+/// Panel mengambang: permukaan solid bersudut 20 dengan garis rambut dan bayangan lembut.
 fn panel(t: &Theme) -> Div {
     div()
         .absolute()
         .occlude()
         .bg(t.surface)
-        .border_color(t.ink)
-        .border(px(1.5))
-        .rounded(px(2.0))
+        .border_color(t.rule)
+        .border_1()
+        .rounded(px(20.0))
+        .shadow_lg()
 }
 
 fn heading(text: &'static str, t: &Theme) -> Div {
@@ -420,7 +420,7 @@ fn heading(text: &'static str, t: &Theme) -> Div {
         .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(t.muted)
-        .child(text.to_uppercase())
+        .child(text)
 }
 
 impl MapView {
@@ -499,7 +499,7 @@ impl MapView {
                     cx.notify();
                 })),
             );
-        let rule = || div().w(px(1.5)).h(px(28.0)).bg(t.rule);
+        let rule = || div().w(px(1.0)).h(px(16.0)).bg(t.rule);
         bar = bar.child(rule()).child(levels).child(rule()).child(zoom);
         bar
     }
@@ -549,9 +549,9 @@ impl MapView {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .rounded(px(3.0))
+                                    .rounded(px(6.0))
                                     .bg(t.route)
-                                    .text_color(t.paper)
+                                    .text_color(t.on_route)
                                     .font_family(FONT_MONO)
                                     .text_size(px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -576,7 +576,7 @@ impl MapView {
                     )));
                 }
             }
-            side = side.child(div().h(px(1.5)).flex_none().bg(t.rule));
+            side = side.child(div().h(px(1.0)).flex_none().bg(t.rule));
         }
 
         side = side.child(heading("Panah", t));
@@ -587,7 +587,7 @@ impl MapView {
         }
         for (i, e) in scene.edges.iter().enumerate() {
             let pinned = self.pinned == Some(i);
-            let hover = t.hover;
+            let hover = t.fill;
             let ink = t.ink;
             side = side.child(
                 div()
@@ -597,8 +597,8 @@ impl MapView {
                     .flex_col()
                     .flex_none()
                     .px(px(8.0))
-                    .py(px(5.0))
-                    .rounded(px(2.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
                     .border_1()
                     // Panah yang disematkan: garis vermilion, sama dengan warnanya di peta.
                     .border_color(if pinned { t.route } else { t.surface })

@@ -5,12 +5,13 @@
 import { hasChildren, type Tree } from './model';
 
 
+// Semua ukuran kelipatan 8, supaya setiap kotak jatuh di grid 8px. Harus sama dengan crates/dim-map/src/layout.rs.
 const PLACE_W = 168;
 const PLACE_H = 64;
-const GAP = 22;
+const GAP = 24;
 const TOP_GAP = 40;
-const PAD = 14;
-const HEADER = 42;
+const PAD = 16;
+const HEADER = 48;
 
 export interface Box {
 	id: string;
@@ -38,10 +39,10 @@ type Dir = 'row' | 'column';
 
 // Kartu tipe: kepala (nama, jenis, parameter konstruktor), lalu baris field dan method.
 const TYPE_FORMS = new Set(['class', 'interface', 'struct', 'enum', 'trait']);
-const CARD_W = 300;
-const CARD_HEAD = 60;
-const ROW = 26;
-const CARD_FOOT = 6;
+const CARD_W = 304;
+const CARD_HEAD = 64;
+const ROW = 24;
+const CARD_FOOT = 8;
 
 /** Field lebih dulu, lalu method, seperti class diagram. */
 function members(tree: Tree, id: string): { fields: string[]; methods: string[] } {

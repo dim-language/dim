@@ -6,21 +6,22 @@ use std::collections::HashSet;
 
 use crate::tree::Tree;
 
+// Semua ukuran kelipatan 8, supaya setiap kotak jatuh di grid 8px. Harus sama dengan packages/zoom-map/src/layout.ts.
 const PLACE_W: f32 = 168.0;
 const PLACE_H: f32 = 64.0;
-const GAP: f32 = 22.0;
+const GAP: f32 = 24.0;
 const TOP_GAP: f32 = 40.0;
-const PAD: f32 = 14.0;
+const PAD: f32 = 16.0;
 /// Tinggi kepala wilayah (nama dan jenis), di atas isinya.
-pub const HEADER: f32 = 42.0;
+pub const HEADER: f32 = 48.0;
 
 // Kartu tipe: kepala (nama, jenis, parameter konstruktor), lalu baris field dan method.
 const TYPE_FORMS: [&str; 5] = ["class", "interface", "struct", "enum", "trait"];
-const CARD_W: f32 = 300.0;
+const CARD_W: f32 = 304.0;
 /// Tinggi kepala kartu tipe.
-pub const CARD_HEAD: f32 = 60.0;
-const ROW: f32 = 26.0;
-const CARD_FOOT: f32 = 6.0;
+pub const CARD_HEAD: f32 = 64.0;
+const ROW: f32 = 24.0;
+const CARD_FOOT: f32 = 8.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapBox {

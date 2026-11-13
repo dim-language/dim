@@ -4,7 +4,7 @@ use dim_map::geometry::{Curve, Pt};
 use dim_map::scene::{Badge, BoxKind, Scene, SceneBox, SceneEdge};
 use gpui::{
     App, BorderStyle, Bounds, FontWeight, Hsla, PaintQuad, PathBuilder, Pixels, Point, SharedString, TextAlign,
-    TextRun, UnderlineStyle, Window, font, point, px, size, transparent_black,
+    TextRun, UnderlineStyle, Window, font, point, px, size,
 };
 
 use crate::camera::Camera;
@@ -39,9 +39,9 @@ struct Painter<'a> {
     view: Bounds<Pixels>,
 }
 
-fn quad(bounds: Bounds<Pixels>, radius: f32, fill: Hsla, border: Pixels, color: Hsla, style: BorderStyle) -> PaintQuad {
+fn quad(bounds: Bounds<Pixels>, radius: Pixels, fill: Hsla, border: Pixels, color: Hsla, style: BorderStyle) -> PaintQuad {
     PaintQuad::new(bounds)
-        .corner_radii(px(radius))
+        .corner_radii(radius)
         .background(fill)
         .border_widths(border)
         .border_color(color)
@@ -101,6 +101,11 @@ impl Painter<'_> {
 
     fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
         Bounds::new(self.pt(x, y), size(px(w * self.camera.zoom), px(h * self.camera.zoom)))
+    }
+
+    /// Sudut dalam piksel layar: ikut skala peta, supaya bentuk kotak tetap sama saat diperbesar.
+    fn radius(&self, radius: f32) -> Pixels {
+        px(radius * self.camera.zoom)
     }
 
     /// Lebar garis dalam piksel layar: ikut mengecil saat peta dijauhkan, tapi tidak hilang.
@@ -179,44 +184,42 @@ impl Painter<'_> {
         let bounds = self.rect(r.x, r.y, r.w, r.h);
         let name = Text {
             family: FONT_UI,
-            size: 14.0,
+            size: 13.0,
             weight: FontWeight::SEMIBOLD,
             color: t.ink,
             italic: false,
             underline: false,
         };
-        // Label jenis ala peta: huruf kapital kecil, lebih pudar dari nama.
+        // Label jenis: lebih kecil dan lebih pudar dari nama.
         let kind = Text {
-            size: 9.5,
-            weight: FontWeight::MEDIUM,
+            size: 11.0,
+            weight: FontWeight::NORMAL,
             color: t.muted,
             ..name
         };
         let detail = Text {
             family: FONT_MONO,
-            size: 10.0,
+            size: 10.5,
             weight: FontWeight::NORMAL,
             color: t.muted,
             ..name
         };
-        let inner = r.w - 20.0;
-        let kind_label = b.kind_label.to_uppercase();
+        // Margin isi kotak: 16 untuk tempat dan wilayah, 12 untuk kartu tipe (sama dengan editor web).
+        let inner = r.w - 32.0;
+        let mut chars = b.kind_label.chars();
+        let kind_label: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
 
         match b.kind {
             BoxKind::Member => {
                 // Baris tidak menutupi garis tepi kartunya.
-                let bounds = self.rect(r.x + 1.5, r.y, r.w - 3.0, r.h);
+                let bounds = self.rect(r.x + 1.0, r.y, r.w - 2.0, r.h);
                 self.window
-                    .paint_quad(quad(bounds, 0.0, t.place_bg, px(0.0), t.place_bg, BorderStyle::Solid));
-                // Garis tebal memisahkan field dan method, seperti kompartemen class diagram.
-                let (rule, color) = if r.divider {
-                    (1.5, t.place_border)
-                } else {
-                    (1.0, t.rule)
-                };
-                let top = Bounds::new(bounds.origin, size(bounds.size.width, self.line(rule)));
+                    .paint_quad(quad(bounds, px(0.0), t.place_bg, px(0.0), t.place_bg, BorderStyle::Solid));
+                // Garis yang lebih gelap memisahkan field dan method, seperti kompartemen class diagram.
+                let color = if r.divider { t.edge } else { t.rule };
+                let top = Bounds::new(bounds.origin, size(bounds.size.width, self.line(1.0)));
                 self.window
-                    .paint_quad(quad(top, 0.0, color, px(0.0), color, BorderStyle::Solid));
+                    .paint_quad(quad(top, px(0.0), color, px(0.0), color, BorderStyle::Solid));
                 let row = Text {
                     family: FONT_MONO,
                     size: 11.5,
@@ -233,53 +236,60 @@ impl Painter<'_> {
                         underline: false,
                         ..row
                     };
-                    self.text(vis, mark, r.x + 10.0, y, 10.0);
+                    self.text(vis, mark, r.x + 12.0, y, 10.0);
                 }
-                self.text(&b.text, row, r.x + 23.0, y, r.w - 33.0);
+                self.text(&b.text, row, r.x + 25.0, y, r.w - 37.0);
             }
             BoxKind::Region => {
+                // Wilayah: bidang lembut bersudut 28 (sudut tempat 12 + padding wilayah 16).
                 self.window.paint_quad(quad(
                     bounds,
-                    2.0,
-                    transparent_black(),
-                    self.line(1.5),
+                    self.radius(28.0),
+                    t.region_bg,
+                    px(1.0),
                     t.region_border,
-                    BorderStyle::Dashed,
+                    BorderStyle::Solid,
                 ));
                 let head = Text {
                     underline: hovered,
                     ..name
                 };
-                let h = self.text(&b.text, head, r.x + 10.0, r.y + 6.0, inner);
-                self.text(&kind_label, kind, r.x + 10.0, r.y + 7.0 + h, inner);
+                let h = self.text(&b.text, head, r.x + 16.0, r.y + 8.0, inner);
+                self.text(&kind_label, kind, r.x + 16.0, r.y + 9.0 + h, inner);
             }
             BoxKind::Card => {
                 self.window.paint_quad(quad(
                     bounds,
-                    3.0,
+                    self.radius(8.0),
                     t.place_bg,
-                    self.line(1.5),
+                    px(1.0),
                     t.place_border,
                     BorderStyle::Solid,
                 ));
+                let inner = r.w - 24.0;
                 let head = Text {
                     italic: b.is_abstract,
                     underline: hovered,
                     ..name
                 };
-                let mut y = r.y + 7.0;
-                y += self.text(&b.text, head, r.x + 10.0, y, inner) + 1.0;
-                y += self.text(&kind_label, kind, r.x + 10.0, y, inner) + 1.0;
+                let mut y = r.y + 8.0;
+                y += self.text(&b.text, head, r.x + 12.0, y, inner) + 1.0;
+                y += self.text(&kind_label, kind, r.x + 12.0, y, inner) + 1.0;
                 if let Some(ctor) = &b.detail {
-                    self.text(ctor, detail, r.x + 10.0, y, inner);
+                    self.text(ctor, detail, r.x + 12.0, y, inner);
                 }
             }
             BoxKind::Place { opens } => {
-                // Tempat yang bisa dibuka bergaris lebih tebal dan bertanda `+`.
-                let (width, border) = if opens { (2.0, t.ink) } else { (1.5, t.place_border) };
-                let fill = if opens && hovered { t.hover } else { t.place_bg };
-                self.window
-                    .paint_quad(quad(bounds, 3.0, fill, self.line(width), border, BorderStyle::Solid));
+                // Tempat: kartu bersudut 12 dengan garis rambut. Yang bisa dibuka bertanda `+`.
+                let fill = if opens && hovered { t.fill } else { t.place_bg };
+                self.window.paint_quad(quad(
+                    bounds,
+                    self.radius(12.0),
+                    fill,
+                    px(1.0),
+                    t.place_border,
+                    BorderStyle::Solid,
+                ));
                 let lines = [
                     (Some(b.text.as_str()), name),
                     (Some(kind_label.as_str()), kind),
@@ -296,7 +306,7 @@ impl Painter<'_> {
                 let room = if opens { inner - 12.0 } else { inner };
                 for (i, (text, style)) in lines.into_iter().enumerate() {
                     let Some(text) = text else { continue };
-                    y += self.text(text, style, r.x + 10.0, y, if i == 0 { room } else { inner }) + gap;
+                    y += self.text(text, style, r.x + 16.0, y, if i == 0 { room } else { inner }) + gap;
                 }
                 if opens {
                     let plus = Text {
@@ -304,7 +314,7 @@ impl Painter<'_> {
                         color: t.muted,
                         ..name
                     };
-                    self.text("+", plus, r.x + r.w - 17.0, r.y + 3.0, 12.0);
+                    self.text("+", plus, r.x + r.w - 22.0, r.y + 6.0, 12.0);
                 }
             }
         }
@@ -313,7 +323,7 @@ impl Painter<'_> {
     fn edge(&mut self, e: &SceneEdge, hot: bool) {
         let Some(g) = e.geometry else { return };
         let color = if hot { self.theme.route } else { self.theme.edge };
-        let width = if hot { 3.0 } else { 1.5 };
+        let width = if hot { 2.5 } else { 1.5 };
         let mut path = PathBuilder::stroke(px(width));
         if e.structural {
             // Relasi struktural (extends, implements, owns, refers): putus-putus, bukan kejadian runtime.
@@ -352,12 +362,12 @@ impl Painter<'_> {
         let t = *self.theme;
         let bounds = self.rect(badge.at.x - badge.width / 2.0, badge.at.y - 10.0, badge.width, 20.0);
         self.window
-            .paint_quad(quad(bounds, 3.0, t.route, px(0.0), t.route, BorderStyle::Solid));
+            .paint_quad(quad(bounds, self.radius(6.0), t.route, px(0.0), t.route, BorderStyle::Solid));
         let number = Text {
             family: FONT_MONO,
             size: 12.0,
             weight: FontWeight::SEMIBOLD,
-            color: t.paper,
+            color: t.on_route,
             italic: false,
             underline: false,
         };

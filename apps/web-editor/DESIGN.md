@@ -16,7 +16,7 @@ Alat kerja satu layar untuk engineer dan arsitek yang menulis model dim, dengan 
 | Panel Rincian punya tiga tab: Elemen, Alur, Panah | Tiga daftar bertumpuk membuat panel harus digulir; tab menampilkan satu hal sekaligus. Tab Alur hilang kalau model tidak punya alur. |
 | Aksi aplikasi (menu "Lainnya" dan "Unduh") berada di kepala panel Rincian | Pola toolbar macOS: aksi penutup berada di atas inspector. Panel yang dilipat, atau belum ada peta, tinggal baris kepalanya, jadi aksi itu selalu terjangkau. |
 | File: satu tab per file dalam satu baris yang bisa digulir; "File baru" tombol `+`; ganti nama, jadikan utama, dan hapus di menu `⋯`. Klik ganda pada tab juga mengganti nama | Aksi yang jarang dipakai tidak perlu baris permanen di atas kode. |
-| File utama ditandai titik aksen; file yang tidak ter-import diredupkan. Keduanya juga ditulis sebagai teks untuk pembaca layar dan tooltip, dan file yang tidak dimuat menampilkan catatan saat dibuka | Tanda tidak boleh bergantung pada warna saja. |
+| File utama ditandai titik aksen; nama file yang tidak ter-import dicoret. Keduanya juga ditulis sebagai teks untuk pembaca layar dan tooltip, dan file yang tidak dimuat menampilkan catatan saat dibuka | Tanda tidak boleh bergantung pada warna saja. |
 | Masalah jadi satu baris di bilah status ("Tidak ada masalah", "2 error, 1 peringatan"); daftarnya terbuka di atasnya selama ada isinya, dan bisa ditutup dari bilah itu | Saat tidak ada masalah, daftar kosong hanya memakan ruang kode. |
 | Tanpa peta (memuat, dokumen kosong, error tanpa model valid): kapsul level dan tampilan disembunyikan, panel Rincian tinggal kepalanya, kanvas berisi satu kotak keterangan dengan langkah berikutnya | Kontrol peta tanpa peta tidak punya arti. |
 | Layar sempit (< 768px): bilah atas berisi tab Kode/Peta dan aksi aplikasi; panel kode memenuhi layar; Rincian jadi lembar dari bawah | Di bawah 768px panel yang mengambang menutupi lebih dari separuh peta. |
@@ -47,7 +47,9 @@ Tinggi baris teks kelipatan 4px: 11/16, 12/16, 12/20 (kode), 13/20, 15/20, 20/24
 
 Garis rambut digambar dengan `box-shadow: inset`, bukan `border`, supaya tidak menambah tinggi dan menggeser isi dari grid.
 
-Yang tidak ikut grid: lebar tombol dan tab (mengikuti teksnya), dan posisi kotak di peta (dihitung `packages/zoom-map`, yang juga dipakai docs).
+Kotak di peta juga di grid: semua ukuran layout di `packages/zoom-map` (dan padanannya `crates/dim-map`) kelipatan 8, dan "pas ke layar" membulatkan posisi peta ke piksel utuh. Pada skala selain 100% kotak tentu tidak lagi jatuh di grid layar.
+
+Yang tidak ikut grid: lebar tombol dan tab (mengikuti teksnya).
 
 ## Warna
 
@@ -59,15 +61,15 @@ Yang tidak ikut grid: lebar tombol dan tab (mengikuti teksnya), dan posisi kotak
 | `--fill`, `--hover` | abu 12%, 20% | abu 24%, 36% | Latar hover, daftar berkelompok, tab terpilih |
 | `--ink`, `--text` | `#1D1D1F` | `#F5F5F7` | Teks |
 | `--muted` | `#5F5F66` | `#B4B4BB` | Teks redup |
-| `--route` | `#C2410C` | `#FF8F6B` | Aksen vermilion |
-| `--error` | `#B3261E` | `#FF8A80` | Garis bawah error dan label "error" |
+| `--route` | `#A8380A` | `#FF8F6B` | Aksen vermilion |
+| `--error` | `#B3261E` | `#FF9D94` | Garis bawah error dan label "error" |
 | `--ok` | `#1F7A3D` | `#5FD083` | Ikon "tidak ada masalah" |
 
-**Vermilion untuk "yang sedang dilihat" dan satu aksi utama**: rute dan alur yang disorot, cincin elemen terpilih di peta, label Z pada level aktif, titik file utama, sakelar yang menyala, cincin fokus keyboard, dan tombol "Unduh". Tidak untuk dekorasi.
+**Vermilion untuk "yang sedang dilihat" dan satu aksi utama**: rute dan alur yang disorot, cincin elemen terpilih di peta, titik file utama, sakelar yang menyala, cincin fokus keyboard, dan tombol "Unduh". Tidak untuk dekorasi.
 
 **Error dan warning tidak dibedakan dengan warna saja.** Error: garis bawah bergelombang, label teks "Error". Warning: garis bawah putus-putus, label "Peringatan". Di daftar masalah keduanya juga membawa kode (`E020`, `W001`), dan ringkasan di bilah status berupa teks.
 
-Rasio kontras pasangan teks/latar baru **belum dicek ulang** dengan skrip kontras setelah palet diganti.
+Semua pasangan teks/latar dihitung dengan rumus kontras WCAG, dengan kaca dikomposisikan di atas warna kanvas (isi peta di balik blur tidak ikut dihitung). Teks minimal 4.5:1; rasio terendah 4.51:1 (aksen di atas latar hover, gelap). Garis panah dan jalur sakelar minimal 3:1. Level aktif dan file yang tidak dimuat tidak ditandai dengan warna aksen atau peredupan, karena keduanya gagal 4.5:1: level aktif memakai segmen putih dan teks tebal, file yang tidak dimuat dicoret.
 
 ## Tipografi
 
@@ -75,11 +77,11 @@ Font sistem: San Francisco di macOS (`-apple-system`), dan `ui-monospace` (SF Mo
 
 ## Peta
 
-Posisi dan ukuran kotak tetap dihitung `packages/zoom-map`. `app.css` hanya menimpa permukaannya untuk editor, jadi docs tidak berubah:
+Posisi dan ukuran kotak dihitung `packages/zoom-map`. Membuka elemen yang membuat peta keluar dari ruang bebas kanvas memicu "pas ke layar"; selain itu pandangan hanya berubah karena pengguna. `app.css` hanya menimpa permukaannya untuk editor, jadi docs tidak berubah:
 
 - tempat: kartu bersudut 12px dengan bayangan tipis, tanpa garis tepi;
-- wilayah: bidang lembut bersudut 24px, tanpa garis putus-putus;
-- kartu tipe (class, interface): sudut 8px, karena baris terakhirnya berjarak 6px dari bawah;
+- wilayah: bidang lembut bersudut 28px (sudut kartu 12px + padding wilayah 16px), tanpa garis putus-putus;
+- kartu tipe (class, interface): sudut 8px, karena baris terakhirnya berjarak 8px dari bawah;
 - elemen yang sedang dilihat: cincin aksen 2px dengan pendar lembut.
 
 ## Kontrol

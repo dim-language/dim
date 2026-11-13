@@ -192,6 +192,11 @@ const map = createZoomMap(
 				routes: $('routes').querySelectorAll('.zm-route').length,
 			});
 			if (cause === 'level') fitView();
+			// Membuka elemen bisa membuat peta melebar ke bawah panel; pandangan hanya diatur ulang kalau itu terjadi.
+			else if (cause === 'toggle' && canvas.clientWidth > 0) {
+				updateSpaces();
+				panzoom.fitIfOverflowing();
+			}
 		},
 	},
 );

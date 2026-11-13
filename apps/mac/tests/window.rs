@@ -107,7 +107,7 @@ pembeli -> toko.web "belanja";
 
 /// Vermilion (terang dan gelap): hanya dipakai untuk yang sedang disorot.
 fn route_pixels(h: &mut Harness, name: &str) -> usize {
-    h.shot(name, [0xb2, 0x3a, 0x16]) + h.shot(name, [0xf0, 0x99, 0x7a])
+    h.shot(name, [0xa8, 0x38, 0x0a]) + h.shot(name, [0xff, 0x8f, 0x6b])
 }
 
 fn main() {
