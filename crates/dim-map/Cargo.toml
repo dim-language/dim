@@ -1,0 +1,10 @@
+[package]
+name = "dim-map"
+description = "Peta zoom dim: lifting relasi, layout kotak, dan bentuk garis panah"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+dim.workspace = true

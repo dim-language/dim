@@ -1,0 +1,202 @@
+//! Peta dari `examples/shop`, model yang sama dengan yang dipakai docs dan editor web.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use dim::model::Model;
+use dim_map::{BoxKind, Curve, MapBox, Tree, geometry, layout, scene};
+
+fn shop(file: &str) -> Model {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop");
+    let text = std::fs::read_to_string(root.join(file)).expect("contoh terbaca");
+    let out = dim::compile_with(file, &text, &dim::load::FsLoader { root });
+    assert!(!out.has_errors(), "{}", out.render_diagnostics());
+    out.model.expect("model valid")
+}
+
+fn inside(inner: &MapBox, outer: &MapBox) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+#[test]
+fn level_one_shows_only_top_level_places() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let expanded = tree.expanded_for_level(1);
+    assert!(expanded.is_empty());
+    let lay = layout(&tree, &expanded);
+    assert_eq!(lay.boxes.len(), tree.children(None).len());
+    assert!(lay.boxes.iter().all(|b| !b.region && !b.card && b.depth == 0));
+    // Orang di kiri, sistem eksternal di kanan.
+    let kinds: Vec<u8> = lay
+        .boxes
+        .iter()
+        .map(|b| {
+            let n = tree.node(&b.id).unwrap();
+            if n.kind == "person" {
+                0
+            } else if n.external {
+                2
+            } else {
+                1
+            }
+        })
+        .collect();
+    assert!(kinds.is_sorted(), "{kinds:?}");
+    assert!(lay.boxes.windows(2).all(|w| w[0].x + w[0].w < w[1].x));
+}
+
+#[test]
+fn every_level_keeps_children_inside_their_region() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    for level in 1..=4 {
+        let expanded = tree.expanded_for_level(level);
+        assert_eq!(tree.level_of(&expanded), Some(level));
+        let lay = layout(&tree, &expanded);
+        for b in &lay.boxes {
+            assert!(b.x >= 0.0 && b.y >= 0.0 && b.x + b.w <= lay.width && b.y + b.h <= lay.height);
+            let parent = b.member.as_deref().or(tree.node(&b.id).unwrap().parent.as_deref());
+            if let Some(parent) = parent {
+                let p = lay.boxes.iter().find(|x| x.id == parent).expect("induk ikut digambar");
+                assert!(p.region || p.card);
+                assert!(inside(b, p), "{} di luar {}", b.id, p.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn edges_lift_to_visible_ancestors() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let closed = HashSet::new();
+    let lifted = tree.lift_edges(&closed);
+    let top: HashSet<&str> = tree.children(None).iter().copied().collect();
+    assert!(!lifted.is_empty());
+    for e in &lifted {
+        assert!(top.contains(e.from.as_str()) && top.contains(e.to.as_str()));
+        assert_ne!(e.from, e.to);
+        assert!(!e.sources.is_empty());
+    }
+    // Aggregasi: satu panah per pasangan berarah.
+    let pairs: HashSet<(&str, &str)> = lifted.iter().map(|e| (e.from.as_str(), e.to.as_str())).collect();
+    assert_eq!(pairs.len(), lifted.len());
+    // Elemen terdalam terlihat sebagai leluhur top-level-nya.
+    let deep = model.nodes.iter().find(|n| n.kind == "code").expect("ada elemen kode");
+    let seen = tree.visible(&closed, &deep.id);
+    assert!(top.contains(seen) && deep.id.starts_with(seen));
+}
+
+#[test]
+fn flow_steps_merge_and_hide_when_lifted() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let flow = model.flows.first().expect("contoh punya flow");
+    let closed = HashSet::new();
+    let lifted = tree.lift_edges(&closed);
+    let steps = tree.lift_flow(flow, &lifted);
+    let shown: usize = steps.iter().map(|s| s.steps.len()).sum();
+    assert!(shown <= flow.steps.len());
+    assert!(
+        steps.windows(2).all(|w| w[0].route != w[1].route),
+        "step berurutan di panah sama digabung"
+    );
+    for s in &steps {
+        assert!(
+            s.steps
+                .iter()
+                .all(|&n| lifted[s.route].sources.contains(&flow.steps[n - 1].edge))
+        );
+    }
+    // Di level kode tidak ada yang tersembunyi: tiap step punya panahnya sendiri.
+    let all = tree.expanded_for_level(4);
+    let full = tree.lift_flow(flow, &tree.lift_edges(&all));
+    assert_eq!(full.iter().map(|s| s.steps.len()).sum::<usize>(), flow.steps.len());
+}
+
+#[test]
+fn amended_model_lays_out_too() {
+    let model = shop("to-be.dim");
+    let tree = Tree::new(&model);
+    let lay = layout(&tree, &tree.expanded_for_level(2));
+    assert!(lay.boxes.iter().any(|b| b.region));
+    assert!(lay.width > 0.0 && lay.height > 0.0);
+}
+
+fn place(id: &str, x: f32, y: f32) -> MapBox {
+    MapBox {
+        id: id.into(),
+        x,
+        y,
+        w: 100.0,
+        h: 50.0,
+        region: false,
+        depth: 0,
+        card: false,
+        member: None,
+        divider: false,
+    }
+}
+
+#[test]
+fn arrows_run_straight_bend_around_boxes_and_loop() {
+    let a = place("a", 0.0, 0.0);
+    let b = place("b", 300.0, 0.0);
+    let wall = place("wall", 150.0, 0.0);
+
+    let straight = geometry(&a, &b, &[&a, &b]);
+    let Curve::Line(p, q) = straight.curve else {
+        panic!("harus lurus: {straight:?}")
+    };
+    assert_eq!((p.x, p.y, q.x, q.y), (100.0, 25.0, 300.0, 25.0));
+    assert_eq!(straight.curve.end_direction(), (1.0, 0.0));
+
+    let bent = geometry(&a, &b, &[&a, &b, &wall]);
+    let Curve::Quad(_, c, _) = bent.curve else {
+        panic!("harus melengkung: {bent:?}")
+    };
+    assert!(c.y > wall.y + wall.h, "lengkung lewat di bawah kotak penghalang");
+
+    let looped = geometry(&a, &a, &[&a]);
+    assert!(matches!(looped.curve, Curve::Cubic(..)));
+    assert_eq!(looped.curve.start().y, a.y);
+}
+
+#[test]
+fn scene_carries_text_flow_numbers_and_paint_order() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let flow = model.flows.first().expect("contoh punya flow");
+    let s = scene(&tree, &tree.expanded_for_level(4), Some(&flow.id));
+
+    // Wilayah dan kartu digambar sebelum tempat dan baris kartu.
+    let under = |b: &dim_map::SceneBox| matches!(b.kind, BoxKind::Region | BoxKind::Card);
+    let first_top = s.boxes.iter().position(|b| !under(b)).unwrap();
+    assert!(s.boxes[first_top..].iter().all(|b| !under(b)));
+
+    let member = s
+        .boxes
+        .iter()
+        .find(|b| b.kind == BoxKind::Member && b.text.contains('('))
+        .expect("ada method");
+    assert!(!member.text.contains("()("), "{}", member.text);
+    assert!(s.boxes.iter().any(|b| b.kind_label.ends_with("· eksternal")));
+
+    assert!(s.edges.iter().all(|e| e.geometry.is_some() && !e.meta.is_empty()));
+    let detail = s.flow.as_ref().expect("flow dipilih");
+    assert_eq!(detail.hidden, 0);
+    assert_eq!(detail.steps.len(), flow.steps.len());
+    assert!(detail.steps.iter().all(|st| s.edges[st.route].in_flow));
+    let numbered: usize = s.badges.iter().map(|b| b.text.split(',').count()).sum();
+    assert_eq!(numbered, detail.steps.len());
+    assert_eq!(s.flows.iter().filter(|f| f.selected).count(), 1);
+
+    // Tanpa flow: tidak ada nomor langkah, tidak ada panah yang disorot.
+    let plain = scene(&tree, &tree.expanded_for_level(1), None);
+    assert!(plain.badges.is_empty() && plain.flow.is_none() && plain.edges.iter().all(|e| !e.in_flow));
+    assert!(plain.boxes.iter().any(|b| b.kind == BoxKind::Place { opens: true }));
+}
