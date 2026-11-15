@@ -10,6 +10,8 @@
 	<string>dev.dim.mac</string>
 	<key>CFBundleExecutable</key>
 	<string>dim-mac</string>
+	<key>CFBundleIconFile</key>
+	<string>dim</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

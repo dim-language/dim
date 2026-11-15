@@ -1225,9 +1225,11 @@ dependencies = [
  "dim",
  "dim-map",
  "gpui-ce",
+ "gpui_ce_elements",
  "gpui_ce_platform",
  "image",
  "notify",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -2052,6 +2054,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "gpui_ce_elements"
+version = "0.4.0"
+source = "git+https://github.com/gpui-ce/gpui-ce?rev=cae4b47a00f8f4bdc6b511665c09355d515ddeb1#cae4b47a00f8f4bdc6b511665c09355d515ddeb1"
+dependencies = [
+ "derive_setters",
+ "gpui-ce",
+ "palette",
+ "smallvec",
+ "unicode-segmentation",
 ]
 
 [[package]]

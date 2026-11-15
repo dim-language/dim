@@ -4,6 +4,8 @@
 
 use gpui::{Hsla, WindowAppearance, rgb, rgb_to_hsla};
 
+use crate::syntax::Class;
+
 #[derive(Clone, Copy)]
 pub struct Theme {
     /// Kanvas.
@@ -29,10 +31,24 @@ pub struct Theme {
     pub region_bg: Hsla,
     pub region_border: Hsla,
     pub edge: Hsla,
+    /// Latar teks yang dipilih di editor kode: vermilion tipis, sama dengan editor web.
+    pub selection: Hsla,
+    // Warna sintaks, sama dengan `--code-*` di editor web.
+    pub code_muted: Hsla,
+    pub code_kind: Hsla,
+    pub code_string: Hsla,
+    pub code_constant: Hsla,
+    pub code_property: Hsla,
 }
 
 fn hex(color: u32) -> Hsla {
     rgb_to_hsla(rgb(color))
+}
+
+fn tint(color: u32, alpha: f32) -> Hsla {
+    let mut color = hex(color);
+    color.alpha = alpha;
+    color
 }
 
 pub const FONT_UI: &str = ".SystemUIFont";
@@ -43,6 +59,20 @@ impl Theme {
         match appearance {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => Theme::dark(),
             WindowAppearance::Light | WindowAppearance::VibrantLight => Theme::light(),
+        }
+    }
+
+    /// Warna satu kelas token di editor kode, dan apakah ditulis tebal.
+    pub fn code(&self, class: Class) -> (Hsla, bool) {
+        match class {
+            Class::Comment => (self.code_muted, false),
+            Class::String => (self.code_string, false),
+            Class::Kind | Class::Keyword => (self.code_kind, true),
+            Class::Definition => (self.ink, true),
+            Class::Route => (self.route, true),
+            Class::Label | Class::Invalid => (self.route, false),
+            Class::Attribute => (self.code_property, false),
+            Class::Constant => (self.code_constant, false),
         }
     }
 
@@ -64,6 +94,12 @@ impl Theme {
             region_bg: hex(0xeaeaeb),
             region_border: hex(0xe2e2e4),
             edge: hex(0x808088),
+            selection: tint(0xa8380a, 0.16),
+            code_muted: hex(0x5a6673),
+            code_kind: hex(0x9b2393),
+            code_string: hex(0xb3261e),
+            code_constant: hex(0x1c6b8a),
+            code_property: hex(0x326d74),
         }
     }
 
@@ -85,6 +121,12 @@ impl Theme {
             region_bg: hex(0x1f1f21),
             region_border: hex(0x2c2c2e),
             edge: hex(0x77777e),
+            selection: tint(0xff8f6b, 0.24),
+            code_muted: hex(0x98a4b0),
+            code_kind: hex(0xff7ab2),
+            code_string: hex(0xff8170),
+            code_constant: hex(0x6bdfff),
+            code_property: hex(0x78c2b3),
         }
     }
 }

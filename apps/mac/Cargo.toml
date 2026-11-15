@@ -1,6 +1,6 @@
 [package]
 name = "dim-mac"
-description = "App macOS untuk melihat peta zoom dari file dim"
+description = "App macOS untuk menulis file dim dan melihat peta zoom-nya"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,8 +22,11 @@ dim-map.workspace = true
 # gpui-ce masih sering mengubah API, jadi dikunci ke satu commit. Naikkan `rev` dengan sengaja.
 gpui = { git = "https://github.com/gpui-ce/gpui-ce", rev = "cae4b47a00f8f4bdc6b511665c09355d515ddeb1", package = "gpui-ce" }
 gpui_platform = { git = "https://github.com/gpui-ce/gpui-ce", rev = "cae4b47a00f8f4bdc6b511665c09355d515ddeb1", package = "gpui_ce_platform", features = ["font-kit"] }
+gpui_elements = { git = "https://github.com/gpui-ce/gpui-ce", rev = "cae4b47a00f8f4bdc6b511665c09355d515ddeb1", package = "gpui_ce_elements" }
 async-channel = "2"
 notify = "8"
+# Tong Sampah lewat NSFileManager, versi yang sama dengan yang dipakai gpui.
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [dev-dependencies]
 gpui = { git = "https://github.com/gpui-ce/gpui-ce", rev = "cae4b47a00f8f4bdc6b511665c09355d515ddeb1", package = "gpui-ce", features = ["test-support"] }

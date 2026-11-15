@@ -2,10 +2,13 @@
 
 use dim_map::geometry::{Curve, Pt};
 use dim_map::scene::{Badge, BoxKind, Scene, SceneBox, SceneEdge};
+use std::ops::Range;
+
 use gpui::{
-    App, BorderStyle, Bounds, FontWeight, Hsla, PaintQuad, PathBuilder, Pixels, Point, SharedString, TextAlign,
-    TextRun, UnderlineStyle, Window, font, point, px, size,
+    App, BorderStyle, Bounds, ContentMask, Edges, Entity, EntityInputHandler, FontWeight, Hsla, PaintQuad, PathBuilder,
+    Pixels, Point, SharedString, TextAlign, TextRun, UnderlineStyle, Window, font, point, px, size,
 };
+use gpui_elements::editable_text::EditableTextState;
 
 use crate::camera::Camera;
 use crate::theme::{FONT_MONO, FONT_UI, Theme};
@@ -39,7 +42,14 @@ struct Painter<'a> {
     view: Bounds<Pixels>,
 }
 
-fn quad(bounds: Bounds<Pixels>, radius: Pixels, fill: Hsla, border: Pixels, color: Hsla, style: BorderStyle) -> PaintQuad {
+fn quad(
+    bounds: Bounds<Pixels>,
+    radius: Pixels,
+    fill: Hsla,
+    border: Pixels,
+    color: Hsla,
+    style: BorderStyle,
+) -> PaintQuad {
     PaintQuad::new(bounds)
         .corner_radii(radius)
         .background(fill)
@@ -207,14 +217,25 @@ impl Painter<'_> {
         // Margin isi kotak: 16 untuk tempat dan wilayah, 12 untuk kartu tipe (sama dengan editor web).
         let inner = r.w - 32.0;
         let mut chars = b.kind_label.chars();
-        let kind_label: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
+        let kind_label: String = chars
+            .next()
+            .into_iter()
+            .flat_map(char::to_uppercase)
+            .chain(chars)
+            .collect();
 
         match b.kind {
             BoxKind::Member => {
                 // Baris tidak menutupi garis tepi kartunya.
                 let bounds = self.rect(r.x + 1.0, r.y, r.w - 2.0, r.h);
-                self.window
-                    .paint_quad(quad(bounds, px(0.0), t.place_bg, px(0.0), t.place_bg, BorderStyle::Solid));
+                self.window.paint_quad(quad(
+                    bounds,
+                    px(0.0),
+                    t.place_bg,
+                    px(0.0),
+                    t.place_bg,
+                    BorderStyle::Solid,
+                ));
                 // Garis yang lebih gelap memisahkan field dan method, seperti kompartemen class diagram.
                 let color = if r.divider { t.edge } else { t.rule };
                 let top = Bounds::new(bounds.origin, size(bounds.size.width, self.line(1.0)));
@@ -361,8 +382,14 @@ impl Painter<'_> {
     fn badge(&mut self, badge: &Badge) {
         let t = *self.theme;
         let bounds = self.rect(badge.at.x - badge.width / 2.0, badge.at.y - 10.0, badge.width, 20.0);
-        self.window
-            .paint_quad(quad(bounds, self.radius(6.0), t.route, px(0.0), t.route, BorderStyle::Solid));
+        self.window.paint_quad(quad(
+            bounds,
+            self.radius(6.0),
+            t.route,
+            px(0.0),
+            t.route,
+            BorderStyle::Solid,
+        ));
         let number = Text {
             family: FONT_MONO,
             size: 12.0,
@@ -380,5 +407,199 @@ impl Painter<'_> {
             badge.at.y - 7.2,
             badge.width,
         );
+    }
+}
+
+/// Logo dim, sama dengan header editor web: satu tempat di dalam wilayah (tiga sudut batas),
+/// dan satu rute vermilion yang menembus batas ke tempat lain. Digambar di kotak 28 satuan.
+pub fn paint_logo(bounds: Bounds<Pixels>, ink: Hsla, route: Hsla, window: &mut Window) {
+    let u = bounds.size.width / 28.0;
+    // viewBox SVG-nya mulai dari (2, 2).
+    let at = |x: f32, y: f32| bounds.origin + point(u * (x - 2.0), u * (y - 2.0));
+    let mut line = |points: &[(f32, f32)], width: f32, color: Hsla| {
+        let mut path = PathBuilder::stroke(u * width);
+        path.move_to(at(points[0].0, points[0].1));
+        for &(x, y) in &points[1..] {
+            path.line_to(at(x, y));
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    };
+    line(&[(4.0, 9.0), (4.0, 4.0), (9.0, 4.0)], 2.0, ink);
+    line(&[(16.0, 4.0), (21.0, 4.0), (21.0, 9.0)], 2.0, ink);
+    line(&[(4.0, 16.0), (4.0, 21.0), (9.0, 21.0)], 2.0, ink);
+    line(&[(15.5, 15.5), (23.0, 23.0)], 2.6, route);
+    for (x, y, side) in [(7.5, 7.5, 8.0), (21.5, 21.5, 7.0)] {
+        let rect = Bounds::new(at(x, y), size(u * side, u * side));
+        window.paint_quad(quad(rect, u * 2.0, ink, px(0.0), ink, BorderStyle::Solid));
+    }
+}
+
+/// Garis panah yang sedang ditarik di peta, dari kotak asal ke pointer.
+pub fn paint_link(from: Point<Pixels>, to: Point<Pixels>, color: Hsla, window: &mut Window) {
+    let mut path = PathBuilder::stroke(px(2.0));
+    path.move_to(from);
+    path.line_to(to);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+    let dot = Bounds::new(to - point(px(4.0), px(4.0)), size(px(8.0), px(8.0)));
+    window.paint_quad(quad(dot, px(4.0), color, px(0.0), color, BorderStyle::Solid));
+}
+
+/// Satu rentang byte berwarna di editor kode.
+pub struct CodeMark {
+    pub range: Range<usize>,
+    pub color: Hsla,
+    pub bold: bool,
+}
+
+/// Garis bawah untuk error (bergelombang) atau peringatan (lurus).
+pub struct CodeUnderline {
+    pub range: Range<usize>,
+    pub color: Hsla,
+    pub wavy: bool,
+}
+
+/// Isi editor kode yang digambar di atas elemen teksnya.
+pub struct CodeText {
+    pub text: String,
+    /// Berurutan dan tidak tumpang-tindih.
+    pub marks: Vec<CodeMark>,
+    pub underlines: Vec<CodeUnderline>,
+    pub ink: Hsla,
+    pub muted: Hsla,
+    /// Lebar kolom nomor baris; kode mulai di sini.
+    pub gutter: f32,
+    /// Nomor baris rata kanan di x ini.
+    pub numbers: f32,
+    /// Jarak dari atas panel ke baris pertama.
+    pub top: f32,
+}
+
+pub const CODE_SIZE: f32 = 12.0;
+pub const CODE_LINE: f32 = 20.0;
+
+/// Gambar teks berwarna dan nomor baris editor kode.
+///
+/// Elemen `text_area` gpui-ce hanya bisa menggambar teks satu warna, jadi teksnya dibuat transparan
+/// (ia tetap menggambar kursor dan pilihan, dan menangani ketikan serta gulir), lalu teks berwarna
+/// digambar di sini tepat di atasnya. Posisi gulirnya dibaca dari letak karakter pertama.
+pub fn paint_code(
+    code: &CodeText,
+    state: &Entity<EditableTextState>,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let area = Bounds::new(
+        bounds.origin + point(px(code.gutter), px(code.top)),
+        size(bounds.size.width - px(code.gutter), bounds.size.height - px(code.top)),
+    );
+    let origin = state
+        .update(cx, |state, cx| state.bounds_for_range(0..0, area, window, cx))
+        .map_or(area.origin, |b| b.origin);
+    let first = (f32::from(area.origin.y - origin.y) / CODE_LINE).floor().max(0.0) as usize;
+    let last = first + (f32::from(area.size.height) / CODE_LINE).ceil() as usize + 1;
+    let numbers = Bounds::new(
+        point(bounds.origin.x, area.origin.y),
+        size(px(code.gutter), area.size.height),
+    );
+
+    let face = |bold: bool| {
+        let mut face = font(FONT_MONO);
+        if bold {
+            face.weight = FontWeight::BOLD;
+        }
+        face
+    };
+    let run = |len: usize, color: Hsla, bold: bool, underline: Option<UnderlineStyle>| TextRun {
+        len,
+        font: face(bold),
+        color,
+        background_color: None,
+        underline,
+        strikethrough: None,
+        letter_spacing: None,
+    };
+
+    let mut start = 0;
+    for (index, line) in code.text.split('\n').enumerate() {
+        let end = start + line.len();
+        if index >= last {
+            break;
+        }
+        if index >= first {
+            let y = origin.y + px(index as f32 * CODE_LINE);
+
+            let label = SharedString::new((index + 1).to_string());
+            let shaped = window.text_system().shape_line(
+                label.clone(),
+                px(CODE_SIZE),
+                &[run(label.len(), code.muted, false, None)],
+            );
+            let at = point(bounds.origin.x + px(code.numbers) - shaped.width(), y);
+            window.with_content_mask(
+                Some(ContentMask {
+                    bounds: numbers,
+                    fade_out: Edges::default(),
+                }),
+                |window| {
+                    shaped.paint(at, px(CODE_LINE), TextAlign::Left, None, window, cx).ok();
+                },
+            );
+
+            if !line.is_empty() {
+                // Potong baris di setiap batas warna atau garis bawah.
+                let mut cuts = vec![start, end];
+                let inside = |r: &Range<usize>| r.end > start && r.start < end;
+                for r in code
+                    .marks
+                    .iter()
+                    .map(|m| &m.range)
+                    .chain(code.underlines.iter().map(|u| &u.range))
+                    .filter(|r| inside(r))
+                {
+                    cuts.push(r.start.clamp(start, end));
+                    cuts.push(r.end.clamp(start, end));
+                }
+                cuts.retain(|&c| code.text.is_char_boundary(c));
+                cuts.sort_unstable();
+                cuts.dedup();
+                let runs: Vec<TextRun> = cuts
+                    .windows(2)
+                    .map(|cut| {
+                        let mark = code.marks.iter().find(|m| m.range.contains(&cut[0]));
+                        let underline = code.underlines.iter().find(|u| u.range.contains(&cut[0]));
+                        run(
+                            cut[1] - cut[0],
+                            mark.map_or(code.ink, |m| m.color),
+                            mark.is_some_and(|m| m.bold),
+                            underline.map(|u| UnderlineStyle {
+                                thickness: px(1.5),
+                                color: Some(u.color),
+                                wavy: u.wavy,
+                            }),
+                        )
+                    })
+                    .collect();
+                let shaped = window
+                    .text_system()
+                    .shape_line(SharedString::new(line), px(CODE_SIZE), &runs);
+                window.with_content_mask(
+                    Some(ContentMask {
+                        bounds: area,
+                        fade_out: Edges::default(),
+                    }),
+                    |window| {
+                        shaped
+                            .paint(point(origin.x, y), px(CODE_LINE), TextAlign::Left, None, window, cx)
+                            .ok();
+                    },
+                );
+            }
+        }
+        start = end + 1;
     }
 }
