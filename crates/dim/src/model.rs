@@ -4,8 +4,9 @@ use serde::Serialize;
 
 use crate::code::CodeDetail;
 use crate::diag::{SourceFile, Span};
+use crate::http::HttpDefaults;
 
-pub const VERSION: &str = "0.3";
+pub const VERSION: &str = "0.4";
 
 // ---------------------------------------------------------------------------
 // Output (SPEC §9)
@@ -31,6 +32,9 @@ pub struct Node {
     pub tags: Vec<String>,
     pub external: bool,
     pub ui: bool,
+    /// `prefix`, `auth`, dan `rate` yang ditulis di elemen ini (SPEC §13.6); `null` untuk endpoint.
+    #[serde(rename = "httpDefaults")]
+    pub http_defaults: Option<HttpDefaults>,
     /// Detail level kode; selalu ada untuk `kind: "code"`, `null` untuk jenis lain.
     pub code: Option<CodeDetail>,
     pub span: SpanOut,

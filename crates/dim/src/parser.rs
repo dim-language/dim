@@ -332,6 +332,10 @@ impl Parser<'_> {
                     let span = self.bump().span;
                     values.push(Value::Ident(Ident { name, span }));
                 }
+                Tok::Int(value) => {
+                    let span = self.bump().span;
+                    values.push(Value::Int(IntLit { value, span }));
+                }
                 _ => break,
             }
         }

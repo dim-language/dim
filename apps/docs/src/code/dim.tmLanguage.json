@@ -119,13 +119,18 @@
         },
         {
           "comment": "Atribut yang dikenal, kecuali kalau dipakai sebagai nama elemen di path",
-          "match": "\\b(description|tech|tags|shape|external|ui|op|data|form|visibility|static|abstract|async|type|param|returns|throws|step)\\b(?!\\s*(->|\\.|:))",
+          "match": "\\b(description|tech|tags|shape|external|ui|op|data|form|visibility|static|abstract|async|type|param|returns|throws|step|http|query|header|cookie|body|status|sets|auth|rate|prefix)\\b(?!\\s*(->|\\.|:))",
           "name": "variable.other.property.dim"
         },
         {
           "comment": "Nilai op, arah data, dan shape yang dikenal",
-          "match": "\\b(use|call|read|write|publish|subscribe|extends|implements|owns|refers|push|pull|box|person|database|queue|browser|mobile|folder|cylinder|module|class|interface|struct|enum|trait|function|method|field|public|private|protected|internal)\\b(?!\\s*(->|\\.|:))",
+          "match": "\\b(use|call|read|write|publish|subscribe|extends|implements|owns|refers|push|pull|box|person|database|queue|browser|mobile|folder|cylinder|module|class|interface|struct|enum|trait|function|method|field|endpoint|public|private|protected|internal|GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|bearer|basic|apikey)\\b(?!\\s*(->|\\.|:))",
           "name": "constant.language.dim"
+        },
+        {
+          "comment": "Bilangan bulat (v0.4), mis. status HTTP",
+          "name": "constant.numeric.integer.dim",
+          "match": "\\b[0-9]+\\b"
         },
         {
           "name": "keyword.operator.arrow.dim",

@@ -94,9 +94,11 @@ fn code_detail_json_shape() {
             "type": null,
             "params": [{ "name": "a", "type": "A", "description": null }],
             "returns": null,
-            "throws": []
+            "throws": [],
+            "http": null
         })
     );
+    assert_eq!(f["httpDefaults"], serde_json::Value::Null);
 }
 
 #[test]

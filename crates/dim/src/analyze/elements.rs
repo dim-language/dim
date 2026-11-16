@@ -2,9 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Analyzer, FlowEntry, KNOWN_SHAPES, NodeData, RelEntry};
+use super::{Analyzer, FlowEntry, HttpAttrs, KNOWN_SHAPES, NodeData, RelEntry};
 use crate::ast::{Attribute, Element, Kind, Stmt};
 use crate::code::{self, CodeAttrSpans, CodeDetail};
+use crate::http;
 
 impl<'a> Analyzer<'a, '_> {
     /// Membaca satu blok. Atribut yang sama dua kali di blok yang sama adalah E033.
@@ -87,6 +88,7 @@ impl<'a> Analyzer<'a, '_> {
             ui: false,
             code: CodeDetail::default(),
             code_attrs: CodeAttrSpans::default(),
+            http: HttpAttrs::default(),
             span: e.span,
             id_span: e.id.span,
             removed: None,
@@ -104,6 +106,32 @@ impl<'a> Analyzer<'a, '_> {
         let kind = self.nodes[node].kind;
         match key {
             "description" | "tech" | "tags" | "shape" | "external" | "ui" => {}
+            k if http::ENDPOINT_ATTRS.contains(&k) => {
+                if kind != Kind::Code {
+                    return self.error(
+                        "E031",
+                        a.key.span,
+                        format!(
+                            "atribut `{key}` hanya berlaku untuk endpoint (`code` dengan `form endpoint`), bukan `{}`",
+                            kind.as_str()
+                        ),
+                    );
+                }
+                return self.http_attr(node, a, block_seen);
+            }
+            k if http::SCOPE_ATTRS.contains(&k) => {
+                if !matches!(kind, Kind::Container | Kind::Component | Kind::Code) {
+                    return self.error(
+                        "E031",
+                        a.key.span,
+                        format!(
+                            "atribut `{key}` berlaku untuk `container`, `component`, dan `code`, bukan `{}`",
+                            kind.as_str()
+                        ),
+                    );
+                }
+                return self.http_attr(node, a, block_seen);
+            }
             k if code::CODE_ATTRS.contains(&k) => {
                 if kind != Kind::Code {
                     return self.error(
@@ -125,6 +153,10 @@ impl<'a> Analyzer<'a, '_> {
         }
         if !self.first_write(node, a, block_seen) {
             return;
+        }
+        if kind == Kind::Code {
+            // `tech`, `shape`, dan `external` tidak berlaku untuk endpoint; dicek di `finish_code`.
+            self.nodes[node].code_attrs.push(key, a.key.span);
         }
         match key {
             "description" => {

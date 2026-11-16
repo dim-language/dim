@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use super::Analyzer;
-use crate::ast::Attribute;
-use crate::code::{self, DOCUMENTED_FORMS, KNOWN_FORMS, REPEATABLE, TYPE_FORMS, VISIBILITIES};
+use crate::ast::{Attribute, Value};
+use crate::code::{self, DOCUMENTED_FORMS, KNOWN_FORMS, REPEATABLE, TYPE_FORMS, TypeDoc, VISIBILITIES};
 
 impl Analyzer<'_, '_> {
     /// Atribut detail kode (spesifikasi §6.4). Kecocokan dengan `form` dicek di `finish_code`.
@@ -62,6 +62,7 @@ impl Analyzer<'_, '_> {
             }
             "param" => match code::parse_param(a) {
                 Ok(p) => {
+                    self.nodes[node].http.params.push((p.name.clone(), a.span));
                     let params = &mut self.nodes[node].code.params;
                     match params.iter().position(|x| x.name == p.name) {
                         // Di file amends, param dengan nama sama menggantikan yang lama.
@@ -80,16 +81,39 @@ impl Analyzer<'_, '_> {
                 Ok(t) => self.nodes[node].code.returns = Some(t),
                 Err(d) => self.diags.push(d),
             },
-            "throws" => match code::parse_type_doc(a) {
-                Ok(t) => {
-                    let throws = &mut self.nodes[node].code.throws;
-                    match throws.iter().position(|x| x.ty == t.ty) {
-                        Some(i) if self.amends => throws[i] = t,
-                        _ => throws.push(t),
+            "throws" => {
+                // Bentuk `throws <status>` hanya sah untuk endpoint; dicek di `finish_code`
+                // karena `form` boleh ditulis setelahnya.
+                let (t, status) = match a.values.as_slice() {
+                    [Value::Int(n), rest @ ..] if matches!(rest, [] | [Value::Str(_)]) => {
+                        let description = match rest {
+                            [Value::Str(d)] => Some(d.value.clone()),
+                            _ => None,
+                        };
+                        let t = TypeDoc {
+                            ty: n.value.to_string(),
+                            description,
+                        };
+                        (t, Some((n.value, n.span)))
                     }
+                    _ => match code::parse_type_doc(a) {
+                        Ok(t) => (t, None),
+                        Err(_) => {
+                            return self.error(
+                                "E032",
+                                a.span,
+                                "`throws` ditulis `throws \"<tipe>\" [\"<keterangan>\"]`, atau `throws <status> [\"<keterangan>\"]` untuk endpoint",
+                            );
+                        }
+                    },
+                };
+                self.nodes[node].http.throws.push((a.span, status));
+                let throws = &mut self.nodes[node].code.throws;
+                match throws.iter().position(|x| x.ty == t.ty) {
+                    Some(i) if self.amends => throws[i] = t,
+                    _ => throws.push(t),
                 }
-                Err(d) => self.diags.push(d),
-            },
+            }
             _ => unreachable!(),
         }
     }
@@ -119,6 +143,12 @@ impl Analyzer<'_, '_> {
         }
 
         let Some(form) = form else { return };
+
+        if form == "endpoint" {
+            self.finish_endpoint(idx);
+        } else if KNOWN_FORMS.contains(&form.as_str()) {
+            self.reject_status_throws(idx, &form);
+        }
 
         // W020: unit kode yang dipakai pihak lain wajib menjelaskan dirinya.
         if DOCUMENTED_FORMS.contains(&form.as_str()) && self.nodes[idx].description.is_none() {

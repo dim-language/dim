@@ -1,15 +1,16 @@
 ---
 title: Spesifikasi bahasa
-description: Spesifikasi normatif bahasa dim v0.3, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, dan flow.
+description: Spesifikasi normatif bahasa dim v0.4, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, flow, dan endpoint HTTP.
 ---
 
-Versi: **0.3 (draft)** · Ekstensi file: `.dim`
+Versi: **0.4 (draft)** · Ekstensi file: `.dim`
 
-:::note[Perubahan dari 0.2]
-- Komposisi file: `import`, `extend`, serta `amends` dan `remove` untuk model turunan (§11).
-- `flow` untuk menandai urutan relasi sebagai satu user journey (§12).
-- Output JSON: array `flows` (§9). `span.file` sekarang bisa menunjuk file yang di-import.
-- `import`, `amends`, `extend`, `remove`, dan `flow` sekarang keyword yang dipakai; hanya `this` yang masih dicadangkan (§3.5).
+:::note[Perubahan dari 0.3]
+- `form endpoint` untuk endpoint HTTP, dengan atribut `http`, `query`, `header`, `cookie`, `body`, `status`, dan `sets` (§13).
+- `auth`, `rate`, dan `prefix` di container, component, dan code, diwariskan ke endpoint di bawahnya (§13.3, §13.4).
+- Relasi ke endpoint mengambil `op`, label, dan `data` dari kontrak endpoint kalau tidak ditulis (§13.5).
+- Bilangan bulat sebagai nilai atribut (§3.9).
+- Output JSON: `code.http` dan `httpDefaults` (§9, §13.6).
 :::
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:
@@ -152,6 +153,14 @@ Di semua tempat yang menerima STRING, string biasa dan multi-baris setara.
 
 Lexer memakai *maximal munch*: `::` selalu dibaca sebagai satu token. Jadi `a:::shop` dibaca `a` `::` `:` `shop` (error); tulis `a: ::shop` dengan spasi.
 
+### 3.9 Bilangan bulat
+```
+INT = [0-9]+
+```
+Bilangan hanya dipakai sebagai nilai atribut, mis. status HTTP (§13). Tidak ada tanda minus, pecahan, atau pemisah ribuan. Bilangan yang langsung diikuti huruf atau `_` (mis. `60s`) adalah error `E001`; nilai seperti itu ditulis sebagai string (`"5/60s"`).
+
+Identifier tidak boleh diawali angka (§3.4), jadi bilangan tidak pernah bentrok dengan id.
+
 ---
 
 ## 4. Grammar
@@ -182,7 +191,7 @@ relation_head = [ IDENT ":" ] path "->" path [ STRING ] ;
 attribute     = IDENT { value } ;
 
 path          = [ "::" ] IDENT { "." IDENT } ;
-value         = STRING | IDENT ;
+value         = STRING | IDENT | INT ;
 
 KIND          = "person" | "system" | "container" | "component" | "code" ;
 ```
@@ -304,12 +313,15 @@ Atribut di luar daftar ini adalah **error**. Ini disengaja supaya typo (`descipt
 | `shape` | 1 IDENT | semua | petunjuk bentuk, lihat di bawah |
 | `external` | flag | semua | elemen di luar kepemilikan kita |
 | `ui` | flag | `container`, `component` | elemen yang berinteraksi langsung dengan manusia |
+| `auth` | IDENT [STRING ...] | `container`, `component`, `code` | siapa yang boleh memanggil endpoint di bawahnya, lihat §13.3 |
+| `rate` | IDENT STRING, boleh berulang | `container`, `component`, `code` | batas laju endpoint di bawahnya, lihat §13.3 |
+| `prefix` | 1 STRING | `container`, `component`, `code` | awalan path endpoint di bawahnya, lihat §13.3 |
 
 Nilai `shape` yang dikenal: `box` (default), `person`, `database`, `queue`, `browser`, `mobile`, `folder`, `cylinder`. Nilai lain menghasilkan **warning** dan diperlakukan sebagai `box`.
 
-Setiap atribut paling banyak muncul **satu kali** per elemen, kecuali `param` dan `throws` (§6.4). Duplikat adalah error.
+Setiap atribut paling banyak muncul **satu kali** per elemen, kecuali `param` dan `throws` (§6.4), serta `rate`, `query`, `header`, `cookie`, dan `sets` (§13). Duplikat adalah error.
 
-Elemen `code` punya atribut tambahan untuk detail kode; lihat §6.4.
+Elemen `code` punya atribut tambahan untuk detail kode; lihat §6.4. Endpoint HTTP punya atributnya sendiri; lihat §13.
 
 ### 6.2 Atribut relasi
 
@@ -435,11 +447,11 @@ code repo "OrderRepository" {
 | `abstract` | flag | `class`, `method` | |
 | `async` | flag | `function`, `method` | |
 | `type` | 1 STRING | `field` | tipe field |
-| `param` | IDENT STRING [STRING], boleh berulang | `function`, `method`, `class`, `struct` | nama, tipe, keterangan. Untuk `class`/`struct`: parameter konstruktor |
-| `returns` | STRING [STRING] | `function`, `method` | tipe nilai kembali dan keterangannya |
-| `throws` | STRING [STRING], boleh berulang | `function`, `method` | error yang bisa terjadi dan kapan |
+| `param` | IDENT STRING [STRING], boleh berulang | `function`, `method`, `class`, `struct`, `endpoint` | nama, tipe, keterangan. Untuk `class`/`struct`: parameter konstruktor. Untuk `endpoint`: parameter path (§13.2) |
+| `returns` | STRING [STRING] | `function`, `method`, `endpoint` | tipe nilai kembali dan keterangannya. Untuk `endpoint`: body respons sukses |
+| `throws` | STRING [STRING], boleh berulang | `function`, `method`, `endpoint` | error yang bisa terjadi dan kapan. Untuk `endpoint`: INT [STRING], status HTTP (§13.2) |
 
-Nilai `form` yang dikenal: `module`, `class`, `interface`, `struct`, `enum`, `trait`, `function`, `method`, `field`. Nilai lain menghasilkan warning `W004` dan diteruskan apa adanya.
+Nilai `form` yang dikenal: `module`, `class`, `interface`, `struct`, `enum`, `trait`, `function`, `method`, `field`, `endpoint`. Nilai lain menghasilkan warning `W004` dan diteruskan apa adanya. `endpoint` dijelaskan di §13.
 
 Aturan:
 - Atribut di tabel ini hanya berlaku untuk elemen `code` (`E031`).
@@ -447,9 +459,9 @@ Aturan:
 - Nama `param` adalah IDENT dan unik dalam satu elemen (`E036`).
 - Tipe ditulis sebagai string bebas (`"Option<Order>"`, `"&str"`, `"Promise<void>"`), karena dim tidak terikat ke satu bahasa pemrograman.
 
-**Keterangan wajib.** Elemen dengan `form` `class`, `interface`, `struct`, `enum`, `trait`, `function`, atau `method` tanpa `description` mendapat warning `W020`. Unit-unit ini dipanggil atau dipakai pihak lain, jadi tugasnya harus tertulis. `field` dan `module` tidak wajib.
+**Keterangan wajib.** Elemen dengan `form` `class`, `interface`, `struct`, `enum`, `trait`, `function`, `method`, atau `endpoint` tanpa `description` mendapat warning `W020`. Unit-unit ini dipanggil atau dipakai pihak lain, jadi tugasnya harus tertulis. `field` dan `module` tidak wajib.
 
-**Penempatan anggota.** `method` sebaiknya berada di dalam `code` dengan form `class`, `interface`, `struct`, `enum`, atau `trait`; `field` di dalam salah satu dari itu atau `module`. Di luar itu warning `W021`.
+**Penempatan anggota.** `method` sebaiknya berada di dalam `code` dengan form `class`, `interface`, `struct`, `enum`, atau `trait`; `field` di dalam salah satu dari itu atau `module`. `endpoint` sebaiknya langsung di dalam `component`, atau di dalam `code` dengan form `module` atau `class` (mis. class controller). Di luar itu warning `W021`.
 
 ---
 
@@ -501,13 +513,13 @@ system shop {
 | `E022` | relasi antara elemen dan leluhur/keturunannya sendiri (mis. `shop.api.orders -> shop.api`) |
 | `E023` | id relasi eksplisit duplikat (id eksplisit unik di seluruh model) |
 | `E030` | atribut tidak dikenal |
-| `E031` | atribut tidak berlaku untuk jenis elemen ini |
-| `E032` | jumlah/tipe nilai atribut salah |
+| `E031` | atribut tidak berlaku untuk jenis elemen atau `form` ini |
+| `E032` | jumlah/tipe nilai atribut salah, termasuk `auth none` yang menulis syarat |
 | `E033` | atribut duplikat (kecuali `data` di relasi) |
 | `E034` | atribut di top-level, statement selain atribut di dalam blok relasi, atau selain `step`/atribut di dalam blok `flow` |
 | `E035` | arah `data` tidak ditulis dan tidak bisa diambil dari `op` (`call`, `use`, atau `op` tak dikenal) |
-| `E036` | nama `param` duplikat dalam satu elemen |
-| `E037` | relasi struktural (`extends`, `implements`, `owns`, `refers`) dengan ujung yang bukan `code` |
+| `E036` | nama `param`, `query`, `cookie`, atau `header` duplikat dalam satu elemen (`header` tanpa membedakan huruf besar-kecil), atau kunci `rate` duplikat |
+| `E037` | relasi struktural (`extends`, `implements`, `owns`, `refers`) dengan ujung yang bukan `code`, atau yang salah satu ujungnya `endpoint` |
 | `E038` | relasi struktural yang menulis `data` |
 | `E040` | file yang di-`import` atau di-`amends` tidak bisa dibaca |
 | `E041` | import melingkar |
@@ -518,6 +530,12 @@ system shop {
 | `E046` | target `remove` bisa berarti elemen top-level dan id relasi/flow sekaligus |
 | `E050` | `step` merujuk id relasi yang tidak ada |
 | `E051` | id flow duplikat |
+| `E060` | `form endpoint` tanpa `http` |
+| `E061` | method `http` tidak dikenal |
+| `E062` | path `http` atau `prefix` tidak diawali `/`, diakhiri `/` (kecuali path `"/"`), atau berisi placeholder yang namanya bukan IDENT |
+| `E063` | `param` endpoint tanpa placeholder yang cocok di path lengkap, atau placeholder tanpa `param` |
+| `E064` | `status` di luar 200–399, status `throws` endpoint di luar 400–599, atau format `rate` salah |
+| `E065` | dua endpoint dalam satu container dengan method dan path lengkap yang sama |
 
 `E022` ada karena relasi seperti itu selalu hilang saat lifting (kedua ujung naik ke node yang sama) dan hampir pasti kesalahan model.
 
@@ -531,10 +549,14 @@ system shop {
 | `W003` | arah `data` yang ditulis bertentangan dengan arah default `op` (mis. `op read; data push`) |
 | `W010` | `person` terhubung ke container, component, atau code, tapi tidak ada elemen bertanda `ui` di jalur dari elemen itu naik sampai container-nya. Relasi ke `person` atau `system` tidak diperiksa. |
 | `W011` | nama di scope dalam menutupi nama di scope luar dan dipakai di path. Pesan warning menyarankan path absolut ke elemen yang tertutup. |
-| `W020` | `code` dengan form `class`, `interface`, `struct`, `enum`, `trait`, `function`, atau `method` tanpa `description` |
-| `W021` | `method` atau `field` di luar `code` yang bisa menampungnya (§6.4) |
+| `W020` | `code` dengan form `class`, `interface`, `struct`, `enum`, `trait`, `function`, `method`, atau `endpoint` tanpa `description` |
+| `W021` | `method`, `field`, atau `endpoint` di luar tempat yang bisa menampungnya (§6.4) |
 | `W030` | `step` dibuang karena relasinya dihapus oleh `remove` (langsung, atau karena ujungnya dihapus) |
 | `W031` | `flow` tanpa `step` |
+| `W040` | skema `auth` tidak dikenal |
+| `W041` | kunci `rate` tidak dikenal |
+| `W042` | `body` pada endpoint `GET` atau `HEAD` |
+| `W043` | `auth`, `rate`, atau `prefix` di elemen yang bukan endpoint dan tidak punya endpoint di bawahnya |
 
 Setiap diagnostik menyertakan lokasi sumber (file, baris, kolom, rentang).
 
@@ -546,7 +568,7 @@ Parser menghasilkan satu dokumen JSON:
 
 ```json
 {
-  "version": "0.3",
+  "version": "0.4",
   "nodes": [
     {
       "id": "shop.api.orders.repo.find",
@@ -559,6 +581,7 @@ Parser menghasilkan satu dokumen JSON:
       "tags": [],
       "external": false,
       "ui": false,
+      "httpDefaults": null,
       "code": {
         "form": "method",
         "visibility": null,
@@ -570,7 +593,8 @@ Parser menghasilkan satu dokumen JSON:
           { "name": "id", "type": "OrderId", "description": null }
         ],
         "returns": { "type": "Option<Order>", "description": "None kalau order tidak ada" },
-        "throws": []
+        "throws": [],
+        "http": null
       },
       "span": { "file": "shop.dim", "line": 101, "col": 9, "endLine": 107, "endCol": 10 }
     }
@@ -613,9 +637,12 @@ Aturan:
 - `parent` bernilai `null` untuk elemen top-level.
 - `from`/`to` selalu path lengkap ke elemen yang ditulis, **tidak pernah** di-lift oleh parser.
 - `code` selalu berupa objek untuk `kind: "code"` (semua field ada, nilai default `null`/`false`/`[]`), dan `null` untuk jenis elemen lain. Isinya mengikuti §6.4.
-- `op` selalu terisi (`"use"` kalau tidak ditulis).
+- `code.http` berisi kontrak endpoint yang sudah diwariskan (§13.6) untuk `form endpoint`, dan `null` untuk form lain.
+- `httpDefaults` berisi `prefix`, `auth`, dan `rate` yang ditulis di elemen itu sendiri (§13.6), dan `null` kalau tidak ada atau elemennya endpoint.
+- `op` selalu terisi: `"call"` kalau tidak ditulis dan targetnya endpoint (§13.5), selain itu `"use"`.
 - `category` bernilai `"structure"` untuk `extends`, `implements`, `owns`, `refers`, dan `"interaction"` untuk sisanya, termasuk `op` tak dikenal.
-- `data` berisi satu entri per atribut `data`, dengan `dir` yang sudah diisi (dari tulisan atau default `op`). Kalau tidak ada atribut `data` tapi `op` punya arah default, `data` berisi satu entri dengan `payload: []`. Kalau keduanya tidak ada, `data` bernilai `[]`.
+- `data` berisi satu entri per atribut `data`, dengan `dir` yang sudah diisi (dari tulisan atau default `op`). Kalau tidak ada atribut `data` dan targetnya endpoint, `data` diambil dari kontrak endpoint (§13.5). Kalau tidak ada atribut `data` tapi `op` punya arah default, `data` berisi satu entri dengan `payload: []`. Kalau semuanya tidak ada, `data` bernilai `[]`.
+- `label` bernilai `null` kalau tidak ditulis, kecuali targetnya endpoint (§13.5).
 - `from`/`to` ditulis tanpa `::`, meskipun di sumber ditulis sebagai path absolut.
 - `edges[].id`:
   - Kalau relasi punya id eksplisit (`checkout_post: a -> b`), itu id-nya.
@@ -749,7 +776,7 @@ extend shop.api {
 
 - `amends "<path>";` harus menjadi statement pertama di file, dan hanya sekali (`E043`). File dasar dimuat dulu (beserta semua import-nya), lalu isi file turunan diterapkan di atasnya. File dasar tetap bisa dipakai sendiri.
 - Di dalam file `amends`:
-  - `extend` boleh **menimpa** atribut. `param` dengan nama yang sudah ada menggantikan yang lama, begitu juga `throws` dengan tipe yang sama. Flag (`ui`, `external`, `async`, …) belum bisa dimatikan di v0.3.
+  - `extend` boleh **menimpa** atribut. `param` dengan nama yang sudah ada menggantikan yang lama, begitu juga `throws` dengan tipe yang sama. Flag (`ui`, `external`, `async`, …) belum bisa dimatikan di v0.4.
   - `remove <target>;` menghapus elemen (beserta semua turunannya dan semua relasi yang menyentuhnya), relasi (lewat id eksplisit), atau flow (lewat id-nya).
 - `remove` di file biasa adalah error `E045`.
 - Target `remove` berupa path. Nama satu segmen tanpa `::` bisa berarti elemen top-level, id relasi, atau id flow; kalau lebih dari satu cocok, error `E046`. Tulis `remove ::nama` untuk elemen.
@@ -803,11 +830,242 @@ Contoh di Z2 untuk flow di atas: `customer → web` (1), `web → api` (2), lalu
 
 ---
 
-## 13. Rencana versi berikutnya
+## 13. Endpoint HTTP
+
+Elemen `code` dengan `form endpoint` adalah satu route HTTP: method dan path, siapa yang boleh memanggilnya, batas lajunya, input yang diterima, dan respons yang mungkin. Tujuannya sama dengan §6.4: kontrak endpoint terbaca dari model tanpa membuka source.
+
+dim tidak menggantikan OpenAPI. Contoh request/response, skema field, dan pesan validasi per field tetap di dokumen referensi API. Di dim, tipe body cukup ditulis sebagai nama (`"LoginRequest"`), dan kalau perlu dideskripsikan sebagai `code` berform `struct`.
+
+### 13.1 Contoh
+
+```dim
+system app "App" {
+  container web "Web App" {
+    ui;
+    component login "Login Page" {
+      code submit "LoginForm.submit()" {
+        form function;
+        description "Mengirim email dan password ke API.";
+        async;
+      }
+    }
+  }
+
+  container api "API" {
+    tech "NestJS";
+    prefix "/v1";
+    auth bearer;
+    rate ip "100/1m";
+    rate session "200/1m";
+
+    component auth "AuthController" {
+      prefix "/auth";
+
+      code login "login()" {
+        form endpoint;
+        http POST "/login";
+        auth none;
+        rate ip "5/1m";
+        description "Masuk dengan email atau username dan password.";
+        body "LoginRequest" "identifier dan password";
+        returns "AuthSession" "access token, masa berlaku, dan langkah berikutnya";
+        sets cookie "refreshToken" "httpOnly, hanya dikirim ke /v1/auth/refresh";
+        throws 401 "Identifier atau password salah";
+        throws 403 "Sudah login";
+      }
+
+      code refresh "refresh()" {
+        form endpoint;
+        http POST "/refresh";
+        auth cookie;
+        rate ip "10/1m";
+        description "Menukar refresh token dengan access token baru. Refresh token ikut dirotasi.";
+        header "X-Refresh-Request-Id" "UUID" "Mencegah dua tab me-refresh bersamaan";
+        cookie "refreshToken" "string";
+        returns "AuthSession";
+        sets cookie "refreshToken" "Refresh token baru";
+        throws 401 "Sesi kedaluwarsa atau token tidak valid";
+        throws 403 "Origin tidak dipercaya";
+      }
+    }
+
+    component memberships "MembershipsController" {
+      prefix "/memberships";
+      auth bearer "members:manage";
+      rate session "5/1m";
+
+      code suspend "suspend()" {
+        form endpoint;
+        http POST "/{id}/suspend";
+        description "Menangguhkan anggota. Anggota yang ditangguhkan tidak bisa masuk ke akun ini sampai diaktifkan lagi.";
+        param id "UUID" "Id membership";
+        returns "MembershipStatus";
+        throws 403 "Mengubah membership sendiri";
+        throws 404 "Membership tidak ditemukan";
+        throws 409 "Membership tidak aktif";
+      }
+    }
+  }
+
+  login_post: web.login.submit -> api.auth.login;
+}
+```
+
+Relasi `login_post` tidak menulis `op`, label, maupun `data`. Semuanya diambil dari endpoint (§13.5): `op call`, label `"POST /v1/auth/login"`, `data push "LoginRequest"`, dan `data pull "AuthSession"`.
+
+### 13.2 Atribut endpoint
+
+| Atribut | Nilai | Keterangan |
+|---|---|---|
+| `http` | METHOD STRING | wajib. Method dan path, relatif terhadap `prefix` leluhur (§13.4) |
+| `param` | IDENT STRING [STRING], boleh berulang | parameter path: nama, tipe, keterangan |
+| `query` | STRING STRING [STRING], boleh berulang | parameter query: nama, tipe, keterangan |
+| `header` | STRING STRING [STRING], boleh berulang | header request: nama, tipe, keterangan |
+| `cookie` | STRING STRING [STRING], boleh berulang | cookie request: nama, tipe, keterangan |
+| `body` | STRING [STRING] | tipe body request dan keterangannya |
+| `status` | INT | status respons sukses. Default `200` |
+| `returns` | STRING [STRING] | tipe body respons sukses dan keterangannya |
+| `throws` | INT [STRING], boleh berulang | status error dan kapan terjadi |
+| `sets` | `cookie`\|`header` STRING [STRING], boleh berulang | cookie atau header yang di-set di respons: jenis, nama, keterangan |
+| `auth`, `rate` | | lihat §13.3 |
+
+Endpoint hanya boleh memakai atribut di tabel ini, ditambah `form`, `description`, dan `tags`; atribut lain adalah `E031`. Sebaliknya, `http`, `query`, `header`, `cookie`, `body`, `status`, dan `sets` hanya berlaku untuk endpoint (`E031`).
+
+Aturan:
+- `http` wajib (`E060`). Method yang dikenal: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, huruf besar semua. Selain itu `E061`.
+- Path diawali `/` dan tidak diakhiri `/`, kecuali path `"/"` itu sendiri. Parameter path ditulis `{nama}`, dengan `nama` berupa IDENT. Pelanggaran adalah `E062`.
+- Setiap placeholder di path lengkap (termasuk yang berasal dari `prefix`) harus punya tepat satu `param` dengan nama yang sama, dan setiap `param` harus punya placeholder-nya (`E063`).
+- `status` harus 200–399. Status `throws` harus 400–599. Pelanggaran adalah `E064`.
+- `throws` dengan status yang sama boleh ditulis berkali-kali untuk alasan yang berbeda.
+- Nama `param`, `query`, dan `cookie` unik dalam satu endpoint. Nama `header` juga unik, tanpa membedakan huruf besar-kecil. Duplikat adalah `E036`.
+- `body` pada `GET` atau `HEAD` mendapat warning `W042`.
+- Endpoint wajib punya `description` (`W020`) dan aturan penempatannya ada di §6.4 (`W021`).
+
+Respons 401 untuk endpoint yang `auth`-nya bukan `none`, dan 429 untuk endpoint yang punya `rate`, tidak perlu ditulis di `throws`. Konsumen disarankan menampilkannya sebagai respons tersirat.
+
+### 13.3 `auth`, `rate`, dan `prefix`
+
+Ketiga atribut ini boleh ditulis di `container`, `component`, dan `code` berform `module`, `class`, atau `endpoint` (`prefix` tidak di `endpoint`). Di luar endpoint, nilainya menjadi default untuk semua endpoint di bawahnya (§13.4). Kalau elemen itu bukan endpoint dan tidak punya endpoint di bawahnya, warning `W043`.
+
+**`auth <skema> ["<syarat>" ...]`** menyatakan cara memanggil endpoint.
+
+| Skema | Arti |
+|---|---|
+| `none` | publik, tanpa kredensial |
+| `bearer` | header `Authorization: Bearer <token>` |
+| `cookie` | sesi dari cookie |
+| `basic` | HTTP Basic |
+| `apikey` | API key di header atau query |
+
+Skema lain menghasilkan warning `W040` dan diteruskan apa adanya. `syarat` adalah string bebas yang semuanya harus terpenuhi, mis. role, permission, atau kondisi sesi (`"owner"`, `"members:manage"`, `"reauth"`). `none` tidak boleh punya syarat (`E032`).
+
+**`rate <kunci> "<n>/<jendela>"`** menyatakan batas laju. `kunci` adalah dasar penghitungannya:
+
+| Kunci | Dihitung per |
+|---|---|
+| `ip` | alamat IP client |
+| `session` | sesi login |
+| `user` | user |
+| `account` | akun/tenant |
+| `key` | API key |
+
+Kunci lain menghasilkan warning `W041`. `n` adalah bilangan bulat ≥ 1, `jendela` adalah bilangan bulat ≥ 1 diikuti satuan `s`, `m`, `h`, atau `d`. Jadi `"5/60s"` dan `"5/1m"` sama artinya. Format lain adalah `E064`. Satu kunci paling banyak sekali per elemen (`E036`); kunci berbeda boleh ditulis bersamaan.
+
+**`prefix "<path>"`** menyatakan awalan path untuk semua endpoint di bawahnya. Aturan penulisannya sama dengan path `http` (`E062`), termasuk boleh berisi placeholder. `param` untuk placeholder di `prefix` ditulis di setiap endpoint.
+
+### 13.4 Pewarisan
+
+Nilai efektif setiap endpoint dihitung dari endpoint itu dan leluhurnya:
+
+1. **Path lengkap** adalah semua `prefix` leluhur, dari atas ke bawah, disambung dengan path `http`. Path `"/"` tidak menambah apa-apa ke prefix; kalau tidak ada prefix sama sekali, path lengkapnya `/`.
+2. **`auth`** diambil dari elemen terdekat yang menulisnya: endpoint itu sendiri, lalu parent-nya, terus ke atas. Skema dan syaratnya diambil utuh, tidak digabung dengan level lain. Kalau tidak ada yang menulis, `auth` tidak diketahui.
+3. **`rate`** diambil per kunci, dari elemen terdekat yang menulis kunci itu. Kunci yang berbeda dari level berbeda berlaku bersamaan.
+
+Pewarisan dihitung dari model akhir, setelah semua `import`, `extend`, `amends`, dan `remove` diterapkan (§11.4). Jadi `extend app.api { auth bearer }` berlaku untuk semua endpoint di dalam `app.api`.
+
+Nilai efektif untuk contoh di §13.1:
+
+| Endpoint | Route | `auth` | `rate` |
+|---|---|---|---|
+| `login` | `POST /v1/auth/login` | `none` | ip 5/1m, session 200/1m |
+| `refresh` | `POST /v1/auth/refresh` | `cookie` | ip 10/1m, session 200/1m |
+| `suspend` | `POST /v1/memberships/{id}/suspend` | `bearer "members:manage"` | ip 100/1m, session 5/1m |
+
+Dua endpoint dalam satu container tidak boleh punya method dan path lengkap yang sama (`E065`). Nama placeholder diabaikan saat membandingkan, jadi `/{id}` dan `/{membershipId}` dianggap sama. Endpoint di container berbeda boleh sama, karena itu dua service yang berbeda.
+
+### 13.5 Relasi ke endpoint
+
+Untuk relasi interaksi yang targetnya (`to`) endpoint, bagian yang tidak ditulis diambil dari kontrak endpoint:
+
+| Bagian | Kalau tidak ditulis |
+|---|---|
+| `op` | `call` |
+| label | `"<METHOD> <path lengkap>"`, mis. `"POST /v1/auth/login"` |
+| `data` | `push` tipe `body` dan `pull` tipe `returns`, yang ada saja. Kalau endpoint tidak punya keduanya, aturan biasa §6.3 berlaku. |
+
+- Yang ditulis selalu menang, per bagian. Kalau `data` ditulis sekali saja, semua data relasi itu diambil dari tulisan.
+- Panah hasil lifting (§10.3) memakai label dan `data` hasil isian ini.
+- Relasi yang berawal dari endpoint (mis. `login -> db`) tidak terpengaruh.
+
+Alasannya sama dengan prinsip kedua di §1: kontrak endpoint cukup ditulis sekali. Relasi dari beberapa client ke endpoint yang sama tidak perlu mengulang method, path, dan tipe datanya, jadi tidak bisa basi saat endpoint berubah.
+
+### 13.6 Output
+
+Untuk `form endpoint`, `code.http` berisi kontrak yang sudah diwariskan. Untuk `login` di §13.1:
+
+```json
+{
+  "method": "POST",
+  "path": "/v1/auth/login",
+  "status": 200,
+  "auth": { "scheme": "none", "requires": [], "from": "app.api.auth.login" },
+  "rate": [
+    { "key": "ip", "limit": 5, "window": 60, "from": "app.api.auth.login" },
+    { "key": "session", "limit": 200, "window": 60, "from": "app.api" }
+  ],
+  "query": [],
+  "headers": [],
+  "cookies": [],
+  "body": { "type": "LoginRequest", "description": "identifier dan password" },
+  "sets": [
+    { "kind": "cookie", "name": "refreshToken", "description": "httpOnly, hanya dikirim ke /v1/auth/refresh" }
+  ]
+}
+```
+
+- `path` adalah path lengkap (§13.4).
+- `from` adalah id elemen yang menulis nilai itu, supaya konsumen bisa menunjukkan asal nilai warisan.
+- `auth` bernilai `null` kalau tidak diketahui. `body` bernilai `null` kalau tidak ditulis.
+- `window` dalam detik.
+- `rate` urut berdasarkan kunci: `ip`, `session`, `user`, `account`, `key`, lalu kunci lain sesuai abjad.
+- Entri `query`, `headers`, dan `cookies` berbentuk `{ "name", "type", "description" }`, urut sesuai tulisan.
+- `param`, `returns`, dan `throws` tetap di `code.params`, `code.returns`, dan `code.throws`. `throws[].type` berisi status sebagai string (`"401"`), supaya bentuk `throws` sama untuk semua form.
+
+Elemen lain yang menulis `prefix`, `auth`, atau `rate` mendapat `httpDefaults` berisi nilai yang ditulis di elemen itu saja, tanpa warisan. Untuk `app.api` di §13.1:
+
+```json
+{
+  "prefix": "/v1",
+  "auth": { "scheme": "bearer", "requires": [] },
+  "rate": [
+    { "key": "ip", "limit": 100, "window": 60 },
+    { "key": "session", "limit": 200, "window": 60 }
+  ]
+}
+```
+
+Field yang tidak ditulis bernilai `null` (`prefix`, `auth`) atau `[]` (`rate`).
+
+---
+
+## 14. Rencana versi berikutnya
 
 Bagian ini **belum normatif**.
 
 - **`this`** tetap dicadangkan, untuk merujuk elemen yang sedang dibuka di dalam blok (mis. `this -> db`).
+- **Envelope respons**, mis. `{ success, statusCode, data }` yang membungkus semua respons sukses, belum punya atribut. Kandidatnya atribut di container yang diwariskan seperti `auth`.
+- **Protokol lain** (gRPC, GraphQL, WebSocket) direncanakan sebagai atribut saudara `http` di `form endpoint`, bukan form baru.
+- **Ekspor OpenAPI** dari CLI, berdasarkan `code.http` dan `code` berform `struct` yang namanya cocok dengan tipe body dan respons.
 - **Mematikan flag** di file `amends` (mis. `external` yang tidak lagi berlaku) belum ada sintaksnya.
 - **Styling** tidak masuk bahasa. Warna, ikon, dan gaya garis diatur di konfigurasi/theme frontend, dengan selector berdasarkan field yang sudah ada di output JSON: `kind`, `tags`, `shape`, `external`, `ui`, `op`.
 - **Petunjuk layout** ditunda sampai frontend ada dan masalah layout yang konkret sudah kelihatan.

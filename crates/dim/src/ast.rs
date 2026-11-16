@@ -74,9 +74,16 @@ pub struct StrLit {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct IntLit {
+    pub value: u32,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Str(StrLit),
     Ident(Ident),
+    Int(IntLit),
 }
 
 impl Value {
@@ -84,6 +91,7 @@ impl Value {
         match self {
             Value::Str(s) => s.span,
             Value::Ident(i) => i.span,
+            Value::Int(n) => n.span,
         }
     }
 }
