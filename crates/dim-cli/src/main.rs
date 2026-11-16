@@ -2,7 +2,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-dim: parser bahasa diagram dim v0.3
+dim: parser bahasa diagram dim v0.4
 
 Pemakaian:
   dim parse <file.dim> [--compact]   cetak model JSON ke stdout

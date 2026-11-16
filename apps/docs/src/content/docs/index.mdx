@@ -71,7 +71,7 @@ api.orders.repo.find -> db "SELECT orders" { op read; data "Order" }
 
 <section class="dim-status">
 
-## Status v0.3
+## Status v0.4
 
 <div class="dim-status-grid">
 <div>
@@ -81,6 +81,7 @@ api.orders.repo.find -> db "SELECT orders" { op read; data "Order" }
 - [Spesifikasi bahasa](/referensi/spesifikasi/) lengkap dengan kode error dan warning.
 - Parser dan CLI `dim` di Rust: validasi, resolusi path, output JSON.
 - [Level kode](/konsep/level-kode/): class, function, method, dan field lengkap dengan parameter, nilai kembali, error, dan keterangan.
+- [Endpoint HTTP](/referensi/spesifikasi/#13-endpoint-http): method dan path, `auth`, `rate`, input, dan respons, diwariskan dari container dan controller.
 - [Alur](/konsep/alur/) untuk menandai user journey, dan [komposisi file](/konsep/komposisi/) dengan `import`, `extend`, `amends`, dan `remove`.
 - Peta zoom di halaman ini, sebagai demo minimal dari output parser.
 
@@ -90,6 +91,7 @@ api.orders.repo.find -> db "SELECT orders" { op read; data "Order" }
 **Belum ada**
 
 - Editor dim dengan renderer class diagram, call graph, dan tampilan diff antar model.
+- Tampilan kontrak endpoint di editor web dan app Mac; sejauh ini baru ada di output JSON.
 - Layout otomatis yang lebih rapat untuk model besar; peta di sini menyusun kotak dengan aturan sederhana.
 - `this` untuk merujuk elemen yang sedang dibuka, dan cara mematikan flag di file `amends`.
 

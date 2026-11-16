@@ -6,6 +6,8 @@ use crate::diag::{Diagnostic, Span};
 pub enum Tok {
     Ident(String),
     Str(String),
+    /// Bilangan bulat (SPEC §3.9), mis. status HTTP.
+    Int(u32),
     LBrace,
     RBrace,
     Arrow,
@@ -21,6 +23,7 @@ impl fmt::Display for Tok {
         match self {
             Tok::Ident(name) => write!(f, "`{name}`"),
             Tok::Str(_) => write!(f, "string"),
+            Tok::Int(n) => write!(f, "bilangan `{n}`"),
             Tok::LBrace => write!(f, "`{{`"),
             Tok::RBrace => write!(f, "`}}`"),
             Tok::Arrow => write!(f, "`->`"),
@@ -123,6 +126,7 @@ impl Lexer<'_, '_> {
                 }
                 '"' => self.string(),
                 c if c.is_ascii_alphabetic() || c == '_' => self.ident(),
+                c if c.is_ascii_digit() => self.int(),
                 c => {
                     self.bump();
                     let span = self.span(start);
@@ -176,6 +180,36 @@ impl Lexer<'_, '_> {
         }
         let name = self.src[start..self.pos].to_string();
         self.push(Tok::Ident(name), start);
+    }
+
+    /// `[0-9]+`. Angka yang langsung diikuti huruf atau `_` (mis. `60s`) dibaca utuh lalu
+    /// dilaporkan sebagai E001, supaya pesannya menunjuk seluruh nilai, bukan hanya hurufnya.
+    fn int(&mut self) {
+        let start = self.pos;
+        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            self.bump();
+        }
+        let digits_end = self.pos;
+        while self.peek().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+            self.bump();
+        }
+        let span = self.span(start);
+        let text = &self.src[start..self.pos];
+        if self.pos > digits_end {
+            self.error(
+                "E001",
+                span,
+                format!("bilangan tidak boleh langsung diikuti huruf; tulis sebagai string (\"{text}\")"),
+            );
+        }
+        let value = match self.src[start..digits_end].parse::<u32>() {
+            Ok(v) => v,
+            Err(_) => {
+                self.error("E001", span, format!("bilangan `{text}` terlalu besar"));
+                0
+            }
+        };
+        self.push(Tok::Int(value), start);
     }
 
     fn string(&mut self) {
@@ -464,6 +498,37 @@ mod tests {
     fn multiline_string_unterminated() {
         let (_, d) = toks("\"\"\"\n  a\n");
         assert_eq!(d[0].code, "E002");
+    }
+
+    #[test]
+    fn integers() {
+        let (t, d) = toks("status 201; x 0");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(
+            t,
+            vec![
+                ident("status"),
+                Tok::Int(201),
+                Tok::Semi,
+                ident("x"),
+                Tok::Int(0),
+                Tok::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn integer_followed_by_letters_is_error() {
+        let (t, d) = toks("rate ip 60s");
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].code, "E001");
+        assert_eq!(t, vec![ident("rate"), ident("ip"), Tok::Int(60), Tok::Eof]);
+    }
+
+    #[test]
+    fn integer_too_large_is_error() {
+        let (_, d) = toks("status 99999999999");
+        assert_eq!(d[0].code, "E001");
     }
 
     #[test]

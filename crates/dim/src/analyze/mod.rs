@@ -5,13 +5,15 @@
 //! 1. [`elements`] dan [`compose`]: elemen, atribut, `extend`, `remove`, berurutan per file.
 //!    Relasi dan flow hanya dikumpulkan.
 //! 2. [`code_rules`]: pengecekan level kode yang butuh seluruh isi elemen.
-//! 3. [`relations`]: resolusi dan validasi relasi, id default.
-//! 4. [`flows`]: step dicocokkan dengan id relasi.
+//! 3. [`http_rules`]: pewarisan `prefix`/`auth`/`rate` ke endpoint.
+//! 4. [`relations`]: resolusi dan validasi relasi, id default, isian dari kontrak endpoint.
+//! 5. [`flows`]: step dicocokkan dengan id relasi.
 
 mod code_rules;
 mod compose;
 mod elements;
 mod flows;
+mod http_rules;
 mod relations;
 mod resolve;
 mod values;
@@ -23,6 +25,7 @@ use crate::code::{CodeAttrSpans, CodeDetail};
 use crate::diag::{Diagnostic, SourceFile, Span};
 use crate::load::Unit;
 use crate::model::{DataFlow, Dir, Edge, Flow, Model, Node, Step, VERSION, span_out};
+use http_rules::HttpAttrs;
 
 const KNOWN_SHAPES: &[&str] = &[
     "box", "person", "database", "queue", "browser", "mobile", "folder", "cylinder",
@@ -53,6 +56,7 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
             a.finish_code(idx);
         }
     }
+    a.resolve_endpoints();
     let edges = a.relations();
     let flows = a.flows(&edges);
 
@@ -63,8 +67,9 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
     let nodes = a
         .nodes
         .iter()
-        .filter(|n| n.removed.is_none())
-        .map(|n| Node {
+        .enumerate()
+        .filter(|(_, n)| n.removed.is_none())
+        .map(|(i, n)| Node {
             id: n.path.clone(),
             kind: n.kind.as_str(),
             name: n.name.clone(),
@@ -75,6 +80,7 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
             tags: n.tags.clone(),
             external: n.external,
             ui: n.ui,
+            http_defaults: a.http_defaults(i),
             code: (n.kind == Kind::Code).then(|| n.code.clone()),
             span: span_out(files, n.span),
         })
@@ -136,6 +142,7 @@ struct NodeData {
     ui: bool,
     code: CodeDetail,
     code_attrs: CodeAttrSpans,
+    http: HttpAttrs,
     span: Span,
     /// Span id di deklarasi, untuk warning yang menunjuk elemennya.
     id_span: Span,

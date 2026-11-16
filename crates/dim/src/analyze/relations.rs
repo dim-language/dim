@@ -6,6 +6,7 @@ use super::{Analyzer, DataAttr, EdgeData, INTERACTION_OPS, RelAttrs, STRUCTURAL_
 use crate::ast::{Attribute, Kind, Relation, Stmt, Value};
 use crate::code;
 use crate::diag::Span;
+use crate::http;
 use crate::model::{DataFlow, Dir};
 
 impl Analyzer<'_, '_> {
@@ -30,8 +31,14 @@ impl Analyzer<'_, '_> {
             let from = self.resolve(&r.from, scope);
             let to = self.resolve(&r.to, scope);
             let attrs = self.relation_attrs(r);
+            // Relasi ke endpoint mengambil bagian yang tidak ditulis dari kontrak endpoint (SPEC §13.5).
+            let contract = to.and_then(|t| self.contract(t));
             // Dihitung sebelum cek ujung relasi supaya error atribut tetap dilaporkan walau path gagal.
-            let op = attrs.op.as_ref().map_or_else(|| "use".to_string(), |(o, _)| o.clone());
+            let op = match (&attrs.op, &contract) {
+                (Some((o, _)), _) => o.clone(),
+                (None, Some(_)) => "call".to_string(),
+                (None, None) => "use".to_string(),
+            };
             let structural = STRUCTURAL_OPS.contains(&op.as_str());
             let data = if structural {
                 if let Some(d) = attrs.data.first() {
@@ -43,8 +50,16 @@ impl Analyzer<'_, '_> {
                 }
                 Vec::new()
             } else {
-                self.resolve_data(&op, &attrs)
+                match &contract {
+                    Some(c) if attrs.data.is_empty() && !c.data.is_empty() => c.data.clone(),
+                    _ => self.resolve_data(&op, &attrs),
+                }
             };
+            let label = r
+                .label
+                .as_ref()
+                .map(|l| l.value.clone())
+                .or_else(|| contract.map(|c| c.label));
 
             if let Some(id) = &r.id
                 && !explicit_ids.insert(id.name.clone())
@@ -73,6 +88,14 @@ impl Analyzer<'_, '_> {
                     "E037",
                     r.span,
                     format!("`op {op}` hanya boleh antara dua elemen `code`"),
+                );
+                continue;
+            }
+            if structural && (self.is_endpoint(from) || self.is_endpoint(to)) {
+                self.error(
+                    "E037",
+                    r.span,
+                    format!("`op {op}` menggambarkan bentuk kode, jadi tidak berlaku untuk endpoint"),
                 );
                 continue;
             }
@@ -107,7 +130,7 @@ impl Analyzer<'_, '_> {
                 id: r.id.as_ref().map(|i| i.name.clone()).unwrap_or_default(),
                 from,
                 to,
-                label: r.label.as_ref().map(|l| l.value.clone()),
+                label,
                 op,
                 data,
                 tech: attrs.tech,
@@ -154,7 +177,11 @@ impl Analyzer<'_, '_> {
             let key = a.key.name.as_str();
             match key {
                 "op" | "data" | "tech" | "description" | "tags" => {}
-                k if matches!(k, "shape" | "external" | "ui") || code::CODE_ATTRS.contains(&k) => {
+                k if matches!(k, "shape" | "external" | "ui")
+                    || code::CODE_ATTRS.contains(&k)
+                    || http::ENDPOINT_ATTRS.contains(&k)
+                    || http::SCOPE_ATTRS.contains(&k) =>
+                {
                     self.error(
                         "E031",
                         a.key.span,
@@ -238,6 +265,14 @@ impl Analyzer<'_, '_> {
                     ok = false;
                 }
                 Value::Str(s) => payload.push(s.value.clone()),
+                Value::Int(n) => {
+                    self.error(
+                        "E032",
+                        n.span,
+                        format!("payload `data` harus string (tulis \"{}\")", n.value),
+                    );
+                    ok = false;
+                }
             }
         }
         ok.then_some(DataAttr {

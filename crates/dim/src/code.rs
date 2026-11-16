@@ -5,8 +5,22 @@ use serde::Serialize;
 
 use crate::ast::{Attribute, Value};
 use crate::diag::{Diagnostic, Span};
+use crate::http::{ENDPOINT_ATTRS, HttpDetail, SCOPE_ATTRS};
 
 pub const KNOWN_FORMS: &[&str] = &[
+    "module",
+    "class",
+    "interface",
+    "struct",
+    "enum",
+    "trait",
+    "function",
+    "method",
+    "field",
+    "endpoint",
+];
+/// Semua form yang dikenal selain `endpoint`; atribut level bahasa pemrograman berlaku di sini.
+const NON_ENDPOINT_FORMS: &[&str] = &[
     "module",
     "class",
     "interface",
@@ -35,7 +49,16 @@ pub const CODE_ATTRS: &[&str] = &[
 pub const REPEATABLE: &[&str] = &["param", "throws"];
 
 /// Bentuk yang wajib punya `description` (W020): unit yang dipanggil atau dipakai orang lain.
-pub const DOCUMENTED_FORMS: &[&str] = &["class", "interface", "struct", "enum", "trait", "function", "method"];
+pub const DOCUMENTED_FORMS: &[&str] = &[
+    "class",
+    "interface",
+    "struct",
+    "enum",
+    "trait",
+    "function",
+    "method",
+    "endpoint",
+];
 /// Bentuk yang bisa menampung method/field.
 pub const TYPE_FORMS: &[&str] = &["class", "interface", "struct", "enum", "trait"];
 
@@ -55,7 +78,10 @@ pub struct CodeDetail {
     /// Parameter function/method, atau parameter konstruktor untuk class/struct.
     pub params: Vec<Param>,
     pub returns: Option<TypeDoc>,
+    /// Untuk `form endpoint`, `type` berisi status HTTP sebagai string (`"404"`).
     pub throws: Vec<TypeDoc>,
+    /// Kontrak endpoint setelah pewarisan (spesifikasi §13.6); `null` untuk form lain.
+    pub http: Option<HttpDetail>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -117,14 +143,23 @@ pub fn parse_type_doc(a: &Attribute) -> Result<TypeDoc, Diagnostic> {
 /// `None` berarti berlaku untuk semua bentuk.
 pub fn allowed_forms(key: &str) -> Option<&'static [&'static str]> {
     match key {
-        "param" => Some(&["function", "method", "class", "struct"]),
-        "returns" | "throws" | "async" => Some(&["function", "method"]),
+        "param" => Some(&["function", "method", "class", "struct", "endpoint"]),
+        "returns" | "throws" => Some(&["function", "method", "endpoint"]),
+        "async" => Some(&["function", "method"]),
         "type" => Some(&["field"]),
         "abstract" => Some(&["class", "method"]),
         "static" => Some(&["function", "method", "field"]),
+        // Endpoint hanya memakai atributnya sendiri (spesifikasi §13.2).
+        "visibility" | "tech" | "shape" | "external" => Some(NON_ENDPOINT_FORMS),
+        k if ENDPOINT_ATTRS.contains(&k) => Some(&["endpoint"]),
+        "auth" | "rate" => Some(&["module", "class", "endpoint"]),
+        "prefix" => Some(&["module", "class"]),
         _ => None,
     }
 }
+
+/// Atribut elemen umum yang tetap dicek terhadap `form` (endpoint tidak memakainya).
+const FORM_CHECKED_ELEMENT_ATTRS: &[&str] = &["tech", "shape", "external"];
 
 /// Atribut kode yang sudah dibaca, disimpan dengan span-nya supaya bisa dicek
 /// terhadap `form` setelah seluruh blok elemen dibaca (urutan atribut bebas).
@@ -135,7 +170,8 @@ pub struct CodeAttrSpans {
 
 impl CodeAttrSpans {
     pub fn push(&mut self, key: &str, span: Span) {
-        if let Some(k) = CODE_ATTRS.iter().find(|k| **k == key) {
+        let known = [CODE_ATTRS, ENDPOINT_ATTRS, SCOPE_ATTRS, FORM_CHECKED_ELEMENT_ATTRS];
+        if let Some(k) = known.iter().flat_map(|l| l.iter()).find(|k| **k == key) {
             self.used.push((k, span));
         }
     }

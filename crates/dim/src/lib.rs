@@ -4,6 +4,7 @@ pub mod analyze;
 pub mod ast;
 pub mod code;
 pub mod diag;
+pub mod http;
 pub mod lexer;
 pub mod load;
 pub mod model;
