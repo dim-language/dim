@@ -5,6 +5,16 @@ description: Perintah dim parse dan dim check, output, dan exit code.
 
 CLI `dim` membaca satu file `.dim` beserta semua file yang di-`import` atau di-`amends`, menjalankan semua validasi di [spesifikasi](/referensi/spesifikasi/), lalu menulis model JSON atau hanya laporan validasi.
 
+## Pasang
+
+CLI `dim` ditulis di Rust. Dengan [Rust](https://rustup.rs) terpasang:
+
+```bash
+cargo install --git https://github.com/a-man-called-q/dim dim-cli
+```
+
+Perintah ini memasang binary `dim` ke `~/.cargo/bin`.
+
 ## Perintah
 
 | Perintah | Output |
@@ -43,13 +53,3 @@ warning[W010]: `p` (person) terhubung ke `s.api.h`, tapi tidak ada container/com
 ```
 
 Baris dan kolom dihitung mulai dari 1; kolom dihitung per karakter, bukan per byte. Arti setiap kode ada di [spesifikasi §8](/referensi/spesifikasi/#8-validasi).
-
-## Lewat moon
-
-Di repo ini, task yang memanggil CLI:
-
-| Task | Isi |
-|---|---|
-| `moon run dim-cli:build` | build binary release ke `target/release/dim` |
-| `moon run dim-cli:smoke` | `dim check` terhadap `examples/shop/main.dim` dan `to-be.dim` |
-| `moon run docs:example-json` | membuat data peta zoom dan tabel diff di docs dari `examples/shop/` |

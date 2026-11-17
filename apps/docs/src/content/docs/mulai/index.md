@@ -1,35 +1,64 @@
 ---
-title: Mulai
-description: Build CLI dim, tulis file .dim pertama, lalu validasi dan ambil model JSON-nya.
+title: Model pertama
+description: Tulis model dim kecil langkah demi langkah, dari orang dan sistem sampai fungsi, lalu cek dengan dim check.
 ---
 
-Panduan ini membawa kamu dari repo kosong sampai punya file `.dim` yang valid dan model JSON-nya.
+Panduan ini membangun satu model kecil, toko online, dalam tiga langkah. Setiap langkah adalah model yang valid. Kamu bisa berhenti di langkah mana pun, karena model dim memang boleh sedetail yang kamu tahu saja.
 
-## 1. Siapkan tool
+## 1. Orang dan sistem
 
-Versi tool dipin di `.prototools` di root repo (moon, Rust, bun). Dengan [proto](https://moonrepo.dev/proto) terpasang, jalankan di root repo:
-
-```bash
-proto use
-```
-
-## 2. Build CLI
-
-```bash
-moon run dim-cli:build
-```
-
-Binary-nya ada di `target/release/dim`. Kalau tidak memakai moon, perintah yang sama bisa dijalankan langsung:
-
-```bash
-cargo build --release -p dim-cli
-```
-
-## 3. Tulis peta pertama
-
-Buat file `toko.dim`:
+Mulai dari level paling luar: siapa yang memakai, dan sistem apa yang dipakai. Buat file `toko.dim`:
 
 ```dim
+person pembeli "Pembeli";
+system toko "Toko Online";
+
+pembeli -> toko "Belanja";
+```
+
+- Setiap elemen ditulis `<jenis> <id> "<nama>"`. `id` dipakai untuk merujuk elemen, dan `nama` adalah label yang dibaca manusia.
+- `pembeli -> toko "Belanja"` adalah relasi. Panahnya dari pihak yang memulai interaksi.
+- Statement tanpa blok diakhiri `;`.
+
+Ini sudah model yang lengkap, setara dengan diagram *system context* di C4.
+
+## 2. Isi sistemnya
+
+Sekarang buka `toko` dan tulis container-nya, yaitu bagian yang dijalankan atau di-deploy sendiri-sendiri:
+
+```dim
+person pembeli "Pembeli";
+
+system toko "Toko Online" {
+  container web "Web" {
+    tech "Astro";
+    ui;
+  }
+  container api "API" {
+    tech "Rust";
+  }
+  container db "Postgres" {
+    shape database;
+  }
+}
+
+pembeli -> toko.web "Belanja";
+toko.web -> toko.api "POST /pesanan" { op call; data push "Pesanan"; data pull "IdPesanan" }
+toko.api -> toko.db "INSERT pesanan" { op write; data "Pesanan" }
+```
+
+Yang berubah:
+
+- Elemen bersarang di dalam blok `{ … }`. Elemen di dalamnya dirujuk dengan path: `toko.web`, `toko.api`.
+- Atribut seperti `tech`, `ui`, dan `shape` menjelaskan elemen. `ui` menandai bagian yang dipakai langsung oleh manusia. Tanpa `ui`, relasi `pembeli -> toko.web` mendapat warning `W010`.
+- Relasi `pembeli -> toko` diganti `pembeli -> toko.web`. Kamu tidak kehilangan apa-apa: saat peta di-zoom out sampai `toko` tertutup, relasi ini tetap tampil sebagai `pembeli → toko`.
+- `op` menyatakan jenis interaksi (`call`, `read`, `write`, …), dan `data` menyatakan apa yang mengalir. `push` berarti dikirim oleh pemula, `pull` berarti diambil dari target. `op write` sudah berarti `push`, jadi arahnya tidak perlu ditulis. Penjelasannya ada di [Interaksi dan aliran data](/konsep/aliran-data/).
+
+## 3. Turun ke kode
+
+Begitu kamu tahu fungsi mana yang menulis ke database, tulis relasinya dari fungsi itu:
+
+```dim ins={10-12} ins="toko.api.pesanan.simpan"
 person pembeli "Pembeli";
 
 system toko "Toko Online" {
@@ -53,13 +82,14 @@ toko.web -> toko.api "POST /pesanan" { op call; data push "Pesanan"; data pull "
 toko.api.pesanan.simpan -> toko.db "INSERT pesanan" { op write; data "Pesanan" }
 ```
 
-Beberapa hal yang terlihat di sini:
+- `container` berisi `component` (modul), dan `component` berisi `code` (class, fungsi, method). `code` tidak boleh langsung di dalam `container`.
+- Relasi `toko.api -> toko.db` **diganti**, bukan ditambah. Saat `api` tertutup, relasi dari `simpan_pesanan()` tetap tampil sebagai `api → db`, jadi relasi di level container tidak perlu ditulis lagi.
 
-- Elemen bersarang mengikuti level C4: `system` berisi `container`, `container` berisi `component`, `component` berisi `code`.
-- Relasi terakhir ditulis dari **fungsi** `simpan_pesanan()`, bukan dari container `api`. Saat di-zoom out, relasi ini tampil sebagai `api → db`.
-- `ui` menandai container yang dipakai langsung oleh manusia. Tanpa penanda ini, `pembeli -> toko.web` akan mendapat warning `W010`.
+Ini inti dim: relasi ditulis di level paling detail yang kamu tahu, dan level di atasnya dihitung. Cara kerjanya ada di [Peta yang bisa di-zoom](/konsep/peta-zoom/).
 
-## 4. Validasi
+## 4. Cek modelnya
+
+CLI `dim` membaca model dan menjalankan semua aturan bahasa. Cara memasangnya ada di [CLI](/referensi/cli/).
 
 ```bash
 dim check toko.dim
@@ -69,33 +99,7 @@ dim check toko.dim
 ok: 1 file, 7 elemen, 3 relasi, 0 flow
 ```
 
-## 5. Ambil modelnya
-
-```bash
-dim parse toko.dim
-```
-
-Outputnya satu dokumen JSON berisi `nodes`, `edges`, dan `flows`. Ini satu edge dari output di atas:
-
-```json
-{
-  "id": "toko.api.pesanan.simpan->toko.db#0",
-  "from": "toko.api.pesanan.simpan",
-  "to": "toko.db",
-  "label": "INSERT pesanan",
-  "op": "write",
-  "category": "interaction",
-  "data": [{ "dir": "push", "payload": ["Pesanan"] }],
-  "tech": null,
-  "description": null,
-  "tags": [],
-  "span": { "file": "toko.dim", "line": 21, "col": 1, "endLine": 21, "endCol": 81 }
-}
-```
-
-`from` dan `to` selalu path lengkap ke elemen yang kamu tulis. Parser tidak melakukan lifting; itu tugas tampilan, supaya setiap level zoom bisa dihitung dari model yang sama. Format lengkapnya ada di [spesifikasi §9](/referensi/spesifikasi/#9-format-output-json).
-
-## 6. Saat ada yang salah
+## 5. Saat ada yang salah
 
 Kalau `data push "Pesanan"` diganti `data "Pesanan"`, dan `toko.db` salah ketik jadi `toko.dbx`, `dim check` melaporkan dua-duanya sekaligus:
 
@@ -115,12 +119,11 @@ error[E020]: `toko` tidak punya anak bernama `dbx`
 gagal: 2 error
 ```
 
-Exit code-nya `1`, jadi `dim check` bisa dipasang di CI. Daftar semua kode ada di [spesifikasi §8](/referensi/spesifikasi/#8-validasi).
+`op call` tidak punya arah default, karena panggilan biasanya mengirim request dan menerima response, jadi arahnya wajib ditulis. Daftar semua kode error dan warning ada di [spesifikasi §8](/referensi/spesifikasi/#8-validasi).
 
 ## Selanjutnya
 
-- [Peta yang bisa di-zoom](/konsep/peta-zoom/): bagaimana satu model menghasilkan banyak level diagram.
-- [Interaksi dan aliran data](/konsep/aliran-data/): kenapa arah panah dan arah data dipisah.
+- [Elemen dan atribut](/menulis/elemen/) dan [Relasi dan path](/menulis/relasi/): dasar bahasanya secara lengkap.
+- [Cara memodelkan sistem](/menulis/memodelkan/): langkah-langkah untuk sistem yang sudah ada.
 - [Level kode](/konsep/level-kode/): class, function, dan method lengkap dengan parameter, nilai kembali, dan keterangan.
-- [Alur](/konsep/alur/): urutan relasi sebagai user journey yang bisa disorot di setiap level.
 - [Komposisi file](/konsep/komposisi/): memecah model ke beberapa file, dan membuat model turunan untuk rencana arsitektur.

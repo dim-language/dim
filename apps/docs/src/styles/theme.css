@@ -156,18 +156,18 @@ h1#_top,
 	margin-inline-start: clamp(0rem, 8vw, 6rem);
 }
 
-.dim-status {
+.dim-features {
 	padding-top: 2rem;
 	border-top: 1px solid var(--sl-color-gray-5);
 }
 
-.dim-status-grid {
+.dim-features-grid {
 	display: grid;
 	gap: 0 3rem;
 }
 
 @media (min-width: 50rem) {
-	.dim-status-grid {
+	.dim-features-grid {
 		grid-template-columns: 1fr 1fr;
 	}
 }
@@ -183,6 +183,6 @@ starlight-theme-select select {
 }
 
 /* Kolom di grid beranda sejajar di atas; margin antar-sibling Starlight tidak berlaku di sini. */
-:is(.dim-split, .dim-status-grid) > * {
+:is(.dim-split, .dim-features-grid) > * {
 	margin-top: 0;
 }

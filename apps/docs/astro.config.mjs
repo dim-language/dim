@@ -12,7 +12,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'dim',
-			description: 'Bahasa untuk menulis arsitektur software sebagai satu peta yang bisa di-zoom.',
+			description: 'dim (Diagram In Markup): bahasa untuk menulis arsitektur software sebagai satu peta yang bisa di-zoom.',
 			logo: {
 				light: './src/assets/logo-light.svg',
 				dark: './src/assets/logo-dark.svg',
@@ -50,7 +50,11 @@ export default defineConfig({
 			sidebar: [
 				{
 					label: 'Mulai',
-					items: [{ slug: 'mulai' }],
+					items: [{ slug: 'mulai/apa-itu-dim' }, { slug: 'mulai' }],
+				},
+				{
+					label: 'Menulis model',
+					items: [{ slug: 'menulis/elemen' }, { slug: 'menulis/relasi' }, { slug: 'menulis/memodelkan' }],
 				},
 				{
 					label: 'Konsep',
@@ -58,6 +62,7 @@ export default defineConfig({
 						{ slug: 'konsep/peta-zoom' },
 						{ slug: 'konsep/aliran-data' },
 						{ slug: 'konsep/level-kode' },
+						{ slug: 'konsep/endpoint' },
 						{ slug: 'konsep/alur' },
 						{ slug: 'konsep/komposisi' },
 					],

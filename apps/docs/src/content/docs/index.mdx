@@ -5,13 +5,13 @@ template: splash
 tableOfContents: false
 hero:
   title: Satu peta arsitektur, dari sistem sampai fungsi.
-  tagline: dim adalah bahasa teks untuk menulis arsitektur software. Kamu menulis relasi di level paling detail yang kamu tahu, dan level di atasnya dihitung otomatis. Diagramnya bisa di-zoom tanpa pernah basi.
+  tagline: dim (Diagram In Markup) adalah bahasa teks untuk menulis arsitektur software. Kamu menulis relasi di level paling detail yang kamu tahu, dan level di atasnya dihitung otomatis. Diagramnya bisa di-zoom tanpa pernah basi.
   actions:
-    - text: Tulis peta pertama
+    - text: Tulis model pertama
       link: /mulai/
       variant: primary
-    - text: Baca spesifikasi
-      link: /referensi/spesifikasi/
+    - text: Apa itu dim
+      link: /mulai/apa-itu-dim/
       variant: minimal
 ---
 
@@ -69,31 +69,29 @@ api.orders.repo.find -> db "SELECT orders" { op read; data "Order" }
 
 </section>
 
-<section class="dim-status">
+<section class="dim-features">
 
-## Status v0.4
+## Yang bisa ditulis
 
-<div class="dim-status-grid">
+<div class="dim-features-grid">
 <div>
 
-**Sudah ada**
+**Struktur**
 
-- [Spesifikasi bahasa](/referensi/spesifikasi/) lengkap dengan kode error dan warning.
-- Parser dan CLI `dim` di Rust: validasi, resolusi path, output JSON.
-- [Level kode](/konsep/level-kode/): class, function, method, dan field lengkap dengan parameter, nilai kembali, error, dan keterangan.
-- [Endpoint HTTP](/referensi/spesifikasi/#13-endpoint-http): method dan path, `auth`, `rate`, input, dan respons, diwariskan dari container dan controller.
-- [Alur](/konsep/alur/) untuk menandai user journey, dan [komposisi file](/konsep/komposisi/) dengan `import`, `extend`, `amends`, dan `remove`.
-- Peta zoom di halaman ini, sebagai demo minimal dari output parser.
+- [Elemen](/menulis/elemen/) dari `person` dan `system` sampai `code`, dengan `tech`, `tags`, `shape`, `external`, dan `ui`.
+- [Relasi](/menulis/relasi/) di level mana pun, dengan jenis interaksi (`call`, `read`, `write`, `publish`, …) dan [aliran data](/konsep/aliran-data/).
+- [Level kode](/konsep/level-kode/): class, interface, function, method, dan field, lengkap dengan parameter, nilai kembali, dan error.
+- [Endpoint HTTP](/konsep/endpoint/): method dan path, `auth`, `rate`, input, dan respons, diwariskan dari container dan controller.
 
 </div>
 <div>
 
-**Belum ada**
+**Cerita dan perubahan**
 
-- Editor dim dengan renderer class diagram, call graph, dan tampilan diff antar model.
-- Tampilan kontrak endpoint di editor web dan app Mac; sejauh ini baru ada di output JSON.
-- Layout otomatis yang lebih rapat untuk model besar; peta di sini menyusun kotak dengan aturan sederhana.
-- `this` untuk merujuk elemen yang sedang dibuka, dan cara mematikan flag di file `amends`.
+- [Alur](/konsep/alur/): urutan relasi sebagai user journey, disorot di setiap level zoom.
+- [Komposisi file](/konsep/komposisi/): `import` dan `extend` untuk memecah model ke beberapa file.
+- [Model turunan](/konsep/komposisi/#amends-model-turunan): `amends` dan `remove` untuk menulis arsitektur *to-be* di atas *as-is*.
+- [Validasi](/referensi/spesifikasi/#8-validasi): path, atribut, dan relasi yang salah ditolak dengan kode error yang jelas.
 
 </div>
 </div>
