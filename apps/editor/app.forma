@@ -1,0 +1,45 @@
+forma dim
+
+// dim's own colours. Text, lines, fills and the page are the platform's roles (`-exact-secondary-label`,
+// `-exact-separator`, `-exact-tertiary-fill`); what is here has no role: the map's ground and cards, the
+// vermilion that marks what is chosen or lit, and the logo.
+theme
+  canvas.ground = light-dark(#f7f7f8, #161618)
+  canvas.dot = light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.14))
+  card.strip = light-dark(#ededf0, #2c2c2e)
+  card.body = light-dark(#ffffff, #1c1c1e)
+  card.line = light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14))
+  card.shade = light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.4))
+  region.fill = light-dark(rgb(0 0 0 / 0.02), rgb(255 255 255 / 0.03))
+  region.line = light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.24))
+  edge.line = light-dark(#8e8e96, #7c7c84)
+  float.fill = light-dark(#ffffff, #2c2c2e)
+  mark = light-dark(#a8380a, #ff7a45)
+  mark.soft = light-dark(rgb(168 56 10 / 0.4), rgb(255 122 69 / 0.5))
+  ink.on-mark = light-dark(#ffffff, #000000)  pair=mark
+  strong.fill = light-dark(#1d1d1f, #f5f5f7)
+  ink.on-strong = light-dark(#ffffff, #1d1d1f)  pair=strong.fill
+  logo.paper = #f5f1e6  scheme=fixed
+  logo.ink = #15232b  scheme=fixed
+  logo.mark = #b23a16  scheme=fixed
+
+icons
+  icon.person = icon(sf "person", svg "icons/person.svg")
+  icon.system = icon(sf "viewfinder", svg "icons/system.svg")
+  icon.container = icon(sf "macwindow", svg "icons/container.svg")
+  icon.component = icon(sf "square.grid.2x2", svg "icons/component.svg")
+  icon.code = icon(sf "chevron.left.forwardslash.chevron.right", svg "icons/code.svg")
+  icon.database = icon(sf "cylinder", svg "icons/database.svg")
+  icon.flow = icon(sf "point.topleft.down.to.point.bottomright.curvepath", svg "icons/flow.svg")
+  icon.sidebar = icon(sf "sidebar.left", svg "icons/sidebar.svg")
+  icon.open = icon(sf "chevron.down", svg "icons/chevron-down.svg")
+  icon.closed = icon(sf "chevron.right", svg "icons/chevron-right.svg")
+  icon.up = icon(sf "chevron.up", svg "icons/chevron-up.svg")
+  icon.ok = icon(sf "checkmark.circle", svg "icons/ok.svg")
+  icon.error = icon(sf "xmark.circle", svg "icons/error.svg")
+  icon.warning = icon(sf "exclamationmark.triangle", svg "icons/warning.svg")
+  icon.incoming = icon(sf "arrow.left", svg "icons/incoming.svg")
+  icon.outgoing = icon(sf "arrow.right", svg "icons/outgoing.svg")
+  icon.undo = icon(sf "arrow.uturn.backward", svg "icons/undo.svg")
+  icon.redo = icon(sf "arrow.uturn.forward", svg "icons/redo.svg")
+  icon.fit = icon(sf "arrow.up.left.and.arrow.down.right", svg "icons/fit.svg")

@@ -1218,11 +1218,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "dim-edit"
+version = "0.1.0"
+dependencies = [
+ "dim",
+ "dim-map",
+]
+
+[[package]]
 name = "dim-mac"
 version = "0.1.0"
 dependencies = [
  "async-channel",
  "dim",
+ "dim-edit",
  "dim-map",
  "gpui-ce",
  "gpui_ce_elements",

@@ -28,5 +28,8 @@ path = "../../../crates/dim"
 [dependencies.dim-map]
 path = "../../../crates/dim-map"
 
+[dependencies.dim-edit]
+path = "../../../crates/dim-edit"
+
 [dev-dependencies]
 serde_json = "1"

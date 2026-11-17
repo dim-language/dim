@@ -35,6 +35,8 @@ pub struct ViewBox {
     pub detail: String,
     /// "person", "system", "container", "component", "code" or "database".
     pub icon: &'static str,
+    /// Its kind in the language: "person", "system", "container", "component" or "code".
+    pub node: &'static str,
     pub depth: f64,
     /// Where it is written: the file, and its UTF-16 range there.
     pub file: String,
@@ -48,6 +50,13 @@ pub struct ViewBox {
 
 pub struct ViewEdge {
     pub id: String,
+    /// The boxes it joins, by id and name.
+    pub from: String,
+    pub to: String,
+    pub from_name: String,
+    pub to_name: String,
+    /// The relations it stands for, by id, one per line.
+    pub sources: String,
     pub d: String,
     pub head: String,
     pub in_flow: bool,
@@ -76,6 +85,15 @@ pub struct Span16 {
     pub end: f64,
 }
 
+/// Where an element sits in the everything-open layout, whether or not it shows at this zoom.
+pub struct ViewRect {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
 pub struct ViewFlow {
     pub id: String,
     pub name: String,
@@ -90,6 +108,7 @@ pub struct Compiled {
     pub edges: Vec<ViewEdge>,
     pub diags: Vec<ViewDiag>,
     pub flows: Vec<ViewFlow>,
+    pub rects: Vec<ViewRect>,
     /// The deepest kind on screen: "Sistem", "Container", "Komponen" or "Kode".
     pub level_label: String,
     /// What is open at this zoom, kept for the next ask's hysteresis.
@@ -107,6 +126,7 @@ impl Compiled {
             edges: vec![],
             diags: vec![],
             flows: vec![],
+            rects: vec![],
             level_label: String::new(),
             open: HashSet::new(),
         }
@@ -120,7 +140,7 @@ pub fn utf16_at(text: &str, pos: usize) -> f64 {
 }
 
 /// UTF-16 offset of a 1-based line and character column.
-fn utf16_line_col(text: &str, line: usize, col: usize) -> f64 {
+pub(crate) fn utf16_line_col(text: &str, line: usize, col: usize) -> f64 {
     let mut off = 0.0;
     for (i, l) in text.split_inclusive('\n').enumerate() {
         if i + 1 == line {
@@ -135,7 +155,7 @@ fn utf16_line_col(text: &str, line: usize, col: usize) -> f64 {
     off
 }
 
-fn icon(kind: &str, shape: &str) -> &'static str {
+pub(crate) fn icon(kind: &str, shape: &str) -> &'static str {
     if shape == "database" || shape == "cylinder" {
         return "database";
     }
@@ -148,7 +168,7 @@ fn icon(kind: &str, shape: &str) -> &'static str {
     }
 }
 
-fn kind_name(kind: &str, form: Option<&str>, external: bool) -> String {
+pub(crate) fn kind_name(kind: &str, form: Option<&str>, external: bool) -> String {
     let name = match kind {
         "person" => "Orang",
         "system" => "Sistem",
@@ -299,6 +319,7 @@ pub fn compile(
             edges: vec![],
             diags,
             flows: vec![],
+            rects: vec![],
             level_label: String::new(),
             open: prev.clone(),
         };
@@ -376,6 +397,7 @@ pub fn compile(
                 .or_else(|| code.and_then(|c| c.ty.clone()))
                 .unwrap_or_default(),
             icon: icon(node.kind, &node.shape),
+            node: node.kind,
             depth: b.depth as f64,
             file: s.file.clone(),
             start: utf16_line_col(ftext, s.line, s.col),
@@ -412,8 +434,14 @@ pub fn compile(
                 }
             }
             let step = steps.get(&i);
+            let name = |id: &str| tree.node(id).map(|n| n.name.clone()).unwrap_or_default();
             Some(ViewEdge {
                 id: format!("{}>{}", e.from, e.to),
+                from: e.from.clone(),
+                to: e.to.clone(),
+                from_name: name(&e.from),
+                to_name: name(&e.to),
+                sources: e.sources.join("\n"),
                 d: path_of(&g.curve),
                 head: head_of(&g.curve, scale),
                 in_flow: step.is_some(),
@@ -438,6 +466,19 @@ pub fn compile(
         })
         .collect();
 
+    let rects = full
+        .boxes
+        .iter()
+        .filter(|b| b.member.is_none())
+        .map(|b| ViewRect {
+            id: b.id.clone(),
+            x: b.x as f64,
+            y: b.y as f64,
+            w: b.w as f64,
+            h: b.h as f64,
+        })
+        .collect();
+
     Compiled {
         ok: true,
         width: full.width as f64,
@@ -446,6 +487,7 @@ pub fn compile(
         edges,
         diags,
         flows,
+        rects,
         level_label: ["Sistem", "Container", "Komponen", "Kode"][(deepest as usize).clamp(1, 4) - 1].to_string(),
         open,
     }

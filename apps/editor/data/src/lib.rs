@@ -4,10 +4,16 @@
 //! Reading or writing is a job: a queue of steps, one storage request each, kept per source between
 //! `answer` and the `parse` calls that bring each step's reply.
 
+mod inspect;
 mod project;
 mod view;
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use dim::load::MemLoader;
+use dim_map::Tree;
 
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
 use serde_json::{json, Value as Json};
@@ -19,8 +25,9 @@ mod shapes {
     include!(concat!(env!("OUT_DIR"), "/shapes.rs"));
 }
 use shapes::{
-    Compiled, ContractValue, Diag, FileText, Flow, Highlight, Loaded, MapBox, MapEdge, NameCheck, ProjectFile,
-    ProjectView, Reply, Span,
+    Child, Compiled, ContractValue, Crumb, Diag, EdgeInfo, Element, FileText, Flow, FlowInfo, FlowRef, Highlight, Link,
+    Loaded, MapBox, MapEdge, MapRect, NameCheck, Outline, Place, ProjectFile, ProjectView, Relation, Reply, Span,
+    StepRow, TreeRow,
 };
 
 /// What the editor may reach: the folders and files the person chose, kept to reopen after a relaunch, and
@@ -133,6 +140,11 @@ pub struct DimEditor {
     good: Option<(String, String)>,
     /// What was open at the last ask, for the zoom's hysteresis.
     open: HashSet<String>,
+    /// The last compile the side panels asked for, by a hash of the texts it read.
+    model: Option<(u64, Arc<dim::Output>)>,
+    /// The last texts that compiled (every file of the project) and their model: what an edit on the map is
+    /// planned from, since the model's positions point into them (`dim_edit`).
+    valid: Option<(HashMap<String, String>, Arc<dim::Output>)>,
 }
 
 impl Default for DimEditor {
@@ -144,6 +156,8 @@ impl Default for DimEditor {
             jobs: HashMap::new(),
             good: None,
             open: HashSet::new(),
+            model: None,
+            valid: None,
         }
     }
 }
@@ -197,7 +211,12 @@ impl DimEditor {
             entry: p.entry.clone(),
             unsaved: p.unsaved(),
             message: p.message.clone(),
-            undo: p.undo.as_ref().map(|u| u.label.clone()).unwrap_or_default(),
+            undo: match p.notice {
+                true => p.undo_label().unwrap_or_default().to_string(),
+                false => String::new(),
+            },
+            undo_label: p.undo_label().unwrap_or_default().to_string(),
+            redo_label: p.redo_label().unwrap_or_default().to_string(),
             rev: self.rev as f64,
             files: p
                 .files
@@ -218,15 +237,109 @@ impl DimEditor {
         .to_value()
     }
 
-    fn compiled(&mut self, file: &str, text: &str, zoom: f32, flow: &str) -> Value {
-        let p = &self.project;
-        if p.files.is_empty() {
-            return to_shape(&view::Compiled::empty(), &[], true).to_value();
-        }
-        let mut texts = p.texts();
+    /// The project's texts with `text` typed over `file`, as the compiler reads them.
+    fn texts_with(&self, file: &str, text: &str) -> HashMap<String, String> {
+        let mut texts = self.project.texts();
         if texts.contains_key(file) {
             texts.insert(file.to_string(), text.to_string());
         }
+        texts
+    }
+
+    /// The model the side panels describe: the project compiled with `text` over `file`, else, while that
+    /// has errors, with the last text that compiled, as the map does. `None` without files.
+    fn model_for(&mut self, file: &str, text: &str) -> Option<Arc<dim::Output>> {
+        if self.project.files.is_empty() {
+            return None;
+        }
+        let entry = self.project.entry.clone();
+        let mut texts = self.texts_with(file, text);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        entry.hash(&mut hasher);
+        let mut names: Vec<&String> = texts.keys().collect();
+        names.sort();
+        for n in names {
+            (n, &texts[n]).hash(&mut hasher);
+        }
+        let key = hasher.finish();
+        if let Some((k, out)) = &self.model {
+            if *k == key {
+                return Some(out.clone());
+            }
+        }
+        let compile = |texts: &HashMap<String, String>| {
+            let entry_text = texts.get(&entry).cloned().unwrap_or_default();
+            dim::compile_with(&entry, &entry_text, &MemLoader { files: texts.clone() })
+        };
+        let mut out = compile(&texts);
+        if out.model.is_none() {
+            if let Some((gf, gt)) = &self.good {
+                if texts.contains_key(gf) {
+                    texts.insert(gf.clone(), gt.clone());
+                    out = compile(&texts);
+                }
+            }
+        }
+        let out = Arc::new(out);
+        self.model = Some((key, out.clone()));
+        if out.model.is_some() {
+            self.valid = Some((texts, out.clone()));
+        }
+        Some(out)
+    }
+
+    /// Another project or entry: what compiled before says nothing about it.
+    fn forget_compiles(&mut self) {
+        self.good = None;
+        self.model = None;
+        self.valid = None;
+    }
+
+    /// Plan an edit on the map and make it, as typing: planned from the last texts that compiled, checked by
+    /// the compiler, then carried over to the texts as they are now (which may have errors). Returns the
+    /// edit's label and the element to show afterwards.
+    fn edit_map(&mut self, op: &str, a: &str, b: &str, c: &str) -> Result<(String, String), String> {
+        // Compile what is there now: when it compiles, it is what the edit starts from.
+        let entry = self.project.entry.clone();
+        let entry_text = self
+            .project
+            .files
+            .get(&entry)
+            .map(|f| f.text.clone())
+            .unwrap_or_default();
+        self.model_for(&entry, &entry_text);
+        let (valid, out) = self.valid.clone().ok_or("Belum ada peta untuk diedit.")?;
+        let model = out.model.as_ref().ok_or("Belum ada peta untuk diedit.")?;
+        let base = dim_edit::Base {
+            entry: &entry,
+            valid: &valid,
+            model,
+        };
+        let plan = match op {
+            "add" => base.add_element((!a.is_empty()).then_some(a), b, c)?,
+            "rename" => base.rename_element(a, b)?,
+            "move" => base.move_element(a, b)?,
+            "delete" => base.delete_element(a)?,
+            "relate" => base.add_relation(a, b, c)?,
+            "relabel" => base.relabel_relation(a, b)?,
+            "unrelate" => base.delete_relation(a)?,
+            _ => return Err(format!("Edit {op} tidak dikenal.")),
+        };
+        let focus = plan.focus.clone().unwrap_or_default();
+        if plan.files.is_empty() {
+            return Ok((String::new(), focus));
+        }
+        let changes = dim_edit::carry(&plan.what, &valid, &self.project.texts(), plan.files)?;
+        self.project.rewrite(&plan.label, changes);
+        Ok((plan.label, focus))
+    }
+
+    fn compiled(&mut self, file: &str, text: &str, zoom: f32, flow: &str) -> Value {
+        if self.project.files.is_empty() {
+            return to_shape(&view::Compiled::empty(), &[], true).to_value();
+        }
+        let mut texts = self.texts_with(file, text);
+        let p = &self.project;
         let fresh = view::compile(&p.entry, &texts, zoom, flow, &self.open);
         if fresh.ok {
             self.open = fresh.open.clone();
@@ -500,7 +613,7 @@ impl DimEditor {
             if let Some(p) = job.incoming {
                 self.project = p;
                 self.loaded = true;
-                self.good = None;
+                self.forget_compiles();
                 self.open.clear();
             }
             self.project.settle_entry();
@@ -570,20 +683,44 @@ impl DimEditor {
                 self.project.remove(name);
                 self.sync(source, if on_disk { vec![name.to_string()] } else { vec![] }, "")
             }
-            "undoLast" => match self.project.undo() {
-                Some((_, gone)) => self.sync(source, gone, ""),
-                None => Answer::Now(reply(false, "Tidak ada yang bisa diurungkan.")),
-            },
+            "undoLast" | "redoLast" => {
+                let restored = match source {
+                    "undoLast" => self.project.undo(),
+                    _ => self.project.redo(),
+                };
+                match restored {
+                    // A rename or delete reached the disk, so its undo does too; a local project writes everything.
+                    Ok(r) if r.disk || local => self.sync(source, r.gone, ""),
+                    Ok(_) => {
+                        self.rev += 1;
+                        Answer::Now(reply(true, ""))
+                    }
+                    Err(e) => Answer::Now(reply(false, &e)),
+                }
+            }
             "forgetUndo" => {
-                self.project.undo = None;
+                self.project.notice = false;
                 self.rev += 1;
                 Answer::Now(reply(true, ""))
+            }
+            // An edit on the map: `op` and up to three arguments. The reply's message is the element to show.
+            "editMap" => {
+                let op = arg(source, args, 0)?;
+                let (a, b, c) = (arg(source, args, 1)?, arg(source, args, 2)?, arg(source, args, 3)?);
+                match self.edit_map(op, a, b, c) {
+                    Ok((label, focus)) if !label.is_empty() && local => self.sync(source, vec![], &focus),
+                    Ok((_, focus)) => {
+                        self.rev += 1;
+                        Answer::Now(reply(true, &focus))
+                    }
+                    Err(e) => Answer::Now(reply(false, &e)),
+                }
             }
             "setEntry" => {
                 let name = arg(source, args, 0)?;
                 if self.project.files.contains_key(name) {
                     self.project.entry = name.to_string();
-                    self.good = None;
+                    self.forget_compiles();
                 }
                 self.rev += 1;
                 Answer::Now(reply(true, ""))
@@ -599,14 +736,16 @@ impl DimEditor {
     }
 }
 
-const MUTATIONS: [&str; 9] = [
+const MUTATIONS: [&str; 11] = [
     "putText",
     "saveAll",
     "addFile",
     "renameFile",
     "deleteFile",
     "undoLast",
+    "redoLast",
     "forgetUndo",
+    "editMap",
     "setEntry",
     "resolveConflict",
 ];
@@ -630,6 +769,7 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
                 kind_label: b.kind_label.clone(),
                 detail: b.detail.clone(),
                 icon: b.icon.to_string(),
+                node: b.node.to_string(),
                 depth: b.depth,
                 file: b.file.clone(),
                 start: b.start,
@@ -644,6 +784,11 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
             .iter()
             .map(|e| MapEdge {
                 id: e.id.clone(),
+                from: e.from.clone(),
+                to: e.to.clone(),
+                from_name: e.from_name.clone(),
+                to_name: e.to_name.clone(),
+                sources: e.sources.clone(),
                 d: e.d.clone(),
                 head: e.head.clone(),
                 in_flow: e.in_flow,
@@ -676,8 +821,178 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
                 steps: f.steps,
             })
             .collect(),
+        rects: c
+            .rects
+            .iter()
+            .map(|r| MapRect {
+                id: r.id.clone(),
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+            })
+            .collect(),
         level_label: c.level_label.clone(),
     }
+}
+
+fn place(p: &inspect::Place) -> Place {
+    Place {
+        file: p.file.clone(),
+        line: p.line,
+        start: p.start,
+        end: p.end,
+    }
+}
+
+fn no_place() -> Place {
+    place(&inspect::Place::default())
+}
+
+fn outline_value(out: Option<&dim::Output>, toggled: &str, query: &str) -> Value {
+    let rows = match out.and_then(|o| o.model.as_ref()) {
+        Some(model) => {
+            let tree = Tree::new(model);
+            let toggled: HashSet<String> = toggled.lines().filter(|l| !l.is_empty()).map(String::from).collect();
+            inspect::outline(&tree, &toggled, query)
+                .into_iter()
+                .map(|r| TreeRow {
+                    id: r.id,
+                    name: r.name,
+                    depth: r.depth,
+                    icon: r.icon.to_string(),
+                    kind_label: r.kind_label,
+                    branch: r.branch,
+                    open: r.open,
+                    external: r.external,
+                })
+                .collect()
+        }
+        None => vec![],
+    };
+    Outline { rows }.to_value()
+}
+
+fn element_value(out: Option<&dim::Output>, id: &str) -> Value {
+    let found = out.and_then(|o| {
+        let tree = Tree::new(o.model.as_ref()?);
+        inspect::element(o, &tree, id)
+    });
+    match found {
+        Some(e) => Element {
+            id: e.id,
+            name: e.name,
+            icon: e.icon.to_string(),
+            node: e.node.to_string(),
+            inside: e.inside,
+            touching: e.touching,
+            kind_label: e.kind_label,
+            tech: e.tech,
+            description: e.description,
+            place: place(&e.place),
+            trail: e.trail.into_iter().map(|c| Crumb { id: c.id, name: c.name }).collect(),
+            children: e
+                .children
+                .into_iter()
+                .map(|c| Child {
+                    id: c.id,
+                    name: c.name,
+                    icon: c.icon.to_string(),
+                    summary: c.summary,
+                })
+                .collect(),
+            links: e
+                .links
+                .into_iter()
+                .map(|l| Link {
+                    id: l.id,
+                    name: l.name,
+                    label: l.label,
+                    incoming: l.incoming,
+                })
+                .collect(),
+            flows: e
+                .flows
+                .into_iter()
+                .map(|f| FlowRef {
+                    id: f.id,
+                    name: f.name,
+                    steps: f.steps,
+                })
+                .collect(),
+        },
+        None => Element {
+            id: String::new(),
+            name: String::new(),
+            icon: String::new(),
+            node: String::new(),
+            inside: 0.0,
+            touching: 0.0,
+            kind_label: String::new(),
+            tech: String::new(),
+            description: String::new(),
+            place: no_place(),
+            trail: vec![],
+            children: vec![],
+            links: vec![],
+            flows: vec![],
+        },
+    }
+    .to_value()
+}
+
+fn flow_value(out: Option<&dim::Output>, id: &str) -> Value {
+    let found = out.and_then(|o| {
+        let tree = Tree::new(o.model.as_ref()?);
+        inspect::flow(o, &tree, id)
+    });
+    match found {
+        Some(f) => FlowInfo {
+            id: f.id,
+            name: f.name,
+            description: f.description,
+            place: place(&f.place),
+            steps: f
+                .steps
+                .into_iter()
+                .map(|s| StepRow {
+                    n: s.n,
+                    label: s.label,
+                    route: s.route,
+                })
+                .collect(),
+        },
+        None => FlowInfo {
+            id: String::new(),
+            name: String::new(),
+            description: String::new(),
+            place: no_place(),
+            steps: vec![],
+        },
+    }
+    .to_value()
+}
+
+fn edge_value(out: Option<&dim::Output>, sources: &str) -> Value {
+    let ids: Vec<&str> = sources.lines().filter(|l| !l.is_empty()).collect();
+    let relations = out
+        .and_then(|o| {
+            let tree = Tree::new(o.model.as_ref()?);
+            Some(inspect::relations(o, &tree, &ids))
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| Relation {
+            id: r.id,
+            from: r.from,
+            to: r.to,
+            label: r.label,
+            op: r.op,
+            tech: r.tech,
+            place: place(&r.place),
+        })
+        .collect();
+    EdgeInfo { relations }.to_value()
 }
 
 impl DataSource for DimEditor {
@@ -719,6 +1034,27 @@ impl DataSource for DimEditor {
                 let zoom = number(source, args, 2)? as f32;
                 let flow = arg(source, args, 3)?;
                 Ok(self.compiled(file, text, zoom, flow))
+            }
+            "outline" => {
+                let (file, text) = (arg(source, args, 0)?, arg(source, args, 1)?);
+                let (toggled, query) = (arg(source, args, 2)?, arg(source, args, 3)?);
+                let out = self.model_for(file, text);
+                Ok(outline_value(out.as_deref(), toggled, query))
+            }
+            "element" => {
+                let (id, file, text) = (arg(source, args, 0)?, arg(source, args, 1)?, arg(source, args, 2)?);
+                let out = self.model_for(file, text);
+                Ok(element_value(out.as_deref(), id))
+            }
+            "flowInfo" => {
+                let (id, file, text) = (arg(source, args, 0)?, arg(source, args, 1)?, arg(source, args, 2)?);
+                let out = self.model_for(file, text);
+                Ok(flow_value(out.as_deref(), id))
+            }
+            "edgeInfo" => {
+                let (sources, file, text) = (arg(source, args, 0)?, arg(source, args, 1)?, arg(source, args, 2)?);
+                let out = self.model_for(file, text);
+                Ok(edge_value(out.as_deref(), sources))
             }
             "highlight" => {
                 let text = arg(source, args, 0)?;

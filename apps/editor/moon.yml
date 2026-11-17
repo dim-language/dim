@@ -4,6 +4,7 @@ stack: 'frontend'
 dependsOn:
   - 'dim'
   - 'dim-map'
+  - 'dim-edit'
 # Task Rust warisan (`.moon/tasks/rust.yml`) memakai Cargo.toml di root project, sedangkan di sini crate-nya
 # ada di `data/`. Semua task ditulis di bawah.
 workspace:
@@ -14,6 +15,8 @@ fileGroups:
     - 'app.contract'
     - 'app.test.contract'
     - 'app.json'
+    - 'app.forma'
+    - 'assets/**/*'
     - 'Cargo.lock'
     - 'data/Cargo.toml'
     - 'data/build.rs'
@@ -21,6 +24,7 @@ fileGroups:
     - 'data/tests/**/*'
     - '/crates/dim/src/**/*'
     - '/crates/dim-map/src/**/*'
+    - '/crates/dim-edit/src/**/*'
     - '/examples/shop/**/*'
 # Semua task memanggil `exact.mjs`, yang memakai checkout Exact di `~/src/exact` (`EXACT` menggantinya).
 # Tes web butuh `CHROME`, path ke Chrome atau Edge.

@@ -33,23 +33,43 @@ Yang belum:
 - [ ] Hanya file `.dim` langsung di dalam folder yang terbaca; subfolder belum.
 - [ ] Dicek lewat tes dan agent, belum dengan tangan: membuka file dari Finder atau Open Recent, membuka ulang folder terakhir setelah relaunch, dan izin akses di web yang ditolak setelah reload (sekarang jatuh ke proyek lokal dengan pesan).
 
-## Tahap 2: tampilan baru
+## Tahap 2: tampilan baru (selesai)
 
-- [ ] Panel kiri berlabuh dengan segmented `Kode | Struktur`. Struktur berisi pohon elemen yang bisa diklik.
-- [ ] Inspector putih di kanan dengan tab Elemen, Alur, dan Panah. Panah yang disematkan menampilkan relasi aslinya.
-- [ ] Daftar masalah dan bilah status ("Tidak ada masalah", "2 error, 1 peringatan"). Klik satu masalah memindahkan kursor ke tempatnya dan membuka file-nya.
-- [ ] Warna lewat `app.forma` dan role, bukan hex, supaya mode gelap ikut. Ini juga menghapus 24 peringatan compiler.
-- [ ] Panel kode bisa disembunyikan (⌘E).
-- [ ] Web di layar sempit (< 768px): tab Kode/Peta, dan Rincian jadi lembar dari bawah.
-- [ ] Logo dan ikon app.
+Tampilannya mengikuti mockup. Satu bilah di atas selebar jendela: logo di atas panel kiri, lalu letak yang sedang dilihat (`Proyek › Online Shop › API`), Simpan, dan menu `⋯` (Buka folder…, Buka proyek lokal). Rincian panel samping dihitung di `data/src/inspect.rs`.
 
-## Tahap 3: edit lewat peta (dari app Mac)
+- [x] Panel kiri berlabuh dengan `Kode | Struktur` (segmented control asli di Mac). Struktur berisi pohon elemen, terbuka sampai level container, dengan kolom cari dan daftar alur. Memilih elemen di pohon menggeser peta ke elemen itu, dan memperbesar peta kalau elemennya masih tertutup.
+- [x] Rincian di kanan menampilkan yang dipilih, seperti di mockup (bukan tab):
+  - **Elemen**: Id, Jenis, Tech, "Ditulis di" (membuka kodenya), Deskripsi, Isi, Relasi yang keluar-masuk (disebut di level elemen itu), dan Alur yang melewatinya.
+  - **Alur**: langkah-langkahnya dan switch "Sorot di peta".
+  - **Panah**: klik label panah di peta untuk melihat relasi asli yang digabung panah itu.
+- [x] Bilah status ("Tidak ada masalah", "1 error, 2 peringatan"). Kliknya membuka daftar masalah, dan klik satu masalah membuka file-nya di tempat masalah itu.
+- [x] Warna teks, garis, dan isian pakai role platform. Warna khas dim (peta, kartu, oranye-merah penanda, logo) jadi token di `app.forma`, dan warna kode pakai pasangan `light-dark()`. Mode gelap jalan di web dan Mac, dan peringatan warna dari compiler hilang.
+- [x] Panel kiri bisa disembunyikan dengan ⌃⌘S (shortcut sidebar di macOS; ⌘E sudah dipakai "Use Selection for Find").
+- [x] Web di bawah 768px: tab Kode/Struktur/Peta, dan Rincian jadi lembar dari bawah. Memilih elemen di Struktur pindah ke Peta.
+- [x] Logo di bilah atas, dan ikon app (`assets/icon.png`, `assets/icon.svg`). Ikon di dalam app memakai SF Symbols di Mac dan `assets/icons/*.svg` di web. SVG-nya dibuat oleh `scripts/icons.py`, karena web hanya mewarnai ikon yang berupa path terisi.
 
-- [ ] Pindahkan logika edit `apps/mac/src/edit.rs` ke crate bersama (misalnya `crates/dim-edit`) supaya bisa dipakai data Rust editor ini.
-- [ ] Klik kanan kotak: tambah isi, Ganti nama…, Pindahkan… (lalu klik tujuan), Tarik panah, Hapus…. Juga tombol "+ Elemen", dan Option-seret untuk membuat relasi.
-- [ ] Pindah dan hapus ikut merapikan rujukan (panah, `step` flow, `extend`). Edit yang tidak bisa dirapikan ditolak.
-- [ ] Edit ditulis ke teks sebagai ketikan biasa, bisa diurungkan dengan ⌘Z di peta atau tombol "Urungkan".
-- [ ] Edit tetap bisa jalan selama teks punya error (dihitung dari teks valid terakhir).
+Yang belum:
+
+- [ ] Belum dicek dengan tangan di Mac: ⌃⌘S muncul di menu View, dan tab Kode/Struktur di menu Go. Agent tidak bisa mengeceknya, karena menu bar hanya memuat item dari jendela yang sedang aktif.
+- [ ] Di layar sempit, peta memusatkan elemen di seluruh area peta, jadi sebagian elemennya tertutup lembar Rincian.
+- [ ] Titik-titik kanvas hanya ada di area isi peta. Kalau peta digeser melewati tepinya, latarnya polos.
+- [ ] Label kotak region bisa tertutup label panah (misalnya `API` di bawah `POST /checkout`). Ini masuk Tahap 5.
+
+## Tahap 3: edit lewat peta (selesai)
+
+Logika edit app Mac sekarang ada di `crates/dim-edit`, dan app Mac maupun editor ini memakainya. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu ditulis ke teks seperti ketikan biasa. Di proyek lokal langsung tersimpan; di folder menunggu ⌘S.
+
+- [x] Klik kanan kotak (atau `⋯` di Rincian): Tampilkan di kode, Tambah isi…, Ganti nama…, Pindahkan…, Tarik panah…, Hapus…. Tombol "+ Elemen" di peta menambah sistem atau orang di tingkat teratas.
+- [x] Pindahkan dan Tarik panah menunggu tujuan, yang dipilih di peta atau di pohon Struktur. Ada bannernya di atas peta, dan bisa dibatalkan dengan Esc.
+- [x] Pindah dan hapus ikut merapikan rujukan (panah, `step` flow, `extend`). Edit yang hasilnya error atau yang rujukannya tidak bisa dirapikan ditolak, dan alasannya tampil di atas peta.
+- [x] Panah di Rincian Panah bisa diganti labelnya atau dihapus.
+- [x] Urungkan dan Ulangi di pojok kiri atas peta, juga ⌘Z dan ⇧⌘Z selama kursor tidak di editor kode (di sana ⌘Z milik teks). Urungkan berlaku juga untuk ganti nama dan hapus file. Urungkan ditolak kalau file itu sudah diketik lagi sejak edit tersebut.
+- [x] Edit tetap jalan selama teks punya error: dihitung dari teks valid terakhir, lalu dipindah ke teks yang sedang diketik, selama bagian yang diubah tidak sedang diedit.
+
+Yang belum:
+
+- [ ] Option-seret dari satu kotak ke kotak lain untuk membuat panah. Sekarang lewat menu Tarik panah… lalu klik tujuan.
+- [ ] Pesan penolakan memakai nama jenis dari bahasa dim, misalnya "container di dalam person".
 
 ## Tahap 4: editor kode
 

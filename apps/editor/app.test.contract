@@ -93,6 +93,7 @@ test "the entry can move to another file"
 test "a folder opens with its dim files, and unsaved edits are asked about"
   size 1440x1000
   clock data
+  tap "more"
   tap "open"
   pick "open-file" "test/kecil"
   clock data
@@ -106,6 +107,7 @@ test "a folder opens with its dim files, and unsaved edits are asked about"
   clock data
   expect tree has "dirty-lain.dim"
   expect state view.unsaved == true
+  tap "more"
   tap "open-local"
   tap "unsaved-discard"
   clock data
@@ -121,3 +123,191 @@ test "local edits are kept across a relaunch"
   clock data
   tap "file-payment.dim"
   expect text "code" == "system payment \"Gerbang\";"
+
+test "Struktur lists the elements, and a row opens and is chosen"
+  size 1440x1000
+  clock data
+  tap "pane-struktur"
+  clock data
+  expect tree has "row-shop.api"
+  expect tree has "row-shop.api.checkout"
+  expect tree missing "row-shop.api.checkout.route"
+  tap "fold-shop.api.checkout"
+  clock data
+  expect tree has "row-shop.api.checkout.route"
+  tap "pick-shop.api"
+  clock data
+  expect state selected == "shop.api"
+  expect text "detail-name" == "API"
+  expect text "crumb" == "API"
+  expect tree has "crumb-shop"
+
+test "a search keeps the matching elements and their parents"
+  size 1440x1000
+  clock data
+  tap "pane-struktur"
+  type "tree-search" "postgres"
+  clock data
+  expect tree has "row-shop.db"
+  expect tree has "row-shop"
+  expect tree missing "row-shop.api"
+  type "tree-search" "tidak ada"
+  clock data
+  expect tree has "tree-empty"
+
+test "Rincian lists an element's relations and flows, and a flow its steps"
+  size 1440x1000
+  clock data
+  tap "box-shop.api"
+  clock data
+  expect text "detail-name" == "API"
+  expect tree has "link-in-shop.web"
+  expect tree has "link-out-shop.db"
+  tap "detail-flow-checkout"
+  clock data
+  expect text "flow-name" == "Checkout"
+  expect state flow == "checkout"
+  expect tree has "step-7"
+  tap "flow-light"
+  clock data
+  expect state flow == ""
+  expect text "flow-name" == "Checkout"
+  tap "flow-place"
+  clock data
+  expect state file == "main.dim"
+
+test "the problems list opens the file at the problem"
+  size 1440x1000
+  clock data
+  tap "file-payment.dim"
+  type "code" "system payment \"Gerbang\" {\n  container gateway \"Gateway\";\n}\nbad: payment.gateway -> nowhere;"
+  clock data
+  expect text "status" == "1 error"
+  tap "file-main.dim"
+  tap "status-button"
+  expect tree has "problem-payment.dim-4"
+  tap "problem-payment.dim-4"
+  clock data
+  expect state file == "payment.dim"
+
+test "the left panel hides and comes back"
+  size 1440x1000
+  clock data
+  expect tree has "code"
+  tap "hide-left"
+  clock data
+  expect tree missing "code"
+  tap "show-left"
+  clock data
+  expect tree has "code"
+
+test "a narrow window shows one pane at a time, and Rincian as a sheet"
+  size 390x844
+  clock data
+  expect tree has "code"
+  expect tree missing "detail-sheet"
+  tap "pane-peta"
+  clock data
+  expect tree missing "code"
+  tap "pane-struktur"
+  clock data
+  tap "pick-shop.api"
+  clock data
+  expect state pane == "peta"
+  expect tree has "detail-sheet"
+  expect text "detail-name" == "API"
+  tap "detail-close"
+  clock data
+  expect tree missing "detail-sheet"
+
+test "an element is added on the map, and the map's undo and redo take it back and forth"
+  size 1440x1000
+  clock data
+  tap "add-element"
+  tap "kind-person"
+  type "element-name" "Kurir"
+  tap "add-ok"
+  clock data
+  expect tree has "box-kurir"
+  expect state selected == "kurir"
+  expect text "detail-name" == "Kurir"
+  tap "map-undo"
+  clock data
+  expect tree missing "box-kurir"
+  tap "map-redo"
+  clock data
+  expect tree has "box-kurir"
+
+test "the element menu adds inside, renames and deletes"
+  size 1440x1000
+  clock data
+  tap "box-shop.db" contextmenu
+  clock data
+  tap "menu-add"
+  type "element-name" "Tabel Order"
+  tap "add-ok"
+  clock data
+  expect state selected == "shop.db.tabel_order"
+  expect text "detail-name" == "Tabel Order"
+  tap "box-shop.db" contextmenu
+  clock data
+  tap "menu-rename-element"
+  type "element-rename" "Basis Data"
+  tap "rename-element-ok"
+  clock data
+  expect text "detail-name" == "Basis Data"
+  tap "box-shop.db" contextmenu
+  clock data
+  tap "menu-delete-element"
+  tap "delete-element-ok"
+  clock data
+  expect tree missing "box-shop.db"
+  expect text "status" == "Tidak ada masalah"
+
+test "moving waits for a destination, and a wrong one is refused with a reason"
+  size 1440x1000
+  clock data
+  tap "box-shop.reports" contextmenu
+  clock data
+  tap "menu-move"
+  expect text "mode-text" == "Klik tujuan untuk memindah Laporan Harian"
+  tap "box-customer"
+  clock data
+  expect tree has "map-error"
+  expect state mode == ""
+  tap "box-shop.reports" contextmenu
+  clock data
+  tap "menu-move"
+  tap "pane-struktur"
+  tap "pick-payment"
+  clock data
+  expect tree missing "map-error"
+  expect state selected == "payment.reports"
+  expect text "status" == "Tidak ada masalah"
+
+test "an arrow is drawn from the menu, then relabeled and deleted in Rincian"
+  size 1440x1000
+  clock data
+  tap "box-customer" contextmenu
+  clock data
+  tap "menu-connect"
+  expect text "mode-text" == "Klik elemen yang dituju panah dari Customer"
+  tap "pane-struktur"
+  tap "pick-shop.web"
+  type "relation-label" "Lihat katalog"
+  tap "relation-ok"
+  clock data
+  expect text "status" == "Tidak ada masalah"
+  tap "edge-customer>shop.web"
+  clock data
+  expect text "edge-name" == "Customer → Web App"
+  expect tree has "relation-customer->shop.web#0"
+  tap "relabel-customer->shop.web#0"
+  type "relabel-input" "Cek katalog"
+  tap "relabel-ok"
+  clock data
+  expect tree has "relation-customer->shop.web#0"
+  tap "unrelate-customer->shop.web#0"
+  clock data
+  expect tree missing "relation-customer->shop.web#0"
+  expect tree has "relation-checkout_click"

@@ -10,6 +10,7 @@ Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis ya
 | `crates/dim-cli` | binary `dim` |
 | `crates/dim-wasm` | compiler dim untuk WebAssembly, dipakai editor web |
 | `crates/dim-map` | peta zoom di Rust: lifting relasi, layout, bentuk panah (padanan `packages/zoom-map`) |
+| `crates/dim-edit` | edit lewat peta: menulis ulang teks `.dim` untuk menambah, mengganti nama, memindah, dan menghapus elemen dan relasi, dipakai `apps/mac` dan `apps/editor` |
 | `packages/zoom-map` | peta zoom (model, layout, render, controller, CSS), dipakai docs dan editor |
 | `apps/docs` | situs dokumentasi (Astro + Starlight), termasuk spesifikasi bahasa |
 | `apps/web-editor` | editor web (Vite + CodeMirror 6): tulis `.dim` di kiri, peta zoom langsung di kanan |

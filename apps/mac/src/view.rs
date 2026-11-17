@@ -1,12 +1,11 @@
 //! Jendela utama: kanvas peta yang memenuhi jendela, dengan panel mengambang di atasnya.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use dim::model::{Model, SpanOut};
+use dim::model::Model;
 use dim_map::layout::{CARD_HEAD, HEADER};
 use dim_map::scene::{BoxKind, Scene, scene};
 use dim_map::{LEVELS, Tree};
@@ -21,13 +20,14 @@ use gpui_elements::editable_text::{EditableTextState, StringStorage, TextChanged
 use notify::RecommendedWatcher;
 
 use crate::camera::{Camera, Insets};
-use crate::edit;
 use crate::paint::{
     CODE_LINE, CODE_SIZE, CodeMark, CodeText, CodeUnderline, Highlight, paint_code, paint_link, paint_logo, paint_scene,
 };
 use crate::project::{self, Problem};
 use crate::syntax;
 use crate::theme::{FONT_MONO, FONT_UI, Theme};
+use dim_edit::text as edit;
+use dim_edit::{Plan, child_kinds, within};
 
 actions!(
     dim,
@@ -115,23 +115,6 @@ struct Change {
     after: Snapshot,
     /// File yang dipindah ke Tong Sampah oleh perubahan ini: nama di proyek dan letaknya di Tong Sampah.
     trashed: Option<(String, PathBuf)>,
-}
-
-/// `id` adalah `root` atau berada di dalamnya.
-fn within(id: &str, root: &str) -> bool {
-    id.strip_prefix(root)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-}
-
-/// Jenis elemen yang boleh berada langsung di dalam elemen berjenis `kind`.
-fn child_kinds(kind: Option<&str>) -> Vec<&'static str> {
-    match kind {
-        None => vec!["system", "person"],
-        Some("system") => vec!["container"],
-        Some("container") => vec!["component"],
-        Some("component") => vec!["code"],
-        Some(_) => Vec::new(),
-    }
 }
 
 struct Drag {
@@ -1049,86 +1032,39 @@ impl MapView {
         self.model.as_ref().ok_or_else(|| "Belum ada peta untuk diedit.".into())
     }
 
-    fn valid_text(&self, file: &str) -> Result<&str, String> {
-        self.valid
-            .get(file)
-            .map(String::as_str)
-            .ok_or_else(|| format!("{file} tidak ada di versi valid terakhir."))
+    /// Proyek seperti yang dilihat edit lewat peta (`dim_edit`): model valid terakhir dan teksnya.
+    fn base(&self) -> Result<dim_edit::Base<'_>, String> {
+        let entry = &self.buffers.first().ok_or("Belum ada file utama.")?.name;
+        Ok(dim_edit::Base {
+            entry,
+            valid: &self.valid,
+            model: self.editable_model()?,
+        })
     }
 
-    /// Rentang byte `span` di teks versi valid terakhir.
-    fn span_range(&self, span: &SpanOut) -> Result<Range<usize>, String> {
-        let text = self.valid_text(&span.file)?;
-        Ok(edit::offset_at(text, span.line, span.col)..edit::offset_at(text, span.end_line, span.end_col))
-    }
-
-    fn main_name(&self) -> Result<String, String> {
-        self.buffers
-            .first()
-            .map(|b| b.name.clone())
-            .ok_or_else(|| "Belum ada file utama.".into())
-    }
-
-    /// Kompilasi versi valid terakhir dengan `planned` (isi baru beberapa file), lalu periksa hasilnya.
-    fn verify(
-        &self,
-        what: &str,
-        planned: &[(String, String)],
-        check: &dyn Fn(&Model) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let entry = self.entry.as_ref().ok_or("Belum ada file.")?;
-        let mut texts = self.valid.clone();
-        texts.extend(planned.iter().cloned());
-        let compiled = project::compile(entry, &texts)?;
-        if let Some(p) = compiled.problems.iter().find(|p| p.error) {
-            return Err(format!("{what} tidak jadi: hasilnya error di {}: {}", p.at, p.message));
+    /// Tulis rencana edit dari peta ke editor, seperti ketikan (belum disimpan). Rencananya dihitung dari versi
+    /// valid terakhir dan sudah diperiksa compiler; kalau teks di editor sudah berbeda (sedang error),
+    /// perubahannya dipindah ke sana selama bagian yang diubah tidak sedang diedit.
+    fn commit(&mut self, plan: Plan, cx: &mut Context<Self>) -> Result<(), String> {
+        if plan.files.is_empty() {
+            return Ok(());
         }
-        let model = compiled
-            .model
-            .ok_or_else(|| format!("{what} tidak jadi: hasilnya tidak bisa dibaca."))?;
-        check(&model).map_err(|why| format!("{what} tidak jadi: {why}"))
-    }
-
-    /// Tulis perubahan dari peta ke editor, seperti ketikan (belum disimpan). `planned`: isi baru file yang
-    /// berubah, dihitung dari versi valid terakhir. Hasilnya diperiksa compiler dulu. Kalau teks di editor
-    /// sudah berbeda (sedang error), perubahannya dipindah ke sana selama bagian yang diubah tidak sedang
-    /// diedit.
-    fn commit(
-        &mut self,
-        label: String,
-        what: &str,
-        planned: Vec<(String, String)>,
-        check: &dyn Fn(&Model) -> Result<(), String>,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        self.verify(what, &planned, check)?;
-        let mut before = Vec::new();
-        let mut after = Vec::new();
-        for (name, text) in planned {
-            let valid = self.valid_text(&name)?;
-            let current = self.text(&name, cx).ok_or_else(|| format!("{name} tidak terbuka."))?;
-            let result = if current == valid {
-                text
-            } else {
-                let (range, with) = edit::difference(valid, &text);
-                let range = edit::carry(valid, &current, range).ok_or_else(|| {
-                    format!(
-                        "{what} tidak jadi: bagian {name} yang perlu diubah sedang diedit dan masih error. Perbaiki error-nya dulu."
-                    )
-                })?;
-                let mut result = current.clone();
-                result.replace_range(range, &with);
-                result
-            };
-            before.push((name.clone(), current));
-            after.push((name, result));
+        let mut current = HashMap::new();
+        for (name, _) in &plan.files {
+            let text = self.text(name, cx).ok_or_else(|| format!("{name} tidak terbuka."))?;
+            current.insert(name.clone(), text);
         }
+        let after = dim_edit::carry(&plan.what, &self.valid, &current, plan.files)?;
+        let before = after
+            .iter()
+            .map(|(name, _)| (name.clone(), current[name].clone()))
+            .collect();
         for (name, text) in &after {
             self.set_text(name, text, cx);
         }
         self.record(
             Change {
-                label,
+                label: plan.label,
                 before: Snapshot::text(before),
                 after: Snapshot::text(after),
                 trashed: None,
@@ -1147,45 +1083,9 @@ impl MapView {
         name: &str,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        let model = self.editable_model()?.clone();
-        let tree = Tree::new(&model);
-        let node = match parent {
-            Some(id) => Some(tree.node(id).ok_or_else(|| format!("{id} tidak ada di peta."))?),
-            None => None,
-        };
-        if !child_kinds(node.map(|n| n.kind)).contains(&kind) {
-            return Err(format!("{kind} tidak bisa ditaruh di sini."));
-        }
-        let taken: Vec<&str> = tree
-            .children(parent)
-            .iter()
-            .map(|id| id.rsplit(['.', ':']).next().unwrap_or(id))
-            .collect();
-        let id = edit::unique_id(&edit::id_from_name(name), &taken);
-        let (file, text, full) = match node {
-            None => {
-                let main = self.main_name()?;
-                let text = edit::add_top_level(self.valid_text(&main)?, kind, &id, name);
-                (main, text, id)
-            }
-            Some(node) => {
-                let span = self.span_range(&node.span)?;
-                let text = edit::add_child(self.valid_text(&node.span.file)?, span, kind, &id, name)
-                    .ok_or("Posisi elemen tidak ditemukan di teks.")?;
-                (node.span.file.clone(), text, format!("{}.{id}", node.id))
-            }
-        };
-        let wanted = full.clone();
-        self.commit(
-            format!("{} ditambahkan.", name.trim()),
-            "Menambah elemen",
-            vec![(file, text)],
-            &|m| match m.nodes.iter().any(|n| n.id == wanted) {
-                true => Ok(()),
-                false => Err(format!("{wanted} tidak muncul di model.")),
-            },
-            cx,
-        )?;
+        let plan = self.base()?.add_element(parent, kind, name)?;
+        let full = plan.focus.clone().unwrap_or_default();
+        self.commit(plan, cx)?;
         if let Some(parent) = parent {
             // Induknya dibuka supaya elemen baru langsung terlihat.
             self.expanded.insert(parent.to_string());
@@ -1196,341 +1096,43 @@ impl MapView {
 
     /// Tambah relasi `from -> to` di akhir file utama. `label` boleh kosong. Belum disimpan ke disk.
     pub fn add_relation(&mut self, from: &str, to: &str, label: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let count = self.editable_model()?.edges.len();
-        let main = self.main_name()?;
-        let text = edit::add_relation(self.valid_text(&main)?, from, to, label);
-        let label = format!("Panah {} → {} ditambahkan.", self.node_name(from), self.node_name(to));
-        self.commit(
-            label,
-            "Menambah panah",
-            vec![(main, text)],
-            &|m| match m.edges.len() == count + 1 {
-                true => Ok(()),
-                false => Err("panahnya tidak muncul di model.".into()),
-            },
-            cx,
-        )
+        let plan = self.base()?.add_relation(from, to, label)?;
+        self.commit(plan, cx)
     }
 
     /// Ganti nama tampilan elemen `id`. Id-nya tetap, jadi semua rujukan ke elemen itu tetap tersambung.
     pub fn rename_element(&mut self, id: &str, name: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let name = name.trim().to_string();
-        if name.is_empty() {
-            return Err("Nama tidak boleh kosong.".into());
-        }
-        let node = self
-            .editable_model()?
-            .nodes
-            .iter()
-            .find(|n| n.id == id)
-            .ok_or_else(|| format!("{id} tidak ada di peta."))?
-            .clone();
-        let text = self.valid_text(&node.span.file)?;
-        let (id_at, name_at) =
-            edit::element_parts(text, self.span_range(&node.span)?).ok_or("Posisi elemen tidak ditemukan di teks.")?;
-        let Some(change) = edit::set_string(text, name_at, id_at.end, &name) else {
-            return Ok(());
-        };
-        let text = edit::apply(text, vec![change], &mut []);
-        let wanted = (id.to_string(), name.clone());
-        self.commit(
-            format!("{} diganti nama jadi {name}.", node.name),
-            "Mengganti nama",
-            vec![(node.span.file.clone(), text)],
-            &|m| match m.nodes.iter().any(|n| n.id == wanted.0 && n.name == wanted.1) {
-                true => Ok(()),
-                false => Err("nama barunya tidak terbaca di model.".into()),
-            },
-            cx,
-        )
+        let plan = self.base()?.rename_element(id, name)?;
+        self.commit(plan, cx)
     }
 
     /// Yang ikut hilang kalau elemen `id` dihapus: jumlah isinya dan jumlah panah yang menyentuhnya.
     pub fn delete_reach(&self, id: &str) -> (usize, usize) {
-        let Some(model) = &self.model else { return (0, 0) };
-        let inside = model.nodes.iter().filter(|n| n.id != id && within(&n.id, id)).count();
-        let edges = model
-            .edges
-            .iter()
-            .filter(|e| within(&e.from, id) || within(&e.to, id))
-            .count();
-        (inside, edges)
-    }
-
-    /// Statement yang dibuang untuk menghapus relasi `edges`, termasuk `step` flow yang merujuknya,
-    /// dikelompokkan per file. Relasi di dalam `skip` (file dan rentang) tidak dihitung.
-    fn relation_cuts(
-        &self,
-        model: &Model,
-        edges: &[&dim::model::Edge],
-        cuts: &mut HashMap<String, Vec<Range<usize>>>,
-    ) -> Result<(), String> {
-        for e in edges {
-            let range = self.span_range(&e.span)?;
-            let text = self.valid_text(&e.span.file)?;
-            cuts.entry(e.span.file.clone())
-                .or_default()
-                .push(edit::statement_extent(text, range));
-        }
-        // Flow hanya bisa merujuk relasi lewat id eksplisit; id bawaan berbentuk `a->b#0`.
-        let named: Vec<&str> = edges
-            .iter()
-            .filter(|e| !e.id.contains("->"))
-            .map(|e| e.id.as_str())
-            .collect();
-        if named.is_empty() {
-            return Ok(());
-        }
-        for flow in &model.flows {
-            let text = self.valid_text(&flow.span.file)?;
-            let steps = edit::steps_to(text, self.span_range(&flow.span)?, &named);
-            cuts.entry(flow.span.file.clone()).or_default().extend(steps);
-        }
-        Ok(())
-    }
-
-    /// Isi baru file yang kehilangan rentang di `cuts`.
-    fn cut(&self, cuts: HashMap<String, Vec<Range<usize>>>) -> Result<Vec<(String, String)>, String> {
-        let mut planned = Vec::new();
-        for (name, ranges) in cuts {
-            let text = self.valid_text(&name)?;
-            let edits = edit::outermost(ranges)
-                .into_iter()
-                .map(|r| (r, String::new()))
-                .collect();
-            planned.push((name, edit::apply(text, edits, &mut [])));
-        }
-        Ok(planned)
+        self.base().map_or((0, 0), |b| b.delete_reach(id))
     }
 
     /// Hapus elemen `id` beserta isinya, panah yang menyentuhnya, `step` flow yang memakai panah itu, dan
     /// `extend` yang mengisinya. Belum disimpan ke disk; bisa diurungkan.
     pub fn delete_element(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let model = self.editable_model()?.clone();
-        let node = model
-            .nodes
-            .iter()
-            .find(|n| n.id == id)
-            .ok_or_else(|| format!("{id} tidak ada di peta."))?;
-        let mut cuts: HashMap<String, Vec<Range<usize>>> = HashMap::new();
-        let text = self.valid_text(&node.span.file)?;
-        cuts.entry(node.span.file.clone())
-            .or_default()
-            .push(edit::statement_extent(text, self.span_range(&node.span)?));
-        let touching: Vec<&dim::model::Edge> = model
-            .edges
-            .iter()
-            .filter(|e| within(&e.from, id) || within(&e.to, id))
-            .collect();
-        self.relation_cuts(&model, &touching, &mut cuts)?;
-        for (name, text) in &self.valid {
-            for (range, path) in edit::extends(text) {
-                if within(&path.text, id) {
-                    cuts.entry(name.clone())
-                        .or_default()
-                        .push(edit::statement_extent(text, range));
-                }
-            }
-        }
-        let planned = self.cut(cuts)?;
-        let gone = model.nodes.iter().filter(|n| within(&n.id, id)).count();
-        let left = model.nodes.len() - gone;
-        let root = id.to_string();
-        self.commit(
-            format!("{} dihapus.", node.name),
-            &format!("Menghapus {}", node.name),
-            planned,
-            &|m| match m.nodes.len() == left && !m.nodes.iter().any(|n| within(&n.id, &root)) {
-                true => Ok(()),
-                false => Err("masih ada yang merujuk elemen itu dengan cara yang tidak bisa dibuang otomatis.".into()),
-            },
-            cx,
-        )
+        let plan = self.base()?.delete_element(id)?;
+        self.commit(plan, cx)
     }
 
     /// Pindahkan elemen `id` ke dalam elemen `to`. Id lengkapnya berubah, jadi panah dan `extend` yang
     /// merujuknya ikut ditulis ulang. Mengembalikan id barunya.
     pub fn move_element(&mut self, id: &str, to: &str, cx: &mut Context<Self>) -> Result<String, String> {
-        let model = self.editable_model()?.clone();
-        let tree = Tree::new(&model);
-        let node = tree.node(id).ok_or_else(|| format!("{id} tidak ada di peta."))?;
-        let target = tree.node(to).ok_or_else(|| format!("{to} tidak ada di peta."))?;
-        if within(to, id) {
-            return Err(format!("{} tidak bisa dipindah ke dalam dirinya sendiri.", node.name));
-        }
-        if node.parent.as_deref() == Some(to) {
-            return Err(format!("{} sudah berada di dalam {}.", node.name, target.name));
-        }
-        if !child_kinds(Some(target.kind)).contains(&node.kind) {
-            return Err(format!(
-                "{} tidak bisa berada di dalam {} ({} di dalam {}).",
-                node.name, target.name, node.kind, target.kind
-            ));
-        }
-        let local = id.rsplit('.').next().unwrap_or(id);
-        if tree
-            .children(Some(to))
-            .iter()
-            .any(|c| c.rsplit('.').next() == Some(local))
-        {
-            return Err(format!("{} sudah punya isi ber-id {local}.", target.name));
-        }
-        let new_id = format!("{to}.{local}");
+        let plan = self.base()?.move_element(id, to)?;
+        let new_id = plan.focus.clone().unwrap_or_default();
+        self.commit(plan, cx)?;
+        // Yang terbuka tetap terbuka di tempat barunya, dan tujuannya dibuka supaya hasilnya terlihat.
         let remap = |x: &str| match within(x, id) {
             true => format!("{new_id}{}", &x[id.len()..]),
             false => x.to_string(),
         };
-        let mut nodes: Vec<String> = model.nodes.iter().map(|n| remap(&n.id)).collect();
-        let mut edges: Vec<(String, String, Option<String>)> = model
-            .edges
-            .iter()
-            .map(|e| (remap(&e.from), remap(&e.to), e.label.clone()))
-            .collect();
-        nodes.sort();
-        edges.sort();
-        let check = move |m: &Model| {
-            let mut got: Vec<String> = m.nodes.iter().map(|n| n.id.clone()).collect();
-            let mut got_edges: Vec<(String, String, Option<String>)> = m
-                .edges
-                .iter()
-                .map(|e| (e.from.clone(), e.to.clone(), e.label.clone()))
-                .collect();
-            got.sort();
-            got_edges.sort();
-            match got == nodes && got_edges == edges {
-                true => Ok(()),
-                false => Err("ada rujukan yang tidak bisa diperbarui otomatis.".into()),
-            }
-        };
-        let what = format!("Memindah {}", node.name);
-        // Coba dulu dengan path seperti biasa ditulis; kalau ada yang jadi merujuk elemen lain, pakai path absolut.
-        let plain = self.plan_move(&model, id, &new_id, to, false)?;
-        let planned = match self.verify(&what, &plain, &check) {
-            Ok(()) => plain,
-            Err(_) => self.plan_move(&model, id, &new_id, to, true)?,
-        };
-        self.commit(
-            format!("{} dipindah ke {}.", node.name, target.name),
-            &what,
-            planned,
-            &check,
-            cx,
-        )?;
-        // Yang terbuka tetap terbuka di tempat barunya, dan tujuannya dibuka supaya hasilnya terlihat.
         self.expanded = self.expanded.iter().map(|x| remap(x)).collect();
         self.expanded.insert(to.to_string());
         self.rebuild();
         Ok(new_id)
-    }
-
-    /// Isi baru file untuk memindah `id` ke dalam `to` (jadi `new_id`). `absolute`: semua rujukan yang
-    /// disentuh ditulis sebagai path absolut (`::a.b`), termasuk rujukan keluar dari elemen yang dipindah.
-    fn plan_move(
-        &self,
-        model: &Model,
-        id: &str,
-        new_id: &str,
-        to: &str,
-        absolute: bool,
-    ) -> Result<Vec<(String, String)>, String> {
-        let remap = |x: &str| match within(x, id) {
-            true => format!("{new_id}{}", &x[id.len()..]),
-            false => x.to_string(),
-        };
-        let path = |x: &str| match absolute {
-            true => format!("::{}", remap(x)),
-            false => remap(x),
-        };
-        let node = model
-            .nodes
-            .iter()
-            .find(|n| n.id == id)
-            .ok_or("Elemen tidak ditemukan.")?;
-        let target = model
-            .nodes
-            .iter()
-            .find(|n| n.id == to)
-            .ok_or("Tujuan tidak ditemukan.")?;
-        let source = node.span.file.clone();
-        let moved = edit::with_semicolon(self.valid_text(&source)?, self.span_range(&node.span)?);
-
-        let mut edits: HashMap<String, Vec<(Range<usize>, String)>> = HashMap::new();
-        for e in &model.edges {
-            let range = self.span_range(&e.span)?;
-            let inside = e.span.file == source && range.start >= moved.start && range.end <= moved.end;
-            let touches = within(&e.from, id) || within(&e.to, id);
-            // Path di dalam blok yang dipindah relatif terhadap blok itu, jadi tetap benar; kecuali yang
-            // merujuk ke luar, yang baru ditulis ulang di percobaan absolut.
-            if !(touches && !inside) && !(absolute && inside) {
-                continue;
-            }
-            let parts = edit::relation_parts(self.valid_text(&e.span.file)?, range)
-                .ok_or("Posisi panah tidak ditemukan di teks.")?;
-            for (at, end) in [(parts.from, &e.from), (parts.to, &e.to)] {
-                if within(end, id) || (absolute && inside) {
-                    edits
-                        .entry(e.span.file.clone())
-                        .or_default()
-                        .push((at.range, path(end)));
-                }
-            }
-        }
-        for (name, text) in &self.valid {
-            for (_, at) in edit::extends(text) {
-                if within(&at.text, id) {
-                    edits.entry(name.clone()).or_default().push((at.range, path(&at.text)));
-                }
-            }
-        }
-
-        let mut target_at = self.span_range(&target.span)?;
-        let destination = target.span.file.clone();
-        let mut files: Vec<String> = edits.keys().cloned().collect();
-        files.extend([source.clone(), destination.clone()]);
-        files.sort();
-        files.dedup();
-        let mut texts: HashMap<String, String> = HashMap::new();
-        let mut moved_at = moved.clone();
-        for name in files {
-            let mut tracked = vec![moved_at.clone(), target_at.clone()];
-            let text = edit::apply(
-                self.valid_text(&name)?,
-                edits.remove(&name).unwrap_or_default(),
-                &mut tracked,
-            );
-            if name == source {
-                moved_at = tracked[0].clone();
-            }
-            if name == destination {
-                target_at = tracked[1].clone();
-            }
-            texts.insert(name, text);
-        }
-
-        // Potong statement-nya dari tempat lama, lalu taruh di dalam tujuan.
-        let text = &texts[&source];
-        let statement = text[moved_at.clone()].to_string();
-        let indent: String = text[..moved_at.start]
-            .rsplit('\n')
-            .next()
-            .unwrap_or("")
-            .chars()
-            .take_while(|c| c.is_whitespace())
-            .collect();
-        let mut tracked = [target_at.clone()];
-        let removal = edit::statement_extent(text, moved_at);
-        let without = edit::apply(text, vec![(removal, String::new())], &mut tracked);
-        texts.insert(source.clone(), without);
-        if destination == source {
-            target_at = tracked[0].clone();
-        }
-        let inserted = edit::insert_child(&texts[&destination], target_at, &statement, &indent)
-            .ok_or("Posisi tujuan tidak ditemukan di teks.")?;
-        texts.insert(destination, inserted);
-        Ok(texts
-            .into_iter()
-            .filter(|(name, text)| self.valid.get(name) != Some(text))
-            .collect())
     }
 
     /// Relasi asli yang tergabung di panah ke-`route` pada peta yang sedang tampil.
@@ -1550,57 +1152,14 @@ impl MapView {
 
     /// Ganti label relasi `edge`. Label kosong membuang labelnya.
     pub fn relabel_relation(&mut self, edge: &str, label: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let model = self.editable_model()?;
-        let e = model
-            .edges
-            .iter()
-            .find(|e| e.id == edge)
-            .ok_or("Panah itu tidak ada lagi.")?
-            .clone();
-        let count = model.edges.len();
-        let text = self.valid_text(&e.span.file)?;
-        let parts =
-            edit::relation_parts(text, self.span_range(&e.span)?).ok_or("Posisi panah tidak ditemukan di teks.")?;
-        let Some(change) = edit::set_string(text, parts.label, parts.to.range.end, label) else {
-            return Ok(());
-        };
-        let text = edit::apply(text, vec![change], &mut []);
-        let name = format!("{} → {}", self.node_name(&e.from), self.node_name(&e.to));
-        self.commit(
-            format!("Label panah {name} diganti."),
-            "Mengganti label",
-            vec![(e.span.file.clone(), text)],
-            &|m| match m.edges.len() == count {
-                true => Ok(()),
-                false => Err("jumlah panahnya berubah.".into()),
-            },
-            cx,
-        )
+        let plan = self.base()?.relabel_relation(edge, label)?;
+        self.commit(plan, cx)
     }
 
     /// Hapus relasi `edge`, beserta `step` flow yang memakainya. Belum disimpan ke disk; bisa diurungkan.
     pub fn delete_relation(&mut self, edge: &str, cx: &mut Context<Self>) -> Result<(), String> {
-        let model = self.editable_model()?.clone();
-        let e = model
-            .edges
-            .iter()
-            .find(|e| e.id == edge)
-            .ok_or("Panah itu tidak ada lagi.")?;
-        let mut cuts = HashMap::new();
-        self.relation_cuts(&model, &[e], &mut cuts)?;
-        let planned = self.cut(cuts)?;
-        let left = model.edges.len() - 1;
-        let name = format!("{} → {}", self.node_name(&e.from), self.node_name(&e.to));
-        self.commit(
-            format!("Panah {name} dihapus."),
-            "Menghapus panah",
-            planned,
-            &|m| match m.edges.len() == left {
-                true => Ok(()),
-                false => Err("jumlah panahnya tidak berkurang satu.".into()),
-            },
-            cx,
-        )
+        let plan = self.base()?.delete_relation(edge)?;
+        self.commit(plan, cx)
     }
 
     /// Kotak elemen di bawah pointer. Baris kartu (field, method) dilewati: yang dipilih kartunya.
@@ -1670,7 +1229,7 @@ impl MapView {
             .and_then(|id| model.nodes.iter().find(|n| n.id == id))
             .map(|n| n.kind);
         let what = Popover::Add {
-            kinds: child_kinds(kind),
+            kinds: child_kinds(kind).to_vec(),
             parent,
             kind: 0,
         };
@@ -2046,7 +1605,7 @@ impl MapView {
                     button("add-element", "+ Elemen", false, t).on_click(cx.listener(|view, _, window, cx| {
                         let what = Popover::Add {
                             parent: None,
-                            kinds: child_kinds(None),
+                            kinds: child_kinds(None).to_vec(),
                             kind: 0,
                         };
                         let at = point(

@@ -416,6 +416,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dim-edit"
+version = "0.1.0"
+dependencies = [
+ "dim",
+ "dim-map",
+]
+
+[[package]]
 name = "dim-editor-apple"
 version = "0.1.0"
 dependencies = [
@@ -434,6 +442,7 @@ version = "0.1.0"
 dependencies = [
  "contract",
  "dim",
+ "dim-edit",
  "dim-map",
  "exact-runner",
  "serde_json",

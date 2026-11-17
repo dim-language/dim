@@ -1,6 +1,6 @@
-//! Perubahan pada teks sumber `.dim` yang dibuat app, bukan diketik: menambah, mengganti nama, memindah,
-//! dan menghapus elemen dan relasi dari peta, dan menjaga `import` saat file proyek ditambah, diganti nama,
-//! atau dihapus.
+//! Perubahan pada teks sumber `.dim` yang dibuat app, bukan diketik: bagian-bagian kecil yang dipakai
+//! `ops` untuk menambah, mengganti nama, memindah, dan menghapus elemen dan relasi, dan untuk menjaga
+//! `import` saat file proyek ditambah, diganti nama, atau dihapus.
 
 use std::ops::Range;
 

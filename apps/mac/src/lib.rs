@@ -1,7 +1,6 @@
 //! App macOS untuk dim: buka satu file utama, edit teksnya, dan lihat petanya berubah selagi mengetik.
 
 pub mod camera;
-mod edit;
 mod paint;
 pub mod project;
 mod syntax;

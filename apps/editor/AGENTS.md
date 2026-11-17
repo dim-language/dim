@@ -33,4 +33,9 @@ This app is the new dim editor (web and macOS) in the dim repo. It replaces `app
 
 - Size map labels in map units (`13 * k`, where `k = 1 / zoom`), never with `scale`: on macOS a scaled label is a blurred bitmap.
 - The map's layout is computed once with everything open (`data/src/view.rs`); zoom only decides what shows. Keep box positions independent of zoom.
+- Colours: text, lines and fills name the platform's roles (`-exact-secondary-label`, `-exact-separator`, `-exact-tertiary-fill`); dim's own colours (the map, the vermilion mark, the logo) are tokens in `app.forma`; the code colours are `light-dark()` pairs on the `decoration`s. Write no other hex in `app.contract`, or dark mode breaks.
+- Icons: `app.forma`'s `icons` give an SF Symbol for Apple and an SVG in `assets/icons/` for the web. The web tints an SVG only if it is filled paths in one colour, so draw a new icon in `scripts/icons.py` and run it, rather than writing a stroked SVG by hand.
+- Edits on the map are planned by `crates/dim-edit` (shared with `apps/mac`) from the last texts that compiled (`DimEditor::valid`), checked by the compiler, then carried over to the texts being typed and kept in `Project`'s undo stack. Add a new edit there, not in this app.
+- `data/src/inspect.rs` answers the side panels (the tree, an element, a flow, an arrow's relations) from the same compile as the map, kept in `DimEditor::model`.
+- To look at the web build, run `bun exact.mjs web-build --out dist && bun exact.mjs serve dist` and reload after a build. `bun exact.mjs web` (the dev loop) kept rebuilding here, because it saw `~/.cargo/registry` and Exact's `target/` change during its own builds.
 - Run `moon run editor:test`, `editor:test-web` and `editor:test-mac` (or `bun exact.mjs test web|macos` here) before calling a change done.

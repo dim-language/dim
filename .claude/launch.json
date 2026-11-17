@@ -8,6 +8,12 @@
       "port": 4321
     },
     {
+      "name": "editor-web",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd apps/editor && export PATH=\"$HOME/.cargo/bin:$PATH\" PROTO_BUN_VERSION=1.4.3 && bun exact.mjs web-build --out dist && bun exact.mjs serve dist --port 5180"],
+      "port": 5180
+    },
+    {
       "name": "web-editor-dev",
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "cd apps/web-editor && bun --bun vite --port 5173 --strictPort"],

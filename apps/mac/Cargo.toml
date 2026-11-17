@@ -19,6 +19,7 @@ harness = false
 [dependencies]
 dim.workspace = true
 dim-map.workspace = true
+dim-edit.workspace = true
 # gpui-ce masih sering mengubah API, jadi dikunci ke satu commit. Naikkan `rev` dengan sengaja.
 gpui = { git = "https://github.com/gpui-ce/gpui-ce", rev = "cae4b47a00f8f4bdc6b511665c09355d515ddeb1", package = "gpui-ce" }
 gpui_platform = { git = "https://github.com/gpui-ce/gpui-ce", rev = "cae4b47a00f8f4bdc6b511665c09355d515ddeb1", package = "gpui_ce_platform", features = ["font-kit"] }

@@ -1,0 +1,11 @@
+[package]
+name = "dim-edit"
+description = "Edit lewat peta: menulis ulang teks sumber dim untuk menambah, mengganti nama, memindah, dan menghapus elemen dan relasi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+dim.workspace = true
+dim-map.workspace = true

@@ -85,13 +85,27 @@ impl File {
     }
 }
 
-/// What a rename or delete changed, kept so it can be undone: each file's text before it (`None` for a file
-/// that did not exist), and the entry before it.
+/// One change that can be undone and redone: a file renamed or deleted, or an edit made on the map. Each
+/// file it touched, before and after (`None`: the file did not exist), and the entry before and after.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Undo {
     pub label: String,
-    pub files: Vec<(String, Option<String>)>,
-    pub entry: String,
+    pub before: Vec<(String, Option<String>)>,
+    pub after: Vec<(String, Option<String>)>,
+    pub entry_before: String,
+    pub entry_after: String,
+    /// Whether it reached the disk: a rename or delete did, so undoing it does too. An edit on the map is
+    /// typing, saved with the rest.
+    pub disk: bool,
+}
+
+/// What undoing or redoing put back: the files to write and the files to remove, and whether the change
+/// had reached the disk.
+#[derive(Debug)]
+pub struct Restored {
+    pub write: Vec<String>,
+    pub gone: Vec<String>,
+    pub disk: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,7 +117,11 @@ pub struct Project {
     pub entry: String,
     /// Shown above the files: why a folder did not open, why a save failed.
     pub message: String,
-    pub undo: Option<Undo>,
+    /// Changes to undo (the last one last) and to redo.
+    pub undo: Vec<Undo>,
+    pub redo: Vec<Undo>,
+    /// Whether the last change's note ("… dihapus. Urungkan") shows. Typing hides it.
+    pub notice: bool,
 }
 
 impl Project {
@@ -124,7 +142,9 @@ impl Project {
             files: BTreeMap::new(),
             entry: String::new(),
             message: String::new(),
-            undo: None,
+            undo: vec![],
+            redo: vec![],
+            notice: false,
         }
     }
 
@@ -166,15 +186,61 @@ impl Project {
         self.files.iter().map(|(n, f)| (n.clone(), f.text.clone())).collect()
     }
 
-    /// Typing: the text changes, and nothing else does.
+    /// Typing: the text changes, and the last change's note goes away.
     pub fn put_text(&mut self, name: &str, text: &str) -> bool {
         match self.files.get_mut(name) {
             Some(f) => {
-                f.text = text.to_string();
+                if f.text != text {
+                    f.text = text.to_string();
+                    self.notice = false;
+                }
                 true
             }
             None => false,
         }
+    }
+
+    /// Each of `names` as it is now: its text, or `None` when there is no such file.
+    fn snapshot(&self, names: &[String]) -> Vec<(String, Option<String>)> {
+        names
+            .iter()
+            .map(|n| (n.clone(), self.files.get(n).map(|f| f.text.clone())))
+            .collect()
+    }
+
+    /// Keep a change for undo: `before` is how `names` were, and the entry was `entry_before`.
+    fn record(&mut self, label: String, before: Vec<(String, Option<String>)>, entry_before: String, disk: bool) {
+        let names: Vec<String> = before.iter().map(|(n, _)| n.clone()).collect();
+        self.undo.push(Undo {
+            label,
+            after: self.snapshot(&names),
+            before,
+            entry_before,
+            entry_after: self.entry.clone(),
+            disk,
+        });
+        self.redo.clear();
+        self.notice = true;
+    }
+
+    /// An edit made on the map: new texts for some files, as if typed (not saved yet), and undoable.
+    pub fn rewrite(&mut self, label: &str, changes: Vec<(String, String)>) {
+        let names: Vec<String> = changes.iter().map(|(n, _)| n.clone()).collect();
+        let before = self.snapshot(&names);
+        for (name, text) in changes {
+            self.set_text(&name, text);
+        }
+        let entry = self.entry.clone();
+        self.record(label.to_string(), before, entry, false);
+    }
+
+    /// The label of the change undo would put back, and of the one redo would.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.undo.last().map(|u| u.label.as_str())
+    }
+
+    pub fn redo_label(&self) -> Option<&str> {
+        self.redo.last().map(|u| u.label.as_str())
     }
 
     /// Replace a file's text from outside the editor (disk, a rewrite), so the view takes it.
@@ -263,11 +329,7 @@ impl Project {
         if self.entry == old {
             self.entry = new.to_string();
         }
-        self.undo = Some(Undo {
-            label: format!("{old} diganti nama jadi {new}"),
-            files: before,
-            entry: entry_before,
-        });
+        self.record(format!("{old} diganti nama jadi {new}."), before, entry_before, true);
         changed
     }
 
@@ -289,40 +351,81 @@ impl Project {
         }
         let entry_before = self.entry.clone();
         self.settle_entry();
-        self.undo = Some(Undo {
-            label: format!("{name} dihapus"),
-            files: before,
-            entry: entry_before,
-        });
+        self.record(format!("{name} dihapus."), before, entry_before, true);
         changed
     }
 
-    /// Put back what the last rename or delete changed. Returns the files to write and the files to remove.
-    pub fn undo(&mut self) -> Option<(Vec<String>, Vec<String>)> {
-        let undo = self.undo.take()?;
+    /// Put the files back as they were before the last change. Refused when one of them was changed since
+    /// (typed in, say), since putting it back would lose that.
+    pub fn undo(&mut self) -> Result<Restored, String> {
+        let u = self.undo.pop().ok_or("Tidak ada yang bisa diurungkan.")?;
+        let restored = self.restore(&u, true);
+        if restored.is_err() {
+            self.undo.push(u);
+            return restored;
+        }
+        self.redo.push(u);
+        restored
+    }
+
+    /// Make the last undone change again.
+    pub fn redo(&mut self) -> Result<Restored, String> {
+        let u = self.redo.pop().ok_or("Tidak ada yang bisa diulangi.")?;
+        let restored = self.restore(&u, false);
+        if restored.is_err() {
+            self.redo.push(u);
+            return restored;
+        }
+        self.undo.push(u);
+        restored
+    }
+
+    fn restore(&mut self, u: &Undo, back: bool) -> Result<Restored, String> {
+        let (from, to, entry) = match back {
+            true => (&u.after, &u.before, &u.entry_before),
+            false => (&u.before, &u.after, &u.entry_after),
+        };
+        let names: Vec<String> = from.iter().map(|(n, _)| n.clone()).collect();
+        if self.snapshot(&names) != *from {
+            let changed: Vec<&str> = from
+                .iter()
+                .filter(|(n, t)| self.files.get(n).map(|f| &f.text) != t.as_ref())
+                .map(|(n, _)| n.as_str())
+                .collect();
+            return Err(format!(
+                "{} sudah diubah sejak itu, jadi tidak bisa {}.",
+                changed.join(", "),
+                if back { "diurungkan" } else { "diulangi" }
+            ));
+        }
         let (mut write, mut gone) = (vec![], vec![]);
-        for (name, text) in undo.files {
+        for (name, text) in to {
             match text {
                 Some(text) => {
-                    match self.files.get_mut(&name) {
-                        Some(_) => self.set_text(&name, text),
+                    match self.files.get_mut(name) {
+                        Some(_) => self.set_text(name, text.clone()),
                         None => {
-                            let mut f = File::new(&text);
+                            let mut f = File::new(text);
                             f.serial = 1;
                             self.files.insert(name.clone(), f);
                         }
                     }
-                    write.push(name);
+                    write.push(name.clone());
                 }
                 None => {
-                    self.files.remove(&name);
-                    gone.push(name);
+                    self.files.remove(name);
+                    gone.push(name.clone());
                 }
             }
         }
-        self.entry = undo.entry;
+        self.entry = entry.clone();
         self.settle_entry();
-        Some((write, gone))
+        self.notice = false;
+        Ok(Restored {
+            write,
+            gone,
+            disk: u.disk,
+        })
     }
 
     /// The disk listed these names (the `.dim` files of the folder). A file gone from disk leaves, unless it
@@ -540,10 +643,15 @@ mod tests {
         assert!(changed.contains(&"utama.dim".to_string()) && changed.contains(&"to-be.dim".to_string()));
         p.rename("shop.dim", "toko.dim");
         assert_eq!(p.files["utama.dim"].text, "import \"toko.dim\";\nperson x;");
-        let (write, gone) = p.undo().unwrap();
-        assert_eq!(gone, vec!["toko.dim".to_string()]);
-        assert!(write.contains(&"shop.dim".to_string()));
+        let r = p.undo().unwrap();
+        assert_eq!(r.gone, vec!["toko.dim".to_string()]);
+        assert!(r.write.contains(&"shop.dim".to_string()) && r.disk);
         assert_eq!(p.files["utama.dim"].text, "import \"./shop.dim\";\nperson x;");
+        // Undo goes back one change at a time; redo makes it again.
+        p.undo().unwrap();
+        assert_eq!(p.entry, "main.dim");
+        p.redo().unwrap();
+        assert_eq!(p.entry, "utama.dim");
     }
 
     #[test]
@@ -555,9 +663,32 @@ mod tests {
         p.remove("shop.dim");
         assert!(!p.files.contains_key("shop.dim"));
         assert_eq!(p.files["main.dim"].text, "person x;");
-        p.undo();
+        p.undo().unwrap();
         assert_eq!(p.files["shop.dim"].text, "system shop;");
         assert_eq!(p.files["main.dim"].text, "import \"shop.dim\";\nperson x;");
+    }
+
+    #[test]
+    fn a_map_edit_undoes_unless_typed_over() {
+        let mut p = folder(&[("main.dim", "person a;"), ("x.dim", "system x;")]);
+        p.rewrite(
+            "b ditambahkan.",
+            vec![("main.dim".into(), "person a;\nperson b;".into())],
+        );
+        assert_eq!((p.undo_label(), p.notice), (Some("b ditambahkan."), true));
+        assert!(p.files["main.dim"].dirty());
+        // Typing in another file keeps it undoable; the note goes.
+        p.put_text("x.dim", "system y;");
+        assert!(!p.notice);
+        let r = p.undo().unwrap();
+        assert!(!r.disk);
+        assert_eq!(p.files["main.dim"].text, "person a;");
+        p.redo().unwrap();
+        assert_eq!(p.files["main.dim"].text, "person a;\nperson b;");
+        // Typing in the file it changed refuses the undo, and keeps it.
+        p.put_text("main.dim", "person a;\nperson c;");
+        assert!(p.undo().unwrap_err().contains("main.dim"));
+        assert_eq!(p.undo.len(), 1);
     }
 
     #[test]

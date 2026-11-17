@@ -273,3 +273,75 @@ fn a_file_alone_and_a_root_that_will_not_open() {
     assert_eq!(p.kind, Kind::Local);
     assert!(p.message.contains("hilang"), "{}", p.message);
 }
+
+#[test]
+fn a_map_edit_is_typing_saved_with_the_rest_and_undoable() {
+    let (mut src, mut disk) = (DimEditor::default(), folder());
+    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
+    let edit = |src: &mut DimEditor, disk: &mut Disk, op: &str, a: &str, b: &str, c: &str| {
+        reply(&ask(src, disk, "editMap", &[s(op), s(a), s(b), s(c)]))
+    };
+
+    // In a folder, an edit waits for ⌘S like typing.
+    let (ok, focus) = edit(&mut src, &mut disk, "add", "b", "container", "Gudang");
+    assert!(ok, "{focus}");
+    assert_eq!(focus, "b.gudang");
+    let p = project_for_tests(&src);
+    assert!(p.files["lain.dim"].text.contains("container gudang \"Gudang\";"));
+    assert!(p.files["lain.dim"].dirty());
+    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"B\";\n");
+
+    // A wrong edit is refused, and says why.
+    let (ok, message) = edit(&mut src, &mut disk, "add", "b", "person", "X");
+    assert!(!ok && message.contains("person"), "{message}");
+
+    // Typing that breaks another file: the edit is planned from the last text that compiled and carried
+    // over, and the broken typing stays.
+    ask(
+        &mut src,
+        &mut disk,
+        "putText",
+        &[
+            s("main.dim"),
+            s("import \"lain.dim\";\nperson a \"A\";\nsystem rusak {\n"),
+        ],
+    );
+    let (ok, message) = edit(&mut src, &mut disk, "rename", "b", "Toko", "");
+    assert!(ok, "{message}");
+    let p = project_for_tests(&src);
+    assert!(p.files["lain.dim"].text.starts_with("system b \"Toko\""));
+    assert!(p.files["main.dim"].text.ends_with("system rusak {\n"));
+
+    // Undo goes back one edit at a time, in memory; ⌘S then writes what is there.
+    let (ok, message) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
+    assert!(ok, "{message}");
+    assert!(project_for_tests(&src).files["lain.dim"]
+        .text
+        .starts_with("system b \"B\" {"));
+    let (ok, _) = reply(&ask(&mut src, &mut disk, "redoLast", &[]));
+    assert!(ok);
+    assert!(project_for_tests(&src).files["lain.dim"]
+        .text
+        .starts_with("system b \"Toko\""));
+    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"B\";\n");
+}
+
+#[test]
+fn a_map_edit_in_the_local_project_is_written_at_once() {
+    let (mut src, mut disk) = (DimEditor::default(), Disk::default());
+    ask(&mut src, &mut disk, "load", &[s(LOCAL_ROOT)]);
+    let (ok, focus) = reply(&ask(
+        &mut src,
+        &mut disk,
+        "editMap",
+        &[s("delete"), s("shop.reports"), s(""), s("")],
+    ));
+    assert!(ok, "{focus}");
+    let shop = &disk.files[&format!("{LOCAL_ROOT}/shop.dim")].0;
+    assert!(!shop.contains("Laporan Harian"), "{shop}");
+    let (ok, _) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
+    assert!(ok);
+    assert!(disk.files[&format!("{LOCAL_ROOT}/shop.dim")]
+        .0
+        .contains("Laporan Harian"));
+}
