@@ -82,11 +82,11 @@
         },
         {
           "comment": "Komposisi file dan flow (v0.3): keyword diikuti string, path, atau id",
-          "match": "\\b(import|amends)\\b",
+          "match": "\\b(import|amends|dim)\\b(?=\\s*\")",
           "name": "keyword.control.import.dim"
         },
         {
-          "match": "\\b(extend|remove)\\b(?=\\s*(::)?[A-Za-z_])",
+          "match": "\\b(extend|remove|unset)\\b(?=\\s*(::)?[A-Za-z_])",
           "name": "keyword.control.dim"
         },
         {
@@ -101,8 +101,8 @@
           }
         },
         {
-          "comment": "Keyword yang dicadangkan untuk versi berikutnya",
-          "name": "keyword.control.reserved.dim",
+          "comment": "this: awal path (v0.5)",
+          "name": "variable.language.this.dim",
           "match": "\\bthis\\b"
         },
         {

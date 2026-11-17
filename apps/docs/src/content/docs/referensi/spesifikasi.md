@@ -1,16 +1,23 @@
 ---
 title: Spesifikasi bahasa
-description: Spesifikasi normatif bahasa dim v0.4, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, flow, dan endpoint HTTP.
+description: Spesifikasi normatif bahasa dim v0.5, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, flow, endpoint HTTP, dan bentuk kanonik.
 ---
 
-Versi: **0.4 (draft)** · Ekstensi file: `.dim`
+Versi: **0.5 (draft)** · Ekstensi file: `.dim`
 
-:::note[Perubahan dari 0.3]
-- `form endpoint` untuk endpoint HTTP, dengan atribut `http`, `query`, `header`, `cookie`, `body`, `status`, dan `sets` (§13).
-- `auth`, `rate`, dan `prefix` di container, component, dan code, diwariskan ke endpoint di bawahnya (§13.3, §13.4).
-- Relasi ke endpoint mengambil `op`, label, dan `data` dari kontrak endpoint kalau tidak ditulis (§13.5).
-- Bilangan bulat sebagai nilai atribut (§3.9).
-- Output JSON: `code.http` dan `httpDefaults` (§9, §13.6).
+:::caution[Belum diimplementasikan]
+Parser, CLI, dan editor masih v0.4. Bagian yang baru di 0.5 di bawah ini adalah rancangan dan belum dibaca oleh `dim`.
+:::
+
+:::note[Perubahan dari 0.4]
+- Deklarasi versi `dim "0.5";` di awal file (§4.6).
+- `this` sebagai awal path, merujuk elemen yang bloknya sedang ditulis (§7.1).
+- Atribut `source`: lokasi implementasi elemen, berupa path atau URL (§6.5).
+- Rujukan tipe: nama di string tipe (`data`, `param`, `returns`, dst.) dihubungkan ke elemen `code` berform tipe, dan nama elemen tipe wajib unik di seluruh model (§6.6).
+- `unset` di file `amends` untuk menghapus atribut, termasuk mematikan flag (§11.3).
+- Bentuk kanonik teks `.dim`, yang wajib dihasilkan formatter dan editor (§14).
+- `dim`, `this`, dan `unset` menjadi keyword, jadi tidak bisa lagi dipakai sebagai id elemen.
+- Output JSON: `source` di node, `refs` di setiap tempat yang memuat tipe, dan `code.typeRefs` (§9).
 :::
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:
@@ -118,7 +125,9 @@ Keyword berikut **reserved** dan tidak boleh dipakai sebagai identifier elemen:
 | `person`, `system`, `container`, `component`, `code` | dipakai (jenis elemen) |
 | `import`, `amends`, `extend`, `remove` | dipakai (komposisi file, §11) |
 | `flow` | dipakai (§12) |
-| `this` | dicadangkan untuk versi berikutnya |
+| `dim` | dipakai (deklarasi versi, §4.6) |
+| `this` | dipakai (awal path, §7.1) |
+| `unset` | dipakai (menghapus atribut di file `amends`, §11.3) |
 
 Nama atribut (`tech`, `description`, dst.) **bukan** keyword. Elemen boleh bernama `tech`; parser membedakannya dari konteks (§4.3).
 
@@ -178,9 +187,11 @@ item          = simple ";"
 simple        = element_head
               | relation_head
               | attribute
+              | "dim" STRING
               | "import" STRING
               | "amends" STRING
-              | "remove" path ;
+              | "remove" path
+              | "unset" IDENT { value } ;
 compound      = element_head block
               | relation_head block
               | "extend" path block
@@ -190,7 +201,8 @@ element_head  = KIND IDENT [ STRING ] ;
 relation_head = [ IDENT ":" ] path "->" path [ STRING ] ;
 attribute     = IDENT { value } ;
 
-path          = [ "::" ] IDENT { "." IDENT } ;
+path          = [ "::" ] IDENT { "." IDENT }
+              | "this" { "." IDENT } ;
 value         = STRING | IDENT | INT ;
 
 KIND          = "person" | "system" | "container" | "component" | "code" ;
@@ -230,9 +242,10 @@ Parser cukup melihat paling banyak dua token ke depan:
 | Token pertama | Token kedua | Statement |
 |---|---|---|
 | `KIND` | apa pun | element |
-| `import`, `amends`, `extend`, `remove` | apa pun | komposisi (§11) |
+| `dim` | apa pun | deklarasi versi (§4.6) |
+| `import`, `amends`, `extend`, `remove`, `unset` | apa pun | komposisi (§11) |
 | `flow` | apa pun | flow (§12) |
-| `::` | apa pun | relation |
+| `::`, `this` | apa pun | relation |
 | `IDENT` | `.`, `->`, atau `:` | relation |
 | `IDENT` | lainnya | attribute |
 
@@ -263,6 +276,21 @@ walk -> walk "telusuri anak berikutnya" { op call }
 <key> [value ...]
 ```
 Atribut adalah pasangan key dengan nol atau lebih nilai. Atribut tanpa nilai disebut *flag* (misalnya `external`). Atribut yang dikenal dan tipenya ada di §6. Atribut di top-level file adalah error.
+
+### 4.6 Deklarasi versi
+```dim
+dim "0.5";
+amends "main.dim";
+```
+
+`dim "<MAJOR>.<MINOR>";` menyatakan versi bahasa yang dipakai untuk menulis file ini.
+
+- Opsional. File tanpa deklarasi dibaca dengan versi terbaru yang didukung parser.
+- Kalau ditulis, harus menjadi statement pertama di file (sebelum `amends`), hanya sekali, dan hanya di top-level (`E005`).
+- Nilainya dua bilangan bulat dipisah `.`, tanpa nol di depan (`"0.5"`, `"1.0"`). Format lain, atau versi yang lebih baru dari yang didukung parser, adalah `E006`. Pesannya menyebut versi yang didukung.
+- Versi yang lebih lama dari parser tetap dibaca dengan aturan parser. Selama masih 0.x, versi minor boleh tidak kompatibel dengan sebelumnya, jadi diagnostik untuk file seperti itu boleh menyebut versi yang ditulisnya.
+- Setiap file punya deklarasinya sendiri. File yang di-`import` atau di-`amends` boleh menulis versi yang berbeda dengan file yang memuatnya.
+- `version` di output JSON (§9) adalah versi format output parser, bukan versi yang ditulis di file.
 
 ---
 
@@ -313,6 +341,7 @@ Atribut di luar daftar ini adalah **error**. Ini disengaja supaya typo (`descipt
 | `shape` | 1 IDENT | semua | petunjuk bentuk, lihat di bawah |
 | `external` | flag | semua | elemen di luar kepemilikan kita |
 | `ui` | flag | `container`, `component` | elemen yang berinteraksi langsung dengan manusia |
+| `source` | 1 STRING | semua kecuali `person` | lokasi implementasi: path atau URL, lihat §6.5 |
 | `auth` | IDENT [STRING ...] | `container`, `component`, `code` | siapa yang boleh memanggil endpoint di bawahnya, lihat §13.3 |
 | `rate` | IDENT STRING, boleh berulang | `container`, `component`, `code` | batas laju endpoint di bawahnya, lihat §13.3 |
 | `prefix` | 1 STRING | `container`, `component`, `code` | awalan path endpoint di bawahnya, lihat §13.3 |
@@ -463,6 +492,59 @@ Aturan:
 
 **Penempatan anggota.** `method` sebaiknya berada di dalam `code` dengan form `class`, `interface`, `struct`, `enum`, atau `trait`; `field` di dalam salah satu dari itu atau `module`. `endpoint` sebaiknya langsung di dalam `component`, atau di dalam `code` dengan form `module` atau `class` (mis. class controller). Di luar itu warning `W021`.
 
+### 6.5 Lokasi implementasi (`source`)
+
+`source` menunjuk tempat elemen itu diimplementasikan: folder, file, baris di file, atau URL.
+
+```dim
+system shop "Online Shop" {
+  source "https://github.com/acme/shop";
+  container api "API" {
+    source "../../services/api";
+    component orders "Orders" {
+      code repo "OrderRepository" { form class; source "../../services/api/src/orders/repo.rs:42" }
+    }
+  }
+}
+
+system payment "Payment Gateway" {
+  external;
+  source "https://docs.gateway.example/api";
+}
+```
+
+- **Opsional.** Elemen tanpa `source` berarti implementasinya belum ada atau belum dicatat, mis. elemen baru di model *to-be* (§11.3). Tidak ada warning untuk itu, dan `source` tidak diwariskan ke anak.
+- **URL** adalah nilai yang diawali skema dan `://` (`https://…`). URL diteruskan apa adanya.
+- **Path** selain itu. Path ditulis dengan pemisah `/`, relatif terhadap folder **file `.dim` yang menulisnya**, sama seperti `import` (§11.1), dan `..` boleh dipakai. Path absolut (`/…`, `C:\…`), `\`, dan path kosong adalah `E039`.
+- Path boleh diakhiri `:<baris>`, dengan baris bilangan bulat ≥ 1. Selain itu, `:` di path adalah `E039`.
+- Parser tidak memeriksa apakah path atau URL itu ada. Pemeriksaan seperti itu urusan alat lain.
+- Di output (§9), path ditulis relatif terhadap folder file utama, sama seperti `span.file`, dengan `.` dan `..` yang bisa diringkas sudah diringkas.
+
+### 6.6 Rujukan tipe
+
+Tipe di dim adalah string bebas (§6.4), tapi nama di dalamnya dihubungkan ke elemen `code` yang mendeskripsikan tipe itu. Dengan begitu konsumen (editor, ekspor OpenAPI) tidak perlu menebak sendiri, dan semuanya sampai ke elemen yang sama.
+
+**Elemen tipe** adalah elemen `code` dengan `form` `struct`, `class`, `interface`, `enum`, atau `trait`. Nama elemen tipe adalah `nama`-nya (§4.2), bukan id-nya.
+
+**String tipe** adalah nilai di posisi berikut:
+
+| Tempat | Nilai |
+|---|---|
+| `data` di relasi | setiap payload |
+| `type` | tipe field |
+| `param`, `query`, `header`, `cookie` | tipe (nilai kedua) |
+| `returns`, `body` | tipe (nilai pertama) |
+| `throws` | tipe (nilai pertama), kecuali di endpoint, yang berisi status HTTP |
+
+Aturan:
+1. Dari setiap string tipe diambil semua **kata**: potongan terpanjang yang cocok dengan `[A-Za-z_][A-Za-z0-9_]*`. Jadi `"Option<Order>"` menjadi `Option` dan `Order`, `"Result<(), DbError>"` menjadi `Result` dan `DbError`, dan `"orders::Order[]"` menjadi `orders` dan `Order`.
+2. Setiap kata dibandingkan dengan nama semua elemen tipe di model akhir (setelah §11.4), persis sama termasuk huruf besar-kecil.
+3. Kata yang tidak cocok dengan elemen mana pun diabaikan. Tipe bawaan atau pustaka (`Option`, `Vec`, `string`) tidak perlu dimodelkan.
+4. Nama elemen tipe **unik di seluruh model**, termasuk di system yang berbeda. Dua elemen tipe dengan nama yang sama adalah error `E025`, walaupun nama itu tidak pernah dirujuk, supaya rujukan tidak pernah ambigu dan tidak tiba-tiba rusak saat rujukan pertamanya ditulis. Pesannya menyebut semua elemen bernama sama; perbaiki dengan memberi nama yang berbeda (mis. `"PaymentConfig"` dan `"ShopConfig"`). Kontrak yang sama di dua sisi (mis. `CheckoutRequest` di web dan di API) cukup dimodelkan sekali.
+5. Elemen tipe yang namanya bukan satu kata (mis. `"Order Entity"`) tidak pernah cocok dengan apa pun, dan tidak ikut dicek keunikannya.
+
+Hasilnya ditulis sebagai `refs` di output (§9): id elemen tipe yang cocok, urut sesuai kemunculan pertama di string, tanpa duplikat.
+
 ---
 
 ## 7. Resolusi path
@@ -494,6 +576,31 @@ system shop {
 
 **Shadowing.** Nama di scope dalam menutupi nama yang sama di scope luar. Di dalam `shop.web`, `checkout` merujuk ke `shop.web.checkout`, bukan `shop.api.checkout`. Untuk merujuk yang lain, tulis path yang lebih panjang (`api.checkout`) atau path absolut (`::shop.api.checkout`).
 
+### 7.1 `this`
+
+`this` di awal path merujuk elemen yang bloknya sedang ditulis, yaitu scope `S` itu sendiri. Path `this.p1.….pn` melewati langkah 1–3: `p1 … pn` harus berupa anak langsung berturut-turut dari `S`.
+
+```dim
+code total "total_price()" {
+  form method;
+  this -> this "Isi bundel" { op call }        // rekursi
+}
+
+component orders "Orders" {
+  code repo "OrderRepository" {
+    code save "save()";
+  }
+  this.repo.save -> db "INSERT orders" { op write }
+}
+```
+
+- Di dalam blok `extend X { … }`, `this` merujuk `X`, karena isi blok itu diperlakukan seperti isi deklarasi aslinya (§11.2).
+- `this` di top-level (termasuk di `remove`, yang hanya ada di top-level), atau di posisi selain awal path, adalah `E024`.
+- `this` tidak bisa tertutup shadowing. Kalau `orders` punya anak bernama `orders`, `orders -> db` di dalam bloknya merujuk anak itu, sedangkan `this -> db` tetap merujuk `orders` sendiri.
+- Relasi yang ditulis dengan `this` tidak perlu dirapikan saat elemennya dipindah, karena tidak menyebut path elemen itu sama sekali.
+- Aturan relasi tetap berlaku pada elemen hasil resolusi. `this -> this` hanya boleh untuk rekursi (`E021`), dan relasi antara `this` dan leluhur atau keturunannya (mis. `this -> this.repo`) adalah `E022`.
+- Di output, `this` sudah di-resolve menjadi path lengkap (§9), sama seperti path lain.
+
 ---
 
 ## 8. Validasi
@@ -506,12 +613,16 @@ system shop {
 | `E002` | string tidak valid: escape tidak dikenal, tidak ditutup, atau `"""` pembuka tidak langsung diikuti baris baru |
 | `E003` | keyword reserved dipakai sebagai id |
 | `E004` | indentasi string multi-baris tidak konsisten dengan `"""` penutup |
+| `E005` | `dim` bukan statement pertama di file, ditulis lebih dari sekali, atau di dalam blok |
+| `E006` | versi di `dim` bukan `MAJOR.MINOR`, atau lebih baru dari versi yang didukung parser |
 | `E010` | nesting melanggar §5.1 |
 | `E011` | id duplikat di antara saudara, termasuk elemen top-level yang sama di dua file. Pesannya menyarankan `extend`. |
 | `E020` | path tidak bisa di-resolve, atau menunjuk elemen yang sudah dihapus dengan `remove` |
 | `E021` | relasi ke diri sendiri (`a -> a`), kecuali rekursi: elemen `code` dengan `op call` |
 | `E022` | relasi antara elemen dan leluhur/keturunannya sendiri (mis. `shop.api.orders -> shop.api`) |
 | `E023` | id relasi eksplisit duplikat (id eksplisit unik di seluruh model) |
+| `E024` | `this` di top-level, atau bukan di awal path |
+| `E025` | dua elemen tipe dengan nama yang sama di seluruh model (§6.6) |
 | `E030` | atribut tidak dikenal |
 | `E031` | atribut tidak berlaku untuk jenis elemen atau `form` ini |
 | `E032` | jumlah/tipe nilai atribut salah, termasuk `auth none` yang menulis syarat |
@@ -521,13 +632,15 @@ system shop {
 | `E036` | nama `param`, `query`, `cookie`, atau `header` duplikat dalam satu elemen (`header` tanpa membedakan huruf besar-kecil), atau kunci `rate` duplikat |
 | `E037` | relasi struktural (`extends`, `implements`, `owns`, `refers`) dengan ujung yang bukan `code`, atau yang salah satu ujungnya `endpoint` |
 | `E038` | relasi struktural yang menulis `data` |
+| `E039` | `source` berisi path kosong, path absolut, `\`, atau `:` yang bukan `:<baris>` dengan baris ≥ 1 |
 | `E040` | file yang di-`import` atau di-`amends` tidak bisa dibaca |
 | `E041` | import melingkar |
 | `E042` | `import`, `amends`, `remove`, atau `flow` di dalam blok, bukan di top-level |
-| `E043` | `amends` bukan statement pertama di file, atau ditulis lebih dari sekali |
+| `E043` | `amends` bukan statement pertama di file (setelah `dim`, kalau ada), atau ditulis lebih dari sekali |
 | `E044` | `extend` mengisi atribut yang sudah terisi, di file yang bukan `amends` |
-| `E045` | `remove` di file yang bukan `amends` |
+| `E045` | `remove` atau `unset` di file yang bukan `amends` |
 | `E046` | target `remove` bisa berarti elemen top-level dan id relasi/flow sekaligus |
+| `E047` | `unset` tidak langsung di dalam blok `extend`, atau atribut (atau entri dengan kunci itu) tidak ada di elemen target |
 | `E050` | `step` merujuk id relasi yang tidak ada |
 | `E051` | id flow duplikat |
 | `E060` | `form endpoint` tanpa `http` |
@@ -568,7 +681,7 @@ Parser menghasilkan satu dokumen JSON:
 
 ```json
 {
-  "version": "0.4",
+  "version": "0.5",
   "nodes": [
     {
       "id": "shop.api.orders.repo.find",
@@ -581,6 +694,7 @@ Parser menghasilkan satu dokumen JSON:
       "tags": [],
       "external": false,
       "ui": false,
+      "source": { "path": "services/api/src/orders/repo.rs", "line": 42, "url": null },
       "httpDefaults": null,
       "code": {
         "form": "method",
@@ -589,10 +703,15 @@ Parser menghasilkan satu dokumen JSON:
         "abstract": false,
         "async": true,
         "type": null,
+        "typeRefs": [],
         "params": [
-          { "name": "id", "type": "OrderId", "description": null }
+          { "name": "id", "type": "OrderId", "description": null, "refs": [] }
         ],
-        "returns": { "type": "Option<Order>", "description": "None kalau order tidak ada" },
+        "returns": {
+          "type": "Option<Order>",
+          "description": "None kalau order tidak ada",
+          "refs": ["shop.api.orders.order"]
+        },
         "throws": [],
         "http": null
       },
@@ -608,7 +727,7 @@ Parser menghasilkan satu dokumen JSON:
       "op": "write",
       "category": "interaction",
       "data": [
-        { "dir": "push", "payload": ["Order"] }
+        { "dir": "push", "payload": ["Order"], "refs": ["shop.api.orders.order"] }
       ],
       "tech": null,
       "description": null,
@@ -637,6 +756,8 @@ Aturan:
 - `parent` bernilai `null` untuk elemen top-level.
 - `from`/`to` selalu path lengkap ke elemen yang ditulis, **tidak pernah** di-lift oleh parser.
 - `code` selalu berupa objek untuk `kind: "code"` (semua field ada, nilai default `null`/`false`/`[]`), dan `null` untuk jenis elemen lain. Isinya mengikuti §6.4.
+- `source` bernilai `null` kalau tidak ditulis. Kalau ditulis, berupa objek `{ "path", "line", "url" }`: untuk URL, `url` terisi dan dua lainnya `null`; untuk path, `path` relatif terhadap folder file utama (§6.5), dan `line` bernilai `null` kalau tidak ditulis.
+- `refs` berisi id elemen tipe yang dirujuk string tipe di objek yang sama (§6.6), dan `[]` kalau tidak ada. Field ini ada di setiap entri `data`, `code.params`, `code.returns`, `code.throws`, serta `body`, `query`, `headers`, dan `cookies` di `code.http`. Untuk `code.type`, yang berupa string, rujukannya ada di `code.typeRefs`.
 - `code.http` berisi kontrak endpoint yang sudah diwariskan (§13.6) untuk `form endpoint`, dan `null` untuk form lain.
 - `httpDefaults` berisi `prefix`, `auth`, dan `rate` yang ditulis di elemen itu sendiri (§13.6), dan `null` kalau tidak ada atau elemennya endpoint.
 - `op` selalu terisi: `"call"` kalau tidak ditulis dan targetnya endpoint (§13.5), selain itu `"use"`.
@@ -691,8 +812,8 @@ Edge yang sudah di-lift dikelompokkan berdasarkan pasangan berarah `(vis(a), vis
   "ops": ["write", "read"],
   "labels": ["INSERT orders", "SELECT orders"],
   "data": [
-    { "dir": "push", "payload": ["Order"] },
-    { "dir": "pull", "payload": ["Order"] }
+    { "dir": "push", "payload": ["Order"], "refs": ["shop.api.orders.order"] },
+    { "dir": "pull", "payload": ["Order"], "refs": ["shop.api.orders.order"] }
   ]
 }
 ```
@@ -700,7 +821,7 @@ Edge yang sudah di-lift dikelompokkan berdasarkan pasangan berarah `(vis(a), vis
 - `sources`: id edge asal, untuk ditelusuri balik.
 - `ops`: himpunan `op` unik dari edge asal, urut sesuai urutan kemunculan pertama.
 - Relasi struktural ikut di-lift dengan aturan yang sama. Class di komponen A yang `extends` class di komponen B tetap terlihat sebagai `A → B` di level komponen, karena itu dependency yang nyata. Konsumen disarankan menggambar kelompok yang hanya berisi relasi struktural dengan garis putus-putus, dan kelompok campuran sebagai panah interaksi biasa.
-- `data`: entri `data` dari semua edge asal, digabung per `dir` (paling banyak satu entri `push` dan satu `pull`). `payload` adalah gabungan unik, urut sesuai kemunculan pertama. Arah tetap valid setelah lifting karena kelompok dibentuk dari pasangan berarah.
+- `data`: entri `data` dari semua edge asal, digabung per `dir` (paling banyak satu entri `push` dan satu `pull`). `payload` dan `refs` adalah gabungan unik, urut sesuai kemunculan pertama. Arah tetap valid setelah lifting karena kelompok dibentuk dari pasangan berarah.
 - Konsumen disarankan menggambar arah data sebagai indikator di sepanjang garis (mis. titik bergerak atau chevron), terpisah dari kepala panah: `push` searah panah, `pull` berlawanan, keduanya ada berarti `⇄`.
 - `a -> b` dan `b -> a` adalah dua kelompok berbeda.
 - Kalau kelompok hanya berisi satu edge dan edge itu tidak di-lift, konsumen boleh menampilkan labelnya apa adanya.
@@ -776,9 +897,44 @@ extend shop.api {
 
 - `amends "<path>";` harus menjadi statement pertama di file, dan hanya sekali (`E043`). File dasar dimuat dulu (beserta semua import-nya), lalu isi file turunan diterapkan di atasnya. File dasar tetap bisa dipakai sendiri.
 - Di dalam file `amends`:
-  - `extend` boleh **menimpa** atribut. `param` dengan nama yang sudah ada menggantikan yang lama, begitu juga `throws` dengan tipe yang sama. Flag (`ui`, `external`, `async`, …) belum bisa dimatikan di v0.4.
+  - `extend` boleh **menimpa** atribut. `param` dengan nama yang sudah ada menggantikan yang lama, begitu juga `throws` dengan tipe yang sama.
+  - `unset <atribut> [<kunci>];` di dalam blok `extend` menghapus atribut dari elemen itu, termasuk mematikan flag (lihat di bawah).
   - `remove <target>;` menghapus elemen (beserta semua turunannya dan semua relasi yang menyentuhnya), relasi (lewat id eksplisit), atau flow (lewat id-nya).
-- `remove` di file biasa adalah error `E045`.
+- `remove` dan `unset` di file biasa adalah error `E045`.
+
+**`unset`.** Kasus pakainya: `main.dim` menandai `payment` sebagai `external`, lalu di model *to-be* payment dibangun sendiri.
+
+```dim
+// to-be.dim
+amends "main.dim";
+
+extend payment {
+  unset external;
+  tech "Rust/axum";
+}
+
+extend shop.api.orders.repo.save {
+  unset throws "DbError";
+  unset param order;
+}
+```
+
+- `unset` hanya boleh langsung di dalam blok `extend` (`E047`). Elemen baru tidak punya atribut lama untuk dihapus.
+- Untuk atribut yang paling banyak muncul sekali, `unset <atribut>;` menghapusnya.
+- Untuk atribut yang boleh berulang, `unset <atribut>;` menghapus semua entrinya, dan `unset <atribut> <kunci>;` hanya menghapus entri dengan kunci itu. Kuncinya sama dengan yang dipakai untuk mengecek duplikat:
+
+| Atribut | Kunci |
+|---|---|
+| `param` | nama (IDENT) |
+| `query`, `cookie` | nama (STRING) |
+| `header` | nama (STRING), tanpa membedakan huruf besar-kecil |
+| `rate` | kunci rate (IDENT) |
+| `throws` | tipe (STRING), atau status (INT) di endpoint; semua entri dengan tipe/status itu |
+| `sets` | jenis dan nama, mis. `unset sets cookie "refreshToken";` |
+
+- Atribut yang tidak dikenal adalah `E030`. Atribut, atau entri dengan kunci itu, yang tidak ada di elemen target adalah `E047`, supaya salah ketik tidak lolos diam-diam.
+- `unset` dan pengisian ulang atribut yang sama di satu blok diterapkan berurutan. Untuk mengganti nilai, cukup tulis atributnya lagi tanpa `unset`.
+- Model setelah `unset` divalidasi ulang seperti biasa. Menghapus `http` dari endpoint, misalnya, tetap `E060`.
 - Target `remove` berupa path. Nama satu segmen tanpa `::` bisa berarti elemen top-level, id relasi, atau id flow; kalau lebih dari satu cocok, error `E046`. Tulis `remove ::nama` untuk elemen.
 - Elemen yang dihapus boleh dideklarasikan ulang dengan id yang sama. Relasi yang ditulis sebelum `remove` tetap merujuk elemen lama, jadi ikut hilang.
 - Relasi atau `extend` yang ditulis **setelah** `remove` dan merujuk elemen yang dihapus adalah error `E020`.
@@ -929,7 +1085,7 @@ Relasi `login_post` tidak menulis `op`, label, maupun `data`. Semuanya diambil d
 | `sets` | `cookie`\|`header` STRING [STRING], boleh berulang | cookie atau header yang di-set di respons: jenis, nama, keterangan |
 | `auth`, `rate` | | lihat §13.3 |
 
-Endpoint hanya boleh memakai atribut di tabel ini, ditambah `form`, `description`, dan `tags`; atribut lain adalah `E031`. Sebaliknya, `http`, `query`, `header`, `cookie`, `body`, `status`, dan `sets` hanya berlaku untuk endpoint (`E031`).
+Endpoint hanya boleh memakai atribut di tabel ini, ditambah `form`, `description`, `tags`, dan `source`; atribut lain adalah `E031`. Sebaliknya, `http`, `query`, `header`, `cookie`, `body`, `status`, dan `sets` hanya berlaku untuk endpoint (`E031`).
 
 Aturan:
 - `http` wajib (`E060`). Method yang dikenal: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, huruf besar semua. Selain itu `E061`.
@@ -1026,7 +1182,7 @@ Untuk `form endpoint`, `code.http` berisi kontrak yang sudah diwariskan. Untuk `
   "query": [],
   "headers": [],
   "cookies": [],
-  "body": { "type": "LoginRequest", "description": "identifier dan password" },
+  "body": { "type": "LoginRequest", "description": "identifier dan password", "refs": [] },
   "sets": [
     { "kind": "cookie", "name": "refreshToken", "description": "httpOnly, hanya dikirim ke /v1/auth/refresh" }
   ]
@@ -1038,7 +1194,7 @@ Untuk `form endpoint`, `code.http` berisi kontrak yang sudah diwariskan. Untuk `
 - `auth` bernilai `null` kalau tidak diketahui. `body` bernilai `null` kalau tidak ditulis.
 - `window` dalam detik.
 - `rate` urut berdasarkan kunci: `ip`, `session`, `user`, `account`, `key`, lalu kunci lain sesuai abjad.
-- Entri `query`, `headers`, dan `cookies` berbentuk `{ "name", "type", "description" }`, urut sesuai tulisan.
+- Entri `query`, `headers`, dan `cookies` berbentuk `{ "name", "type", "description", "refs" }`, urut sesuai tulisan.
 - `param`, `returns`, dan `throws` tetap di `code.params`, `code.returns`, dan `code.throws`. `throws[].type` berisi status sebagai string (`"401"`), supaya bentuk `throws` sama untuk semua form.
 
 Elemen lain yang menulis `prefix`, `auth`, atau `rate` mendapat `httpDefaults` berisi nilai yang ditulis di elemen itu saja, tanpa warisan. Untuk `app.api` di §13.1:
@@ -1058,14 +1214,78 @@ Field yang tidak ditulis bernilai `null` (`prefix`, `auth`) atau `[]` (`rate`).
 
 ---
 
-## 14. Rencana versi berikutnya
+## 14. Bentuk kanonik
+
+Setiap teks `.dim` yang valid punya satu bentuk kanonik. Formatter menghasilkan bentuk ini, dan alat yang menulis teks `.dim` (mis. editor yang mengedit lewat peta) wajib menulis bagian yang ia ubah dalam bentuk ini. Bagian yang tidak diubah tidak boleh ikut diformat ulang, supaya diff tetap kecil.
+
+**Prinsipnya:** formatter hanya mengubah spasi, baris baru, indentasi, dan `;`. Token lain (id, nama, string, bilangan, path, komentar) dan urutan statement tetap seperti yang ditulis, jadi model hasil parse-nya sama persis kecuali `span`. Memformat teks yang sudah kanonik tidak mengubah apa-apa.
+
+### 14.1 Aturan
+
+1. **File.** UTF-8 tanpa BOM, baris baru `\n`, diakhiri tepat satu `\n`, dan tanpa spasi di akhir baris.
+2. **Indentasi.** Dua spasi per tingkat blok, tanpa tab.
+3. **Satu statement per baris**, kecuali di dalam blok satu baris (aturan 5).
+4. **Blok banyak baris.** `{` di baris yang sama dengan kepala statement, dipisah satu spasi. Setiap isi blok di barisnya sendiri, satu tingkat lebih dalam. `}` di barisnya sendiri, sejajar dengan kepala statement.
+5. **Blok satu baris** ditulis `kepala { a; b }`. Bentuk ini dipertahankan hanya kalau semua syarat terpenuhi:
+   - penulis menulisnya dalam satu baris (tidak ada baris baru antara `{` dan `}`),
+   - isinya hanya atribut (termasuk `step` di flow), tanpa elemen, relasi, `extend`, atau `unset`,
+   - tidak ada komentar atau string multi-baris di dalamnya,
+   - barisnya, termasuk indentasi, paling panjang 100 karakter.
+
+   Kalau salah satu tidak terpenuhi, blok ditulis banyak baris. Formatter tidak pernah menggabung blok banyak baris menjadi satu baris.
+6. **Blok kosong** (`{}`) ditulis tanpa blok: `container db "Postgres";`.
+7. **`;`.** Di top-level dan di blok banyak baris, setiap statement tanpa blok diakhiri `;`, termasuk yang terakhir sebelum `}`. Statement dengan blok tidak diikuti `;`. Di blok satu baris, `;` hanya di antara isi, tidak setelah isi terakhir. `;` berlebih dibuang.
+8. **Spasi di dalam baris.** Token dipisah satu spasi, kecuali: tanpa spasi di sekitar `.`, tanpa spasi setelah `::` di awal path, tanpa spasi sebelum `;`, dan `:` id relasi menempel ke id-nya (`checkout_post: a -> b`).
+9. **Baris kosong.** Baris kosong yang ditulis penulis dipertahankan, tapi paling banyak satu berturut-turut. Tidak ada baris kosong di awal file, tepat setelah `{`, atau tepat sebelum `}`.
+10. **Komentar.** Isinya tidak diubah. Komentar di barisnya sendiri diindentasi sesuai tingkat blok tempatnya berada. Komentar `//` di akhir statement tetap di baris itu, dipisah satu spasi.
+11. **String multi-baris.** `"""` pembuka tetap di akhir baris atributnya. Baris isi dan `"""` penutup diindentasi satu tingkat lebih dalam dari atributnya. Indentasi tambahan di dalam isi dipertahankan, jadi nilai string tidak berubah (§3.7).
+12. **Panjang baris.** Selain aturan 5, formatter tidak memecah baris yang panjang.
+
+### 14.2 Contoh
+
+Sebelum:
+
+```dim
+system shop "Online Shop"{
+	container api "API" { tech "Rust/axum"; component orders "Orders" {} }
+
+
+  container db "Postgres" { tech "PostgreSQL" ; shape database ; }
+  api->db "SELECT"{op read;data "Order";};
+}
+```
+
+Sesudah:
+
+```dim
+system shop "Online Shop" {
+  container api "API" {
+    tech "Rust/axum";
+    component orders "Orders";
+  }
+
+  container db "Postgres" { tech "PostgreSQL"; shape database }
+  api -> db "SELECT" { op read; data "Order" }
+}
+```
+
+Blok `api` menjadi banyak baris karena berisi elemen, `orders` kehilangan blok kosongnya, dan blok `db` serta relasinya tetap satu baris karena penulis menulisnya begitu dan isinya hanya atribut.
+
+---
+
+## 15. Rencana versi berikutnya
 
 Bagian ini **belum normatif**.
 
-- **`this`** tetap dicadangkan, untuk merujuk elemen yang sedang dibuka di dalam blok (mis. `this -> db`).
 - **Envelope respons**, mis. `{ success, statusCode, data }` yang membungkus semua respons sukses, belum punya atribut. Kandidatnya atribut di container yang diwariskan seperti `auth`.
 - **Protokol lain** (gRPC, GraphQL, WebSocket) direncanakan sebagai atribut saudara `http` di `form endpoint`, bukan form baru.
-- **Ekspor OpenAPI** dari CLI, berdasarkan `code.http` dan `code` berform `struct` yang namanya cocok dengan tipe body dan respons.
-- **Mematikan flag** di file `amends` (mis. `external` yang tidak lagi berlaku) belum ada sintaksnya.
-- **Styling** tidak masuk bahasa. Warna, ikon, dan gaya garis diatur di konfigurasi/theme frontend, dengan selector berdasarkan field yang sudah ada di output JSON: `kind`, `tags`, `shape`, `external`, `ui`, `op`.
-- **Petunjuk layout** ditunda sampai frontend ada dan masalah layout yang konkret sudah kelihatan.
+- **Ekspor OpenAPI** dari CLI, berdasarkan `code.http` dan rujukan tipe (§6.6) ke elemen berform `struct`.
+- **Flow bercabang** (alternatif, opsional, paralel). Sementara ini, setiap jalur ditulis sebagai flow terpisah. Dibahas di [a-man-called-q/dim#2](https://github.com/a-man-called-q/dim/issues/2).
+- **Deployment view**: di mana container berjalan (region, cluster, node). Dibahas di [a-man-called-q/dim#3](https://github.com/a-man-called-q/dim/issues/3).
+
+**Di luar bahasa.** Hal-hal berikut sengaja tidak diatur di spesifikasi ini. Semuanya bagian dari alat yang memakainya:
+
+- styling: warna, ikon, dan gaya garis, dengan selector berdasarkan field di output JSON (`kind`, `tags`, `shape`, `external`, `ui`, `op`),
+- layout dan posisi kotak di peta,
+- format diff antara model dasar dan turunannya (§11.3),
+- format diagnostik untuk alat lain, dan perilaku editor selama teks punya error.
