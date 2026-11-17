@@ -25,9 +25,9 @@ mod shapes {
     include!(concat!(env!("OUT_DIR"), "/shapes.rs"));
 }
 use shapes::{
-    Child, Compiled, ContractValue, Crumb, Diag, EdgeInfo, Element, FileText, Flow, FlowInfo, FlowRef, Highlight, Link,
-    Loaded, MapBox, MapEdge, MapRect, NameCheck, Outline, Place, ProjectFile, ProjectView, Relation, Reply, Span,
-    StepRow, TreeRow,
+    Caret, Child, Compiled, ContractValue, Crumb, Diag, EdgeInfo, Element, FileText, Flow, FlowInfo, FlowRef,
+    Highlight, Link, Loaded, MapBox, MapEdge, MapRect, NameCheck, Outline, Place, ProjectFile, ProjectView, Relation,
+    Reply, Span, StepRow, TreeRow,
 };
 
 /// What the editor may reach: the folders and files the person chose, kept to reopen after a relaunch, and
@@ -1055,6 +1055,23 @@ impl DataSource for DimEditor {
                 let (sources, file, text) = (arg(source, args, 0)?, arg(source, args, 1)?, arg(source, args, 2)?);
                 let out = self.model_for(file, text);
                 Ok(edge_value(out.as_deref(), sources))
+            }
+            "caret" => {
+                let (text, start) = (arg(source, args, 0)?, number(source, args, 1)?);
+                let c = view::caret(text, start);
+                Ok(Caret {
+                    line: c.line,
+                    spans: c
+                        .brackets
+                        .into_iter()
+                        .map(|s| Span {
+                            name: s.name.to_string(),
+                            start: s.start,
+                            end: s.end,
+                        })
+                        .collect(),
+                }
+                .to_value())
             }
             "highlight" => {
                 let text = arg(source, args, 0)?;

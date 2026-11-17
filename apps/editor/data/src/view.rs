@@ -551,7 +551,22 @@ const CONSTANTS: &[&str] = &[
     "internal",
 ];
 
-/// Colour runs for the code field, the same categories as the web editor's CodeMirror mode.
+/// An attribute: the language's own, and an endpoint's and its scope's from v0.4 (`http`, `query`, `auth`, …).
+fn is_attribute(word: &str) -> bool {
+    ATTRIBUTES.contains(&word) || dim::http::ENDPOINT_ATTRS.contains(&word) || dim::http::SCOPE_ATTRS.contains(&word)
+}
+
+/// A value the language names: a relation's `op`, a shape, a code form, a visibility, an HTTP method or an
+/// auth scheme.
+fn is_constant(word: &str) -> bool {
+    CONSTANTS.contains(&word)
+        || word == "endpoint"
+        || dim::http::METHODS.contains(&word)
+        || (dim::http::AUTH_SCHEMES.contains(&word) && word != "none" && word != "cookie")
+}
+
+/// Colour runs for the code field, the same categories as the web editor's CodeMirror mode and the docs'
+/// grammar (`apps/docs/src/code/dim.tmLanguage.json`).
 pub fn highlight(text: &str) -> Vec<Span16> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut u16_at = Vec::with_capacity(chars.len() + 1);
@@ -650,9 +665,9 @@ pub fn highlight(text: &str) -> Vec<Span16> {
                 push("label", s, i, &u16_at);
             } else if !path && !prev_dot && KEYWORDS.contains(&word.as_str()) {
                 push("keyword", s, i, &u16_at);
-            } else if !path && !prev_dot && ATTRIBUTES.contains(&word.as_str()) {
+            } else if !path && !prev_dot && is_attribute(&word) {
                 push("attr", s, i, &u16_at);
-            } else if !path && !prev_dot && CONSTANTS.contains(&word.as_str()) {
+            } else if !path && !prev_dot && (is_constant(&word) || word.chars().all(|c| c.is_ascii_digit())) {
                 push("constant", s, i, &u16_at);
             }
             continue;
@@ -660,4 +675,187 @@ pub fn highlight(text: &str) -> Vec<Span16> {
         i += 1;
     }
     spans
+}
+
+/// Where the caret is, for the code field: its line (from 1), and the bracket beside it with the one it
+/// pairs with. `pos` is a UTF-16 offset. Brackets inside strings and comments do not count.
+pub struct CaretInfo {
+    pub line: f64,
+    pub brackets: Vec<Span16>,
+}
+
+pub fn caret(text: &str, pos: f64) -> CaretInfo {
+    let pos = pos.max(0.0) as usize;
+    // Every bracket outside strings and comments, by UTF-16 offset.
+    let mut found: Vec<(usize, char)> = Vec::new();
+    let mut line = 1;
+    let chars: Vec<char> = text.chars().collect();
+    let mut at = 0; // UTF-16 offset of chars[i]
+    let mut i = 0;
+    let starts = |i: usize, s: &str| s.chars().enumerate().all(|(k, c)| chars.get(i + k) == Some(&c));
+    // Skip `chars[i..]` up to and past `end`, counting lines and UTF-16 units on the way.
+    fn skip(chars: &[char], i: &mut usize, at: &mut usize, line: &mut usize, pos: usize, end: &str) {
+        let n = end.chars().count();
+        while *i < chars.len() {
+            if end != "\n" && chars[*i..].iter().take(n).copied().eq(end.chars()) {
+                for _ in 0..n {
+                    *at += chars[*i].len_utf16();
+                    *i += 1;
+                }
+                return;
+            }
+            if chars[*i] == '\n' {
+                if end == "\n" {
+                    return;
+                }
+                if *at < pos {
+                    *line += 1;
+                }
+            }
+            if chars[*i] == '\\' && end == "\"" {
+                *at += 1;
+                *i += 1;
+                if *i >= chars.len() {
+                    return;
+                }
+            }
+            *at += chars[*i].len_utf16();
+            *i += 1;
+        }
+    }
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\n' && at < pos {
+            line += 1;
+        }
+        if starts(i, "//") {
+            skip(&chars, &mut i, &mut at, &mut line, pos, "\n");
+            continue;
+        }
+        if starts(i, "/*") {
+            at += 2;
+            i += 2;
+            skip(&chars, &mut i, &mut at, &mut line, pos, "*/");
+            continue;
+        }
+        if starts(i, "\"\"\"") {
+            at += 3;
+            i += 3;
+            skip(&chars, &mut i, &mut at, &mut line, pos, "\"\"\"");
+            continue;
+        }
+        if c == '"' {
+            at += 1;
+            i += 1;
+            skip(&chars, &mut i, &mut at, &mut line, pos, "\"");
+            continue;
+        }
+        if matches!(c, '{' | '}' | '(' | ')' | '[' | ']') {
+            found.push((at, c));
+        }
+        at += c.len_utf16();
+        i += 1;
+    }
+    // The bracket just before the caret, else the one just after it.
+    let near = found
+        .iter()
+        .position(|&(p, _)| p + 1 == pos)
+        .or_else(|| found.iter().position(|&(p, _)| p == pos));
+    let mut brackets = Vec::new();
+    if let Some(k) = near {
+        let (p, c) = found[k];
+        let (open, close, forward) = match c {
+            '{' => ('{', '}', true),
+            '(' => ('(', ')', true),
+            '[' => ('[', ']', true),
+            '}' => ('{', '}', false),
+            ')' => ('(', ')', false),
+            _ => ('[', ']', false),
+        };
+        let mut depth = 0i32;
+        let others: Box<dyn Iterator<Item = &(usize, char)>> = match forward {
+            true => Box::new(found[k + 1..].iter()),
+            false => Box::new(found[..k].iter().rev()),
+        };
+        let mate = others.filter(|(_, x)| *x == open || *x == close).find(|(_, x)| {
+            let same = *x == if forward { open } else { close };
+            if same {
+                depth += 1;
+                false
+            } else if depth == 0 {
+                true
+            } else {
+                depth -= 1;
+                false
+            }
+        });
+        if let Some(&(q, _)) = mate {
+            for at in [p, q] {
+                brackets.push(Span16 {
+                    name: "bracket",
+                    start: at as f64,
+                    end: (at + 1) as f64,
+                });
+            }
+        }
+    }
+    CaretInfo {
+        line: line as f64,
+        brackets,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spans(text: &str) -> Vec<(&'static str, String)> {
+        let u: Vec<u16> = text.encode_utf16().collect();
+        highlight(text)
+            .into_iter()
+            .map(|s| {
+                (
+                    s.name,
+                    String::from_utf16(&u[s.start as usize..s.end as usize]).unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn endpoints_are_coloured() {
+        let got = spans("code get \"get()\" { form endpoint; http GET \"/a\"; status 201; auth bearer; }");
+        for want in [
+            ("attr", "form"),
+            ("constant", "endpoint"),
+            ("attr", "http"),
+            ("constant", "GET"),
+            ("attr", "status"),
+            ("constant", "201"),
+            ("attr", "auth"),
+            ("constant", "bearer"),
+        ] {
+            assert!(got.contains(&(want.0, want.1.to_string())), "{want:?} in {got:?}");
+        }
+    }
+
+    #[test]
+    fn the_caret_finds_its_line_and_bracket_pair() {
+        let text = "system a {\n  container b \"}\" { x; }\n}\n";
+        // After the first `{`: its pair is the last `}`; the `}` in the string does not count.
+        let c = caret(text, 10.0);
+        assert_eq!(c.line, 1.0);
+        let at: Vec<f64> = c.brackets.iter().map(|b| b.start).collect();
+        assert_eq!(at, [9.0, text.rfind('}').unwrap() as f64]);
+        // Before the inner `{` on line 2.
+        let inner = text.find("{ x").unwrap();
+        let c = caret(text, inner as f64);
+        assert_eq!(c.line, 2.0);
+        assert_eq!(c.brackets.len(), 2);
+        assert_eq!(c.brackets[1].start, text.find("; }").unwrap() as f64 + 2.0);
+        // No bracket beside the caret, or one without a pair.
+        assert!(caret(text, 3.0).brackets.is_empty());
+        assert!(caret("a { b", 3.0).brackets.is_empty());
+        assert_eq!(caret("é\n// {\n{", 9.0).line, 3.0);
+    }
 }

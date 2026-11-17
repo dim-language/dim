@@ -1,6 +1,6 @@
 # Rencana: editor dim di Exact
 
-`apps/editor` adalah satu app Exact untuk web dan macOS. App ini akan menggantikan `apps/web-editor` (Vite + CodeMirror) dan `apps/mac` (gpui-ce). Kedua app lama dihapus setelah semua yang mereka bisa sudah ada di sini. Tampilannya mengikuti [mockup](https://claude.ai/artifact/8ejh7dFzPrtjwtjUmp7deu): panel kiri berlabuh (`Kode | Struktur`), kanvas berkisi titik, kartu dua lapis, dan inspector putih di kanan. Hasil dan temuan spike ada di [SPIKE.md](SPIKE.md).
+`apps/editor` adalah satu app Exact untuk web dan macOS. App ini sudah menggantikan app Mac lama (gpui-ce, sudah dihapus), dan akan menggantikan `apps/web-editor` (Vite + CodeMirror). Editor web lama dihapus setelah semua yang ia bisa sudah ada di sini. Tampilannya mengikuti [mockup](https://claude.ai/artifact/8ejh7dFzPrtjwtjUmp7deu): panel kiri berlabuh (`Kode | Struktur`), kanvas berkisi titik, kartu dua lapis, dan inspector putih di kanan. Hasil dan temuan spike ada di [SPIKE.md](SPIKE.md).
 
 ## Sudah ada (dari spike)
 
@@ -57,7 +57,7 @@ Yang belum:
 
 ## Tahap 3: edit lewat peta (selesai)
 
-Logika edit app Mac sekarang ada di `crates/dim-edit`, dan app Mac maupun editor ini memakainya. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu ditulis ke teks seperti ketikan biasa. Di proyek lokal langsung tersimpan; di folder menunggu ⌘S.
+Logika edit lewat peta ada di `crates/dim-edit`, diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu ditulis ke teks seperti ketikan biasa. Di proyek lokal langsung tersimpan; di folder menunggu ⌘S.
 
 - [x] Klik kanan kotak (atau `⋯` di Rincian): Tampilkan di kode, Tambah isi…, Ganti nama…, Pindahkan…, Tarik panah…, Hapus…. Tombol "+ Elemen" di peta menambah sistem atau orang di tingkat teratas.
 - [x] Pindahkan dan Tarik panah menunggu tujuan, yang dipilih di peta atau di pohon Struktur. Ada bannernya di atas peta, dan bisa dibatalkan dengan Esc.
@@ -71,13 +71,18 @@ Yang belum:
 - [ ] Option-seret dari satu kotak ke kotak lain untuk membuat panah. Sekarang lewat menu Tarik panah… lalu klik tujuan.
 - [ ] Pesan penolakan memakai nama jenis dari bahasa dim, misalnya "container di dalam person".
 
-## Tahap 4: editor kode
+## Tahap 4: editor kode (selesai, kecuali dua hal dari Exact)
 
-- [ ] Sorot baris kursor dan kurung berpasangan, lewat `decorations` dan event perubahan seleksi.
-- [ ] Tab menyisipkan dua spasi, dan Esc keluar dari editor tanpa memindahkan kursor.
-- [ ] Scroll horizontal untuk baris panjang di Mac.
-- [ ] Warna untuk sintaks HTTP v0.4 (`crates/dim/src/http.rs`).
-- [ ] Garis gelombang untuk error. Belum bisa: Exact belum mendukung `wavy`.
+- [x] Baris kursor disorot dan nomornya digelapkan. Saat editor tidak fokus, yang disorot baris elemen yang dipilih di peta (kalau ditulis di file yang terbuka), seperti di mockup.
+- [x] Kurung di samping kursor dan pasangannya ditandai. Kurung di dalam string dan komentar tidak dihitung (`view::caret`).
+- [x] Tab menyisipkan dua spasi. Shift-Tab tetap pindah ke kontrol sebelumnya, dan Esc keluar dari editor tanpa memindahkan kursor. Memilih sesuatu di peta juga melepas fokus dari editor, supaya ⌘Z kembali milik peta (di Mac, klik tidak memindahkan fokus).
+- [x] Warna untuk sintaks HTTP v0.4: atribut endpoint dan scope, `endpoint`, method HTTP, skema auth, dan angka. Daftarnya diambil dari `dim::http`.
+- [x] Panel kode satu scroller untuk dua arah: textarea setinggi semua barisnya dan selebar baris terpanjang, jadi tidak pernah membungkus baris. Di web, mengetik di ujung baris panjang ikut menggeser panel.
+
+Yang belum, karena Exact:
+
+- [ ] Di Mac, menggulir dengan trackpad atau wheel **di atas teks** tidak menggeser panel kode, vertikal maupun horizontal; dari kolom nomor baris bisa. Scroll view textarea Exact (`TextAreaScroll`) menelan event yang tidak bisa ia pakai, sedangkan `scroll` biasa meneruskannya. Sudah dicatat di feedback Exact (belum dikirim). Kalau Exact memperbaikinya, panel ini langsung ikut.
+- [ ] Garis gelombang untuk error. Exact belum mendukung `wavy`.
 
 ## Tahap 5: peta
 
@@ -88,5 +93,6 @@ Yang belum:
 ## Tahap 6: pindah
 
 - [ ] Bundle `dim.app` dan build web statis dari app ini.
-- [ ] Hapus `apps/web-editor`, `apps/mac`, dan `crates/dim-wasm` (docs tidak memakainya). `packages/zoom-map` tetap ada karena dipakai docs.
+- [x] Hapus app Mac lama (`apps/mac`).
+- [ ] Hapus `apps/web-editor` dan `crates/dim-wasm` (docs tidak memakainya). `packages/zoom-map` tetap ada karena dipakai docs.
 - [ ] Perbarui README dan tautan dari docs.

@@ -93,6 +93,10 @@ shape Highlight
   cols: number
   spans: Span[]
 
+shape Caret
+  line: number
+  spans: Span[]
+
 shape FileText
   name: string
   text: string
@@ -226,6 +230,7 @@ decoration constant color="light-dark(#1c6b8a, #5dd8ff)"
 decoration route color="light-dark(#a8380a, #ff9f6b)"
 decoration label color="light-dark(#a8380a, #ff9f6b)"
 decoration error color="light-dark(#b3261e, #ff6b5f)" background-color="light-dark(rgba(179, 38, 30, 0.12), rgba(255, 69, 58, 0.22))" text-decoration="underline"
+decoration bracket background-color="light-dark(rgba(118, 118, 128, 0.24), rgba(255, 255, 255, 0.2))"
 decoration warning background-color="light-dark(rgba(176, 122, 0, 0.14), rgba(255, 214, 10, 0.2))" text-decoration="underline"
 
 // A floating group of map controls.
@@ -361,6 +366,9 @@ component Dim
   state mapError = ""
   // While the code field has the focus, ⌘Z is its own; elsewhere it undoes the last change.
   state codeFocused = false
+  // The code field's selection (UTF-16 offsets), for the caret's line, its bracket pair and Tab.
+  state selStart = 0
+  state selEnd = 0
   resource viewport = exactViewport() as shape Viewport
   resource loaded = load(root) as shape Loaded else empty()
   resource view = project(loaded.rev) as shape ProjectView else empty()
@@ -375,6 +383,7 @@ component Dim
   resource check = nameCheck(newName, target, view.rev) as shape NameCheck else empty()
   resource map = compile(current, text, zoom, flow, view.rev) as shape Compiled else empty()
   resource hl = highlight(text) as shape Highlight else empty()
+  resource caretAt = caret(text, selStart) as shape Caret else empty()
   resource rows = outline(current, text, toggled.join("\n"), query, view.rev) as shape Outline else empty()
   resource info = element(selected, current, text, view.rev) as shape Element else empty()
   resource flowCard = flowInfo(shownFlow, current, text, view.rev) as shape FlowInfo else empty()
@@ -383,7 +392,9 @@ component Dim
   derive showLeft = narrow ? pane != "peta" : not leftHidden
   derive showMap = not narrow or pane == "peta"
   derive struktur = pane == "struktur"
-  derive marks = TextDecorations(value=hl.text, spans=hl.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)).concat(map.diags.filter(d => d.file == current).map(d => TextDecorationSpan(name=d.severity, start=d.start, end=d.end))))
+  derive marks = TextDecorations(value=hl.text, spans=hl.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)).concat(map.diags.filter(d => d.file == current).map(d => TextDecorationSpan(name=d.severity, start=d.start, end=d.end))).concat(codeFocused ? caretAt.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)) : []))
+  // The line shown as current: the caret's while typing, else the chosen element's when it is written here.
+  derive curLine = codeFocused ? caretAt.line : (hasElement and info.place.file == current ? info.place.line : 0)
   derive errors = map.diags.filter(d => d.severity == "error").length
   derive warnings = map.diags.filter(d => d.severity == "warning").length
   derive problems = [errors > 0 ? `${errors} error` : "", warnings > 0 ? `${warnings} peringatan` : ""].filter(s => s != "").join(", ")
@@ -400,11 +411,23 @@ component Dim
   derive subjectKinds = childKinds(subjectNode)
   derive deleteReach = [info.inside > 0 ? `${info.inside} elemen di dalamnya` : "", info.touching > 0 ? `${info.touching} panah yang menyentuhnya` : ""].filter(s => s != "").join(" dan ")
 
-  action edit(v: string)
+  action edit(v: string, e: InputEvent)
     draft = v
     drafted = current
     draftSerial = source.serial
+    selStart = e.selectionStart
+    selEnd = e.selectionEnd
     send typed = putText(current, v)
+  action caretMoved(e: InputEvent)
+    selStart = e.selectionStart
+    selEnd = e.selectionEnd
+  // Tab indents by two spaces (Shift-Tab still leaves the field); Esc leaves it, the caret where it was.
+  action codeKey(k: string, e: KeyboardEvent)
+    if k == "Tab" and not e.shiftKey and not e.metaKey and not e.ctrlKey and not e.altKey
+      preventDefault()
+      setRangeText("code", "  ", selStart, selEnd, "end")
+    if k == "Escape"
+      blur("code")
   action openFile(name: string)
     file = name
     scrollIntoView(`tab-${name}`, block="nearest", inline="nearest")
@@ -599,9 +622,13 @@ component Dim
     setSelectionRange("code", start, end)
 
   // Choosing on the map and in the lists.
+  // Choosing on the map or in a list moves the focus off the code field (a click on the Mac leaves it
+  // there), so ⌘Z undoes the map's last change, not the typing.
   action pick(id: string)
     selected = id
     about = "element"
+    if codeFocused
+      blur("code")
   action aim(id: string)
     aimed = id
     pick(id)
@@ -832,12 +859,17 @@ component Dim
                     image "symbol:add" width=16 height=16
                 button popovertarget="file-menu" aria-label="Aksi file" appearance="none" class=IconButton testId="file-menu"
                   image "symbol:ellipsis" width=16 height=16
+              // One scroller, both ways: the field is as tall as its lines and as wide as the longest, so it never
+              // scrolls or wraps itself. (On the Mac a wheel over the text itself does not reach it yet: Exact's
+              // textarea keeps the event. RENCANA.md, Tahap 4.)
               scroll flex=1 min-height=0 testId="code-scroll"
-                row align-items="flex-start" padding-top=8 padding-bottom=8
+                row align-items="flex-start" padding-top=8 padding-bottom=8 position="relative"
+                  if curLine > 0
+                    box position="absolute" left=0 width=(48 + max(hl.cols * 7.3 + 32, 336)) min-width="100%" top=(8 + (curLine - 1) * 20) height=20 background-color="code.line" pointer-events="none" aria-hidden="true" testId="current-line"
                   column width=40 flex-shrink=0 align-items="flex-end" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" color="-exact-tertiary-label"
                     for i in range(hl.lines) key=i
-                      text `${i + 1}`
-                  textarea id="code" testId="code" value=text input=edit focus=codeFocus blur=codeBlur decorations=marks aria-label="Kode" spellcheck=false autocorrect=false autocapitalize="off" outline="none" flex-shrink=0 width=(max(hl.cols * 7.3 + 32, 336)) margin-left=8 height=(hl.lines * 20 + 20) border="none" padding=0 background-color="transparent" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" white-space="pre" overflow="hidden"
+                      text `${i + 1}` color=(i + 1 == curLine ? "-exact-label" : "-exact-tertiary-label")
+                  textarea id="code" testId="code" value=text input=edit selectionchange=caretMoved key=codeKey focus=codeFocus blur=codeBlur decorations=marks aria-label="Kode" spellcheck=false autocorrect=false autocapitalize="off" outline="none" flex-shrink=0 margin-left=8 width=(max(hl.cols * 7.3 + 32, 336)) height=(hl.lines * 20 + 20) border="none" padding=0 background-color="transparent" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" white-space="pre" overflow="hidden"
 
             if problemsOpen and map.diags.length > 0
               scroll max-height=240 flex-shrink=0 box-shadow="inset 0 1px 0 -exact-separator" testId="problems"

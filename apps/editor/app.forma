@@ -13,6 +13,7 @@ theme
   region.fill = light-dark(rgb(0 0 0 / 0.02), rgb(255 255 255 / 0.03))
   region.line = light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.24))
   edge.line = light-dark(#8e8e96, #7c7c84)
+  code.line = light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06))
   float.fill = light-dark(#ffffff, #2c2c2e)
   mark = light-dark(#a8380a, #ff7a45)
   mark.soft = light-dark(rgb(168 56 10 / 0.4), rgb(255 122 69 / 0.5))
