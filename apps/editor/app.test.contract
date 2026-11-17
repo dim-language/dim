@@ -1,0 +1,123 @@
+test "the shop map shows its containers"
+  size 1440x1000
+  clock data
+  expect tree has "box-shop.api"
+  expect tree has "box-shop.db"
+  expect text "status" == "Tidak ada masalah"
+
+test "a broken reference shows an error and keeps the last map"
+  size 1440x1000
+  tap "file-main.dim"
+  clock data
+  type "code" "x: customer -> nowhere;"
+  clock data
+  expect state map.ok == false
+  expect state errors >= 1
+  expect tree has "box-shop.api"
+
+test "right-click, then Show in code, selects the box and its file"
+  size 1440x1000
+  clock data
+  tap "box-shop.db" contextmenu
+  tap "menu-code"
+  clock data
+  expect state selected == "shop.db"
+  expect state file == "shop.dim"
+
+test "zooming out shows only systems, zooming in opens down to the code"
+  size 1440x1000
+  clock data
+  tap "zoom-out"
+  tap "zoom-out"
+  clock data
+  expect tree missing "box-shop.api"
+  expect text "level" == "Sistem"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "flow-checkout"
+  clock data
+  expect tree has "box-shop.api.checkout.route"
+  expect state flow == "checkout"
+
+test "a new file is imported from the entry"
+  size 1440x1000
+  clock data
+  tap "file-new"
+  clock data
+  expect tree has "file-baru.dim"
+  expect tree missing "unused-baru.dim"
+  expect state file == "baru.dim"
+
+test "rename rewrites the imports that name the file"
+  size 1440x1000
+  clock data
+  tap "file-shop.dim"
+  tap "file-menu"
+  tap "menu-rename"
+  type "rename-input" "toko"
+  tap "rename-ok"
+  clock data
+  expect tree has "file-toko.dim"
+  expect tree missing "file-shop.dim"
+  expect tree missing "unused-toko.dim"
+  expect text "status" == "Tidak ada masalah"
+
+test "delete drops the import, and undo brings both back"
+  size 1440x1000
+  clock data
+  tap "file-payment.dim"
+  tap "file-menu"
+  tap "menu-delete"
+  tap "delete-ok"
+  clock data
+  expect tree missing "file-payment.dim"
+  expect tree has "undo-note"
+  tap "undo"
+  clock data
+  expect tree has "file-payment.dim"
+  expect tree missing "undo-note"
+  expect text "status" == "Tidak ada masalah"
+
+test "the entry can move to another file"
+  size 1440x1000
+  clock data
+  tap "file-to-be.dim"
+  tap "file-menu"
+  tap "menu-entry"
+  clock data
+  expect tree has "entry-to-be.dim"
+  expect tree missing "entry-main.dim"
+
+test "a folder opens with its dim files, and unsaved edits are asked about"
+  size 1440x1000
+  clock data
+  tap "open"
+  pick "open-file" "test/kecil"
+  clock data
+  expect text "project-name" == "kecil"
+  expect tree has "file-main.dim"
+  expect tree has "file-lain.dim"
+  expect tree missing "file-catatan.txt"
+  expect tree has "box-toko"
+  tap "file-lain.dim"
+  type "code" "system toko \"Toko Baru\";"
+  clock data
+  expect tree has "dirty-lain.dim"
+  expect state view.unsaved == true
+  tap "open-local"
+  tap "unsaved-discard"
+  clock data
+  expect text "project-name" == "Proyek lokal"
+
+test "local edits are kept across a relaunch"
+  size 1440x1000
+  clock data
+  tap "file-payment.dim"
+  type "code" "system payment \"Gerbang\";"
+  clock data
+  reload
+  clock data
+  tap "file-payment.dim"
+  expect text "code" == "system payment \"Gerbang\";"

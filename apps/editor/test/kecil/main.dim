@@ -1,0 +1,7 @@
+// Contoh kecil untuk tes app.test.contract: dua file, satu meng-import yang lain.
+
+import "lain.dim";
+
+person pelanggan "Pelanggan";
+
+pelanggan -> toko "Belanja";

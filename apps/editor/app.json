@@ -1,0 +1,52 @@
+{
+  "host": {
+    "web": {},
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 1440,
+        "height": 940
+      }
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "macos": "0"
+    }
+  },
+  "$schema": "../../../../../../../Users/tsanyqudsi/src/exact/scripts/app.schema.json",
+  "name": "dim",
+  "short_name": "dim",
+  "id": "dev.dim.editor",
+  "start_url": "/",
+  "display": "standalone",
+  "file_handlers": [
+    {
+      "action": "/",
+      "name": "Model dim",
+      "accept": {
+        "text/x-dim": [
+          ".dim"
+        ]
+      }
+    },
+    {
+      "action": "/",
+      "name": "Folder",
+      "accept": {
+        "inode/directory": []
+      }
+    }
+  ],
+  "app": {
+    "id": "dev.dim.editor",
+    "name": "dim"
+  },
+  "rust": {
+    "data": {
+      "crate": "dim-editor-data",
+      "type": "dim_editor_data::DimEditor"
+    }
+  }
+}

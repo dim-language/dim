@@ -14,6 +14,7 @@ Bahasa untuk mendeskripsikan arsitektur software sebagai satu model hierarkis ya
 | `apps/docs` | situs dokumentasi (Astro + Starlight), termasuk spesifikasi bahasa |
 | `apps/web-editor` | editor web (Vite + CodeMirror 6): tulis `.dim` di kiri, peta zoom langsung di kanan |
 | `apps/mac` | app macOS (gpui-ce): buka file `.dim`, lihat peta zoom-nya, peta ikut berubah saat file disimpan |
+| `apps/editor` | editor baru di [Exact](https://github.com/expo/exact): satu app untuk web dan macOS, dengan `dim` dan `dim-map` sebagai data Rust. Sedang dibangun untuk menggantikan `apps/web-editor` dan `apps/mac`; yang belum pindah ada di [apps/editor/RENCANA.md](apps/editor/RENCANA.md) |
 | `examples/shop/` | contoh model multi-file: `main.dim` dan turunannya `to-be.dim` (juga dikompilasi di test, dan dimuat editor web saat pertama dibuka) |
 
 ## Setup
@@ -42,7 +43,12 @@ moon run web-editor:dev               # editor web di http://localhost:5173
 moon run web-editor:build             # build statis ke apps/web-editor/dist
 moon run mac:dev                      # app Mac dengan examples/shop/main.dim
 moon run mac:bundle                   # target/release/dim.app
+moon run editor:dev                   # editor Exact versi web, dibangun ulang tiap simpan
+moon run editor:mac                   # editor Exact versi macOS
+moon run editor:test-web              # tes app.test.contract di web (juga: editor:test-mac)
 ```
+
+`apps/editor` memakai checkout Exact di `~/src/exact` (variabel `EXACT` menggantinya), dan tes web-nya butuh `CHROME` berisi path ke Chrome atau Edge.
 
 Tautan "Dokumentasi" di editor hanya tampil kalau `VITE_DOCS_URL` diisi, misalnya `VITE_DOCS_URL=https://docs.example.com moon run web-editor:build`.
 
