@@ -1,6 +1,6 @@
 # dim language
 
-**dim** (*Diagram In Markup*) adalah bahasa teks untuk menulis arsitektur software sebagai **satu model yang bisa di-zoom**, mulai dari orang dan sistem sampai fungsi di dalam kode. Konsepnya diambil dari [C4 model](https://c4model.com). Bedanya, keempat level C4 ada di satu model, bukan digambar sebagai diagram terpisah.
+**dim** (*Diagram In Markup*) is a text language for describing software architecture as **one model you can zoom**, from the people and systems at the top down to the functions in your code. It borrows its levels from the [C4 model](https://c4model.com), but all four C4 levels live in a single model instead of separate diagrams.
 
 ```dim
 person customer "Customer";
@@ -16,41 +16,41 @@ system shop "Online Shop" {
   container db "Postgres" { shape database }
 }
 
-customer -> shop.web "Belanja";
+customer -> shop.web "Shops";
 shop.web -> shop.api "POST /orders" { op call; data push "Order"; data pull "OrderId" }
 shop.api.orders.save -> shop.db "INSERT orders" { op write; data "Order" }
 ```
 
-Relasi terakhir ditulis dari fungsi `save_order()`. Kalau peta di-zoom out sampai level container, relasi itu tampil sebagai `api → db`. Kalau di-zoom out sampai level sistem, ia masuk ke dalam kotak `shop`. Panah di level atas tidak pernah ditulis, karena semuanya dihitung dari relasi yang lebih detail.
+The last relation starts at the `save_order()` function. When the map is zoomed out to containers, it shows up as `api → db`. Zoomed out to systems, it disappears inside the `shop` box. Arrows at higher levels are never written by hand: dim derives them from the more detailed relations.
 
-## Ide dasarnya
+## Core ideas
 
-- **Satu model untuk semua level.** `system`, `container`, `component`, dan `code` ditulis bersarang dalam satu model, dan peta bisa dibuka atau ditutup di level mana pun.
-- **Relasi ditulis di level paling detail yang kamu tahu.** Kalau baru tahu container-nya, tulis dari container. Kalau sudah tahu fungsinya, tulis dari fungsi. Level di atasnya diturunkan otomatis, jadi diagram level tinggi tidak bisa basi atau bertentangan dengan detailnya.
-- **Panah dan data dicatat terpisah.** Arah panah menunjukkan siapa yang memulai interaksi. Data yang mengalir ditulis dengan `data push` atau `data pull`, jadi `api -> db { op read }` tetap ditulis dari `api` walaupun datanya mengalir dari `db`.
-- **Teks biasa.** Model bisa di-diff, di-review di pull request, dan dicek di CI dengan `dim check`. Typo pada atribut atau path langsung jadi error, bukan kotak yang diam-diam salah.
+- **One model for every level.** `system`, `container`, `component`, and `code` nest inside one model, and the map can be opened or closed at any level.
+- **Write each relation at the most detailed level you know.** If you only know the container, write it from the container. Once you know the function, write it from the function. Higher levels are derived, so they can't go stale or contradict the details.
+- **Arrows and data are recorded separately.** An arrow points from whoever starts the interaction. What flows is written with `data push` or `data pull`, so `api -> db { op read }` points from `api` even though the data flows out of `db`.
+- **Plain text.** A model can be diffed, reviewed in a pull request, and checked in CI with `dim check`. A typo in an attribute or a path is an error, not a box that is quietly wrong.
 
-## Yang bisa ditulis
+## What you can write
 
 | | |
 |---|---|
-| Elemen | `person`, `system`, `container`, `component`, `code`, dengan `description`, `tech`, `tags`, `shape`, `external`, `ui` |
-| Relasi | `op` (`call`, `read`, `write`, `publish`, `subscribe`, `extends`, `implements`, …) dan `data push`/`pull` |
-| Level kode | class, interface, function, method, field, lengkap dengan parameter, nilai kembali, dan error |
-| Endpoint HTTP | method dan path, `auth`, `rate`, input, dan respons, diwariskan dari container dan controller |
-| Alur | urutan relasi sebagai user journey, yang bisa disorot di setiap level zoom |
-| Komposisi file | `import` dan `extend` untuk memecah model, serta `amends` dan `remove` untuk model turunan (mis. arsitektur *to-be*) |
+| Elements | `person`, `system`, `container`, `component`, `code`, with `description`, `tech`, `tags`, `shape`, `external`, `ui` |
+| Relations | `op` (`call`, `read`, `write`, `publish`, `subscribe`, `extends`, `implements`, …) and `data push`/`pull` |
+| Code level | classes, interfaces, functions, methods, and fields, with parameters, return values, and errors |
+| HTTP endpoints | method and path, `auth`, `rate`, inputs, and responses, inherited from containers and controllers |
+| Flows | a sequence of relations as a user journey, highlighted at every zoom level |
+| File composition | `import` and `extend` to split a model, `amends` and `remove` for derived models (e.g. a *to-be* architecture) |
 
-## Mulai
+## Getting started
 
-Dokumentasi bahasanya ada di [`apps/docs`](apps/docs/src/content/docs), dan bisa dijalankan dengan `moon run docs:dev`:
+The language documentation lives in [`apps/docs`](apps/docs/src/content/docs) and is written in Indonesian. Run it with `moon run docs:dev`.
 
-- [Apa itu dim](apps/docs/src/content/docs/mulai/apa-itu-dim.md)
-- [Model pertama](apps/docs/src/content/docs/mulai/index.md)
-- [Cara memodelkan sistem](apps/docs/src/content/docs/menulis/memodelkan.md)
-- [Spesifikasi bahasa](apps/docs/src/content/docs/referensi/spesifikasi.md)
+- [What dim is](apps/docs/src/content/docs/mulai/apa-itu-dim.md)
+- [Your first model](apps/docs/src/content/docs/mulai/index.md)
+- [Modeling a system](apps/docs/src/content/docs/menulis/memodelkan.md)
+- [Language specification](apps/docs/src/content/docs/referensi/spesifikasi.md)
 
-CLI `dim` memvalidasi model dan menghasilkan model JSON-nya. CLI ini butuh [Rust](https://rustup.rs):
+The `dim` CLI validates a model and prints it as JSON. It needs [Rust](https://rustup.rs):
 
 ```bash
 cargo install --git https://github.com/a-man-called-q/dim dim-cli
@@ -64,58 +64,58 @@ dim check model.dim
 dim parse model.dim > model.json
 ```
 
-Contoh model multi-file ada di [`examples/shop`](examples/shop).
+A multi-file example model is in [`examples/shop`](examples/shop).
 
 ## Status
 
-- **Bahasa v0.4**: parser, CLI, dan dokumentasi.
-- **Spesifikasi v0.5**: masih draf, belum diimplementasikan. Isinya deklarasi versi, `this`, `source`, rujukan tipe, `unset`, dan bentuk kanonik.
-- **Editor**: [`apps/editor`](apps/editor) sedang dibangun di [Exact](https://github.com/expo/exact), untuk web dan macOS. Rencananya ada di [RENCANA.md](apps/editor/RENCANA.md).
+- **Language v0.4**: parser, CLI, and documentation.
+- **Specification v0.5**: a draft, not implemented yet. It adds a version declaration, `this`, `source`, type references, `unset`, and a canonical text form.
+- **Editor**: [`apps/editor`](apps/editor) is being built on [Exact](https://github.com/expo/exact), for the web and macOS. Its plan is in [RENCANA.md](apps/editor/RENCANA.md).
 
-## Mengembangkan repo ini
+## Developing this repo
 
-| Path | Isi |
+| Path | Contents |
 |---|---|
-| `crates/dim` | library: lexer, parser, analisis, output JSON |
-| `crates/dim-cli` | binary `dim` |
-| `crates/dim-wasm` | compiler dim untuk WebAssembly, dipakai editor web |
-| `crates/dim-map` | peta zoom di Rust: lifting relasi, layout, bentuk panah (padanan `packages/zoom-map`) |
-| `crates/dim-edit` | edit lewat peta: menulis ulang teks `.dim` untuk menambah, mengganti nama, memindah, dan menghapus elemen dan relasi |
-| `packages/zoom-map` | peta zoom (model, layout, render, controller, CSS), dipakai docs dan editor web |
-| `apps/docs` | situs dokumentasi bahasa (Astro + Starlight) |
-| `apps/editor` | editor dim di Exact, untuk web dan macOS |
-| `apps/web-editor` | editor web lama (Vite + CodeMirror), akan digantikan `apps/editor` |
-| `examples/shop/` | contoh model multi-file: `main.dim` dan turunannya `to-be.dim` |
+| `crates/dim` | library: lexer, parser, analysis, JSON output |
+| `crates/dim-cli` | the `dim` binary |
+| `crates/dim-wasm` | the dim compiler for WebAssembly, used by the web editor |
+| `crates/dim-map` | the zoom map in Rust: relation lifting, layout, arrow shapes (counterpart of `packages/zoom-map`) |
+| `crates/dim-edit` | edits on the map: rewrites `.dim` text to add, rename, move, and delete elements and relations |
+| `packages/zoom-map` | the zoom map (model, layout, render, controller, CSS), used by the docs and the web editor |
+| `apps/docs` | the language documentation site (Astro + Starlight) |
+| `apps/editor` | the dim editor on Exact, for the web and macOS |
+| `apps/web-editor` | the old web editor (Vite + CodeMirror), to be replaced by `apps/editor` |
+| `examples/shop/` | a multi-file example model: `main.dim` and its derived `to-be.dim` |
 
 ### Setup
 
-Tool dipin lewat [proto](https://moonrepo.dev/proto) (`.prototools`), dan task dijalankan lewat [moon](https://moonrepo.dev/moon).
+Tools are pinned with [proto](https://moonrepo.dev/proto) (`.prototools`), and tasks run through [moon](https://moonrepo.dev/moon).
 
 ```bash
 proto use
 bun install
-moon setup   # target wasm32-unknown-unknown dan wasm-bindgen-cli untuk crates/dim-wasm
+moon setup   # wasm32-unknown-unknown target and wasm-bindgen-cli for crates/dim-wasm
 ```
 
-Repo ini juga mendaftarkan server MCP [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) di `.mcp.json`, supaya agent AI bisa membaca dokumentasi Astro terbaru saat mengerjakan `apps/docs`.
+The repo also registers the [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) MCP server in `.mcp.json`, so AI agents can read current Astro documentation while working on `apps/docs`.
 
-### Task
+### Tasks
 
 ```bash
-moon run :check :lint :test :format   # semua project
-moon run dim:test                     # satu project
-moon run dim-cli:smoke                # CLI terhadap examples/shop/
-moon run dim-cli:build                # binary release di target/release/dim
-moon run docs:dev                     # situs docs di http://localhost:4321
-moon run docs:build                   # build statis ke apps/docs/dist
-moon run docs:example-json            # data peta zoom dan tabel diff di docs, dari examples/shop/
-moon run dim-wasm:build               # compiler wasm ke apps/web-editor/src/wasm (di-gitignore)
-moon run web-editor:dev               # editor web lama di http://localhost:5173
-moon run editor:dev                   # editor Exact versi web, dibangun ulang tiap simpan
-moon run editor:mac                   # editor Exact versi macOS
-moon run editor:test-web              # tes app.test.contract di web (juga: editor:test-mac)
+moon run :check :lint :test :format   # every project
+moon run dim:test                     # one project
+moon run dim-cli:smoke                # the CLI against examples/shop/
+moon run dim-cli:build                # release binary at target/release/dim
+moon run docs:dev                     # docs site at http://localhost:4321
+moon run docs:build                   # static build to apps/docs/dist
+moon run docs:example-json            # zoom map and diff data for the docs, from examples/shop/
+moon run dim-wasm:build               # wasm compiler to apps/web-editor/src/wasm (gitignored)
+moon run web-editor:dev               # old web editor at http://localhost:5173
+moon run editor:dev                   # Exact editor for the web, rebuilt on every save
+moon run editor:mac                   # Exact editor for macOS
+moon run editor:test-web              # app.test.contract tests on the web (also: editor:test-mac)
 ```
 
-`apps/editor` memakai checkout Exact di `~/src/exact` (variabel `EXACT` menggantinya), dan tes web-nya butuh `CHROME` berisi path ke Chrome atau Edge.
+`apps/editor` uses an Exact checkout at `~/src/exact` (override it with `EXACT`). Its web tests need `CHROME` set to the path of Chrome or Edge.
 
-Tautan "Dokumentasi" di editor web lama hanya tampil kalau `VITE_DOCS_URL` diisi, misalnya `VITE_DOCS_URL=https://docs.example.com moon run web-editor:build`.
+The "Dokumentasi" link in the old web editor only shows when `VITE_DOCS_URL` is set, for example `VITE_DOCS_URL=https://docs.example.com moon run web-editor:build`.
