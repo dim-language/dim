@@ -4,3 +4,4 @@
 node_modules/
 # Hasil `moon run dim-wasm:build`.
 /apps/web-editor/src/wasm/
+.DS_Store
