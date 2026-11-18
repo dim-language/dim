@@ -7,6 +7,7 @@
 //! that (hysteresis), so a pinch that stops on the line does not flicker.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use dim::diag::Severity;
 use dim::load::MemLoader;
@@ -507,35 +508,19 @@ fn is_keyword(word: &str) -> bool {
         .any(|list| list.contains(&word))
 }
 
+/// The language's attributes and named values, gathered once from `dim::vocab`.
+static ATTRIBUTES: LazyLock<Vec<&'static str>> = LazyLock::new(vocab::attributes);
+static VALUES: LazyLock<Vec<&'static str>> = LazyLock::new(vocab::values);
+
 /// An attribute: an element's, a relation's, a flow's, a `code` element's, and an endpoint's and its scope's.
 fn is_attribute(word: &str) -> bool {
-    [
-        vocab::ELEMENT_ATTRS,
-        vocab::RELATION_ATTRS,
-        vocab::FLOW_ATTRS,
-        vocab::CODE_ATTRS,
-        vocab::ENDPOINT_ATTRS,
-        vocab::SCOPE_ATTRS,
-    ]
-    .iter()
-    .any(|list| list.contains(&word))
+    ATTRIBUTES.contains(&word)
 }
 
 /// A value the language names: a relation's `op`, a data direction, a shape, a code form, a visibility, an
 /// HTTP method or an auth scheme (except `none` and `cookie`, which read as plain words).
 fn is_constant(word: &str) -> bool {
-    [
-        vocab::INTERACTION_OPS,
-        vocab::STRUCTURAL_OPS,
-        vocab::DATA_DIRS,
-        vocab::KNOWN_SHAPES,
-        vocab::KNOWN_FORMS,
-        vocab::VISIBILITIES,
-        vocab::METHODS,
-    ]
-    .iter()
-    .any(|list| list.contains(&word))
-        || (vocab::AUTH_SCHEMES.contains(&word) && word != "none" && word != "cookie")
+    VALUES.contains(&word) && word != "none" && word != "cookie"
 }
 
 /// Colour runs for the code field, the same categories as the web editor's CodeMirror mode and the docs'

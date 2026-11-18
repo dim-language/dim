@@ -5,7 +5,26 @@ import starlight from '@astrojs/starlight';
 import { ExpressiveCodeTheme } from '@astrojs/starlight/expressive-code';
 import { darkTheme, lightTheme } from './src/code/themes.mjs';
 
-const dimGrammar = JSON.parse(readFileSync(new URL('./src/code/dim.tmLanguage.json', import.meta.url), 'utf-8'));
+// Grammar dim untuk Shiki. Daftar katanya (`{{kinds}}`, `{{attributes}}`, …) diisi dari kosakata compiler,
+// crates/dim/vocab.json, supaya warna di docs tidak tertinggal dari bahasa.
+const vocab = JSON.parse(readFileSync(new URL('../../crates/dim/vocab.json', import.meta.url), 'utf-8'));
+const words = {
+	kinds: vocab.kinds,
+	ruleKeywords: vocab.ruleKeywords,
+	attributes: vocab.attributes,
+	// `none` dan `cookie` (skema auth) dibiarkan polos; `cookie` sudah berwarna sebagai atribut endpoint.
+	values: vocab.values.filter((/** @type {string} */ w) => w !== 'none' && w !== 'cookie'),
+};
+const grammarText = readFileSync(new URL('./src/code/dim.tmLanguage.json', import.meta.url), 'utf-8');
+const dimGrammar = JSON.parse(grammarText, (key, value) =>
+	typeof value === 'string' && key !== 'comment'
+		? value.replace(/\{\{(\w+)\}\}/g, (_, name) => {
+				const list = words[/** @type {keyof typeof words} */ (name)];
+				if (!list) throw new Error(`dim.tmLanguage.json: daftar {{${name}}} tidak dikenal`);
+				return list.join('|');
+			})
+		: value,
+);
 
 // https://astro.build/config
 export default defineConfig({

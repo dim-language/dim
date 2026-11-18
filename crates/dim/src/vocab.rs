@@ -24,3 +24,55 @@ pub const INTERACTION_OPS: &[&str] = &["use", "call", "read", "write", "publish"
 pub const STRUCTURAL_OPS: &[&str] = &["extends", "implements", "owns", "refers"];
 /// Arah `data` di relasi (SPEC §6.3): `data push "Order"`, `data pull "OrderId"`.
 pub const DATA_DIRS: &[&str] = &["push", "pull"];
+
+/// Semua atribut yang dikenal, di elemen, relasi, flow, `code`, dan endpoint, tanpa duplikat.
+pub fn attributes() -> Vec<&'static str> {
+    union(&[
+        ELEMENT_ATTRS,
+        RELATION_ATTRS,
+        FLOW_ATTRS,
+        CODE_ATTRS,
+        ENDPOINT_ATTRS,
+        SCOPE_ATTRS,
+    ])
+}
+
+/// Semua nilai yang dinamai bahasa: `op`, arah `data`, `shape`, `form`, `visibility`, method HTTP, dan skema
+/// `auth`, tanpa duplikat.
+pub fn values() -> Vec<&'static str> {
+    union(&[
+        INTERACTION_OPS,
+        STRUCTURAL_OPS,
+        DATA_DIRS,
+        KNOWN_SHAPES,
+        KNOWN_FORMS,
+        VISIBILITIES,
+        METHODS,
+        AUTH_SCHEMES,
+    ])
+}
+
+fn union(lists: &[&[&'static str]]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for w in lists.iter().flat_map(|l| l.iter()) {
+        if !out.contains(w) {
+            out.push(w);
+        }
+    }
+    out
+}
+
+/// Kosakata ini sebagai JSON, untuk pewarnaan sintaks di luar Rust: grammar TextMate docs dan editor web
+/// lama. Disimpan di `crates/dim/vocab.json`; `tests/vocab.rs` memastikan file itu tidak basi.
+pub fn to_json() -> String {
+    let kinds: Vec<&str> = KINDS.iter().map(|k| k.as_str()).collect();
+    let v = serde_json::json!({
+        "kinds": kinds,
+        "statementKeywords": STATEMENT_KEYWORDS,
+        "futureKeywords": FUTURE_KEYWORDS,
+        "ruleKeywords": RULE_KEYWORDS,
+        "attributes": attributes(),
+        "values": values(),
+    });
+    serde_json::to_string_pretty(&v).unwrap() + "\n"
+}

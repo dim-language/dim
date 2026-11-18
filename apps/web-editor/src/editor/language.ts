@@ -3,6 +3,7 @@
 
 import { StreamLanguage, type StringStream } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
+import vocab from '../../../../crates/dim/vocab.json';
 
 interface State {
 	/** Sedang di dalam komentar blok atau string multi-baris yang belum ditutup. */
@@ -11,63 +12,12 @@ interface State {
 	defining: boolean;
 }
 
-const KINDS = new Set(['person', 'system', 'container', 'component', 'code']);
-const KEYWORDS = new Set(['import', 'amends', 'extend', 'remove', 'this', 'forbid', 'require', 'allow']);
-const ATTRIBUTES = new Set([
-	'description',
-	'tech',
-	'tags',
-	'shape',
-	'external',
-	'ui',
-	'op',
-	'data',
-	'form',
-	'visibility',
-	'static',
-	'abstract',
-	'async',
-	'type',
-	'param',
-	'returns',
-	'throws',
-	'step',
-]);
-const CONSTANTS = new Set([
-	'use',
-	'call',
-	'read',
-	'write',
-	'publish',
-	'subscribe',
-	'extends',
-	'implements',
-	'owns',
-	'refers',
-	'push',
-	'pull',
-	'box',
-	'person',
-	'database',
-	'queue',
-	'browser',
-	'mobile',
-	'folder',
-	'cylinder',
-	'module',
-	'class',
-	'interface',
-	'struct',
-	'enum',
-	'trait',
-	'function',
-	'method',
-	'field',
-	'public',
-	'private',
-	'protected',
-	'internal',
-]);
+// Daftar kata diambil dari `dim::vocab` lewat crates/dim/vocab.json, jadi ikut berubah bersama compiler.
+const KINDS = new Set(vocab.kinds);
+const KEYWORDS = new Set([...vocab.statementKeywords, ...vocab.futureKeywords, ...vocab.ruleKeywords]);
+const ATTRIBUTES = new Set(vocab.attributes);
+// `none` dan `cookie` (skema auth) dibiarkan polos; `cookie` sudah berwarna sebagai atribut endpoint.
+const CONSTANTS = new Set(vocab.values.filter((w) => w !== 'none' && w !== 'cookie'));
 
 /** Isi string sampai penutup. Mengembalikan true kalau penutupnya ketemu. */
 function readString(stream: StringStream, triple: boolean): boolean {

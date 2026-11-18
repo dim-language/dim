@@ -2,6 +2,7 @@
   "name": "dim",
   "displayName": "dim",
   "scopeName": "source.dim",
+  "comment": "{{kinds}}, {{ruleKeywords}}, {{attributes}}, dan {{values}} diisi dari crates/dim/vocab.json oleh astro.config.mjs",
   "fileTypes": [
     "dim"
   ],
@@ -70,7 +71,7 @@
       "patterns": [
         {
           "comment": "Deklarasi elemen: <kind> <id>",
-          "match": "\\b(person|system|container|component|code)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "match": "\\b({{kinds}})\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
               "name": "storage.type.kind.dim"
@@ -114,7 +115,7 @@
         },
         {
           "comment": "Statement di dalam rule; tidak dianggap keyword kalau dipakai sebagai nama elemen di path",
-          "match": "\\b(forbid|require|allow)\\b(?!\\s*(->|\\.|:))",
+          "match": "\\b({{ruleKeywords}})\\b(?!\\s*(->|\\.|:))",
           "name": "keyword.control.rule.dim"
         },
         {
@@ -141,12 +142,12 @@
         },
         {
           "comment": "Atribut yang dikenal, kecuali kalau dipakai sebagai nama elemen di path",
-          "match": "\\b(description|tech|tags|shape|external|ui|op|data|form|visibility|static|abstract|async|type|param|returns|throws|step|http|query|header|cookie|body|status|sets|auth|rate|prefix)\\b(?!\\s*(->|\\.|:))",
+          "match": "\\b({{attributes}})\\b(?!\\s*(->|\\.|:))",
           "name": "variable.other.property.dim"
         },
         {
-          "comment": "Nilai op, arah data, dan shape yang dikenal",
-          "match": "\\b(use|call|read|write|publish|subscribe|extends|implements|owns|refers|push|pull|box|person|database|queue|browser|mobile|folder|cylinder|module|class|interface|struct|enum|trait|function|method|field|endpoint|public|private|protected|internal|GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|bearer|basic|apikey)\\b(?!\\s*(->|\\.|:))",
+          "comment": "Nilai yang dikenal: op, arah data, shape, form, visibility, method HTTP, dan skema auth (kecuali none dan cookie)",
+          "match": "\\b({{values}})\\b(?!\\s*(->|\\.|:))",
           "name": "constant.language.dim"
         },
         {

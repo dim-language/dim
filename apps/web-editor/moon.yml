@@ -16,6 +16,7 @@ fileGroups:
     - 'package.json'
     - '/packages/zoom-map/src/**/*'
     - '/examples/shop/**/*'
+    - '/crates/dim/vocab.json'
 tasks:
   # Compiler wasm di src/wasm/ dihasilkan dim-wasm:build (di-gitignore), jadi semua task bergantung padanya.
   dev:

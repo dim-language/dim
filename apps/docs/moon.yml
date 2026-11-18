@@ -13,6 +13,7 @@ fileGroups:
     - 'tsconfig.json'
     - 'package.json'
     - '/packages/zoom-map/src/**/*'
+    - '/crates/dim/vocab.json'
 tasks:
   # Data demo di docs dihasilkan oleh parser asli dari examples/shop/.
   example-json:
