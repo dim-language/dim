@@ -40,6 +40,7 @@ The last relation starts at the `save_order()` function. When the map is zoomed 
 | HTTP endpoints | method and path, `auth`, `rate`, inputs, and responses, inherited from containers and controllers |
 | Flows | a sequence of relations as a user journey, highlighted at every zoom level |
 | File composition | `import` and `extend` to split a model, `amends` and `remove` for derived models (e.g. a *to-be* architecture) |
+| Rules | architecture rules checked by `dim check`: `forbid` a relation, a data flow, or a cycle, `require` attributes on relations, and `allow` exceptions with a reason |
 
 ## Getting started
 
@@ -64,12 +65,16 @@ dim check model.dim
 dim parse model.dim > model.json
 ```
 
-A multi-file example model is in [`examples/shop`](examples/shop).
+A multi-file example model is in [`examples/shop`](examples/shop), with its architecture rules in [`rules.dim`](examples/shop/rules.dim):
+
+```bash
+dim check examples/shop/rules.dim
+```
 
 ## Status
 
 - **Language v0.4**: parser, CLI, and documentation.
-- **Specification v0.5**: a draft, not implemented yet. It adds a version declaration, `this`, `source`, type references, `unset`, and a canonical text form.
+- **Specification v0.5**: a draft. It adds a version declaration, `this`, `source`, type references, `unset`, a canonical text form, and architecture rules. Only rules are implemented so far.
 - **Editor**: [`apps/editor`](apps/editor) is being built on [Exact](https://github.com/expo/exact), for the web and macOS. Its plan is in [RENCANA.md](apps/editor/RENCANA.md).
 
 ## Developing this repo
@@ -85,7 +90,7 @@ A multi-file example model is in [`examples/shop`](examples/shop).
 | `apps/docs` | the language documentation site (Astro + Starlight) |
 | `apps/editor` | the dim editor on Exact, for the web and macOS |
 | `apps/web-editor` | the old web editor (Vite + CodeMirror), to be replaced by `apps/editor` |
-| `examples/shop/` | a multi-file example model: `main.dim` and its derived `to-be.dim` |
+| `examples/shop/` | a multi-file example model: `main.dim`, its derived `to-be.dim`, and its rules in `rules.dim` |
 
 ### Setup
 

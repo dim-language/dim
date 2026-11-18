@@ -65,6 +65,7 @@ export default defineConfig({
 						{ slug: 'konsep/endpoint' },
 						{ slug: 'konsep/alur' },
 						{ slug: 'konsep/komposisi' },
+						{ slug: 'konsep/rule' },
 					],
 				},
 				{

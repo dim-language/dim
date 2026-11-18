@@ -7,12 +7,12 @@ import { tags as t } from '@lezer/highlight';
 interface State {
 	/** Sedang di dalam komentar blok atau string multi-baris yang belum ditutup. */
 	inside: 'comment' | 'triple' | null;
-	/** Token sebelumnya adalah jenis elemen atau `flow`: identifier berikutnya adalah nama yang didefinisikan. */
+	/** Token sebelumnya adalah jenis elemen, `flow`, atau `rule`: identifier berikutnya adalah nama yang didefinisikan. */
 	defining: boolean;
 }
 
 const KINDS = new Set(['person', 'system', 'container', 'component', 'code']);
-const KEYWORDS = new Set(['import', 'amends', 'extend', 'remove', 'this']);
+const KEYWORDS = new Set(['import', 'amends', 'extend', 'remove', 'this', 'forbid', 'require', 'allow']);
 const ATTRIBUTES = new Set([
 	'description',
 	'tech',
@@ -141,7 +141,7 @@ export const dimLanguage = StreamLanguage.define<State>({
 			return 'definition';
 		}
 		const path = inPath(stream);
-		if (!path && (KINDS.has(w) || w === 'flow')) {
+		if (!path && (KINDS.has(w) || w === 'flow' || w === 'rule')) {
 			state.defining = true;
 			return 'kind';
 		}
