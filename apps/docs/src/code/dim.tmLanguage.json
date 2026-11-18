@@ -101,6 +101,28 @@
           }
         },
         {
+          "comment": "rule <id> (v0.5)",
+          "match": "\\b(rule)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.rule.dim"
+            },
+            "2": {
+              "name": "entity.name.type.dim"
+            }
+          }
+        },
+        {
+          "comment": "Statement di dalam rule; tidak dianggap keyword kalau dipakai sebagai nama elemen di path",
+          "match": "\\b(forbid|require|allow)\\b(?!\\s*(->|\\.|:))",
+          "name": "keyword.control.rule.dim"
+        },
+        {
+          "comment": "Kata khusus selector rule: not, cycle, dan * sebagai selector semua elemen",
+          "match": "\\b(not|cycle)\\b(?=\\s+(::)?[A-Za-z_*])|\\*(?=\\s*(\\[|->|;|\\{|$))",
+          "name": "keyword.operator.rule.dim"
+        },
+        {
           "comment": "this: awal path (v0.5)",
           "name": "variable.language.this.dim",
           "match": "\\bthis\\b"

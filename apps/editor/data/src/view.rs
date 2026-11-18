@@ -494,7 +494,9 @@ pub fn compile(
 }
 
 const KINDS: &[&str] = &["person", "system", "container", "component", "code"];
-const KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "this"];
+const KEYWORDS: &[&str] = &[
+    "import", "amends", "extend", "remove", "this", "forbid", "require", "allow",
+];
 const ATTRIBUTES: &[&str] = &[
     "description",
     "tech",
@@ -658,7 +660,7 @@ pub fn highlight(text: &str) -> Vec<Span16> {
             if defining {
                 push("def", s, i, &u16_at);
                 defining = false;
-            } else if !path && !prev_dot && (KINDS.contains(&word.as_str()) || word == "flow") {
+            } else if !path && !prev_dot && (KINDS.contains(&word.as_str()) || word == "flow" || word == "rule") {
                 push("kind", s, i, &u16_at);
                 defining = true;
             } else if after.starts_with(':') && !after.starts_with("::") && !prev_dot {

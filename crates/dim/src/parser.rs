@@ -142,6 +142,7 @@ impl Parser<'_> {
                     "extend" => return self.extend(),
                     "remove" => return self.remove(),
                     "flow" => return self.flow(),
+                    "rule" => return self.rule(),
                     _ => {}
                 }
                 if FUTURE_KEYWORDS.contains(&name.as_str()) {
@@ -292,6 +293,171 @@ impl Parser<'_> {
         let body = self.block();
         let span = start.to(self.prev_span());
         Ok((Stmt::Flow(Flow { id, name, body, span }), true))
+    }
+
+    fn arrow(&mut self) -> PResult<()> {
+        if *self.peek() != Tok::Arrow {
+            return Err(self.expected("`->`"));
+        }
+        self.bump();
+        Ok(())
+    }
+
+    /// `rule <id> ["nama"] { … }` (SPEC §15). Isi blok punya grammar sendiri, jadi tidak lewat `items`.
+    fn rule(&mut self) -> PResult<(Stmt, bool)> {
+        let start = self.bump().span;
+        let id = self.ident("id untuk `rule`")?;
+        self.check_not_reserved(&id);
+        let name = self.opt_str();
+        if *self.peek() != Tok::LBrace {
+            return Err(self.expected("`{` berisi `forbid`, `require`, atau `allow`"));
+        }
+        let open = self.bump().span;
+        let mut body = Vec::new();
+        loop {
+            while *self.peek() == Tok::Semi {
+                self.bump();
+            }
+            match self.peek() {
+                Tok::RBrace => {
+                    self.bump();
+                    break;
+                }
+                Tok::Eof => {
+                    self.error(open, "blok tidak ditutup (`}` tidak ditemukan)");
+                    break;
+                }
+                _ => {}
+            }
+            match self.rule_stmt() {
+                Ok((stmt, has_block)) => {
+                    body.push(stmt);
+                    if has_block {
+                        continue;
+                    }
+                    match self.peek() {
+                        Tok::Semi => {
+                            self.bump();
+                        }
+                        Tok::RBrace | Tok::Eof => {}
+                        _ => {
+                            let msg = format!("diharapkan `;` di akhir statement, ketemu {}", self.peek());
+                            let span = self.span();
+                            self.error(span, msg);
+                            self.sync();
+                        }
+                    }
+                }
+                Err(Failed) => self.sync(),
+            }
+        }
+        let span = start.to(self.prev_span());
+        Ok((Stmt::Rule(Rule { id, name, body, span }), true))
+    }
+
+    /// Mengembalikan statement dan apakah statement itu diakhiri blok.
+    fn rule_stmt(&mut self) -> PResult<(RuleStmt, bool)> {
+        let start = self.span();
+        let Tok::Ident(word) = self.peek().clone() else {
+            return Err(self.expected("`forbid`, `require`, `allow`, atau atribut"));
+        };
+        match word.as_str() {
+            "forbid" => {
+                self.bump();
+                let next = self.peek().clone();
+                let after = self.peek2().clone();
+                if next == Tok::Ident("data".into()) && matches!(after, Tok::Str(_)) {
+                    self.bump();
+                    let mut payloads = Vec::new();
+                    while let Some(s) = self.opt_str() {
+                        payloads.push(s);
+                    }
+                    self.arrow()?;
+                    let to = self.selector()?;
+                    let span = start.to(self.prev_span());
+                    return Ok((RuleStmt::ForbidData { payloads, to, span }, false));
+                }
+                if next == Tok::Ident("cycle".into())
+                    && let Tok::Ident(k) = &after
+                    && let Some(kind) = Kind::from_keyword(k)
+                {
+                    self.bump();
+                    self.bump();
+                    let span = start.to(self.prev_span());
+                    return Ok((RuleStmt::ForbidCycle { kind, span }, false));
+                }
+                let from = self.selector()?;
+                self.arrow()?;
+                let to = self.selector()?;
+                let (conds, has_block) = if *self.peek() == Tok::LBrace {
+                    (self.block(), true)
+                } else {
+                    (Vec::new(), false)
+                };
+                let span = start.to(self.prev_span());
+                Ok((RuleStmt::Forbid { from, to, conds, span }, has_block))
+            }
+            "require" => {
+                self.bump();
+                let from = self.selector()?;
+                self.arrow()?;
+                let to = self.selector()?;
+                if *self.peek() != Tok::LBrace {
+                    return Err(self.expected("`{` berisi syarat, mis. `{ tech \"HTTPS\" }`"));
+                }
+                let expect = self.block();
+                let span = start.to(self.prev_span());
+                Ok((RuleStmt::Require { from, to, expect, span }, true))
+            }
+            "allow" => {
+                self.bump();
+                let from = self.path()?;
+                self.arrow()?;
+                let to = self.path()?;
+                let reason = self.opt_str();
+                let span = start.to(self.prev_span());
+                Ok((RuleStmt::Allow { from, to, reason, span }, false))
+            }
+            _ => Ok((RuleStmt::Attribute(self.attribute()), false)),
+        }
+    }
+
+    /// `[not] (path | KIND | *) { "[" filter "]" }`.
+    fn selector(&mut self) -> PResult<Selector> {
+        let start = self.span();
+        let negated = *self.peek() == Tok::Ident("not".into())
+            && matches!(self.peek2(), Tok::Ident(_) | Tok::Star | Tok::ColonColon);
+        if negated {
+            self.bump();
+        }
+        let target = match self.peek().clone() {
+            Tok::Star => Target::Any(self.bump().span),
+            Tok::Ident(k) if Kind::from_keyword(&k).is_some() => {
+                let span = self.bump().span;
+                Target::Kind(Kind::from_keyword(&k).expect("dicek di guard"), span)
+            }
+            Tok::Ident(_) | Tok::ColonColon => Target::Path(self.path()?),
+            _ => return Err(self.expected("selector: path, jenis elemen, atau `*`")),
+        };
+        let mut filters = Vec::new();
+        while *self.peek() == Tok::LBracket {
+            self.bump();
+            if !matches!(self.peek(), Tok::Ident(_)) {
+                return Err(self.expected("nama filter, mis. `ui` atau `shape`"));
+            }
+            filters.push(self.attribute());
+            if *self.peek() != Tok::RBracket {
+                return Err(self.expected("`]`"));
+            }
+            self.bump();
+        }
+        let span = start.to(self.prev_span());
+        Ok(Selector {
+            negated,
+            target,
+            filters,
+            span,
+        })
     }
 
     fn path(&mut self) -> PResult<Path> {
@@ -467,6 +633,71 @@ mod tests {
         assert_eq!(codes("extend shop;"), vec!["E001"]);
         assert_eq!(codes("flow f;"), vec!["E001"]);
         assert_eq!(codes("flow import { }"), vec!["E003"]);
+    }
+
+    #[test]
+    fn rule_statement() {
+        let s = ok(r#"rule r "Nama" {
+            description "x";
+            forbid not shop.api -> container[shape database][tags "ops"] { op write };
+            forbid data "Order" "Card" -> system[external];
+            forbid cycle container;
+            require * -> ::payment { tech "HTTPS" }
+            allow shop.reports -> shop.db "alasan"
+        }"#);
+        let Stmt::Rule(r) = &s[0] else { panic!() };
+        assert_eq!(r.id.name, "r");
+        assert_eq!(r.body.len(), 6);
+        let RuleStmt::Forbid { from, to, conds, .. } = &r.body[1] else {
+            panic!()
+        };
+        assert!(from.negated);
+        assert!(matches!(&from.target, Target::Path(p) if p.display() == "shop.api"));
+        assert!(matches!(to.target, Target::Kind(Kind::Container, _)));
+        assert_eq!(to.filters.len(), 2);
+        assert_eq!(conds.len(), 1);
+        assert!(matches!(&r.body[2], RuleStmt::ForbidData { payloads, .. } if payloads.len() == 2));
+        assert!(matches!(
+            r.body[3],
+            RuleStmt::ForbidCycle {
+                kind: Kind::Container,
+                ..
+            }
+        ));
+        assert!(matches!(&r.body[4], RuleStmt::Require { from, .. } if matches!(from.target, Target::Any(_))));
+        assert!(matches!(&r.body[5], RuleStmt::Allow { reason: Some(_), .. }));
+    }
+
+    #[test]
+    fn rule_contextual_words_stay_paths() {
+        // `data`, `cycle`, dan `not` tetap bisa jadi nama elemen di selector.
+        let s = ok("rule r { forbid data -> cycle; forbid not -> x; forbid not not -> x }");
+        let Stmt::Rule(r) = &s[0] else { panic!() };
+        let RuleStmt::Forbid { from, to, .. } = &r.body[0] else {
+            panic!()
+        };
+        assert!(matches!(&from.target, Target::Path(p) if p.display() == "data"));
+        assert!(matches!(&to.target, Target::Path(p) if p.display() == "cycle"));
+        let RuleStmt::Forbid { from, .. } = &r.body[1] else {
+            panic!()
+        };
+        assert!(!from.negated);
+        let RuleStmt::Forbid { from, .. } = &r.body[2] else {
+            panic!()
+        };
+        assert!(from.negated && matches!(&from.target, Target::Path(p) if p.display() == "not"));
+    }
+
+    #[test]
+    fn rule_syntax_errors() {
+        assert_eq!(codes("rule r;"), vec!["E001"]);
+        assert_eq!(codes("rule r { require a -> b; }"), vec!["E001"]);
+        assert_eq!(codes("rule r { forbid a b; forbid a -> b }"), vec!["E001"]);
+        assert_eq!(codes("rule r { forbid a -> [ui] }"), vec!["E001"]);
+        assert_eq!(codes("rule r { forbid a -> b[ui }"), vec!["E001"]);
+        assert_eq!(codes("container rule;"), vec!["E003"]);
+        // `*` dan `[` di luar rule tetap salah sintaks.
+        assert_eq!(codes("a -> *;"), vec!["E001"]);
     }
 
     #[test]

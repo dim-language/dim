@@ -1,0 +1,27 @@
+// Rule arsitektur untuk model toko online (SPEC §15).
+// File ini dipegang manusia; perubahan model tidak boleh melanggarnya.
+// Jalankan: dim check examples/shop/rules.dim
+
+import "main.dim";
+
+rule db_lewat_api "Database hanya disentuh lewat API" {
+  description "Semua akses ke Postgres lewat container API supaya skema bisa diubah di satu tempat.";
+  forbid not shop.api -> shop.db;
+  allow shop.reports -> shop.db "Skrip lama; diganti endpoint laporan di to-be.dim";
+}
+
+rule ui_tidak_ke_db "UI tidak bicara langsung ke database" {
+  forbid container[ui] -> *[shape database];
+}
+
+rule order_tetap_di_dalam "Data Order tidak keluar ke sistem pihak ketiga" {
+  forbid data "Order" -> *[external];
+}
+
+rule eksternal_pakai_https "Panggilan ke sistem pihak ketiga wajib HTTPS" {
+  require * -> *[external] { tech "HTTPS" }
+}
+
+rule tanpa_siklus "Tidak ada ketergantungan melingkar antar-container" {
+  forbid cycle container;
+}

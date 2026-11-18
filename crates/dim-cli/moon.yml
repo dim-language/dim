@@ -12,8 +12,8 @@ tasks:
     outputs:
       - '/target/release/dim'
   smoke:
-    # Jalankan CLI terhadap contoh di root repo: model utama dan turunannya.
-    script: 'cargo run -q -p dim-cli -- check ../../examples/shop/main.dim && cargo run -q -p dim-cli -- check ../../examples/shop/to-be.dim'
+    # Jalankan CLI terhadap contoh di root repo: model utama, turunannya, dan rule-nya.
+    script: 'cargo run -q -p dim-cli -- check ../../examples/shop/main.dim && cargo run -q -p dim-cli -- check ../../examples/shop/to-be.dim && cargo run -q -p dim-cli -- check ../../examples/shop/rules.dim'
     inputs:
       - '@group(sources)'
       - '/examples/**/*'

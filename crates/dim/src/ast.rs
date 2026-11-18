@@ -33,7 +33,7 @@ impl Kind {
 }
 
 /// Keyword pembuka statement selain jenis elemen (SPEC §3.5).
-pub const STATEMENT_KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "flow"];
+pub const STATEMENT_KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "flow", "rule"];
 /// Keyword yang dicadangkan untuk versi berikutnya.
 pub const FUTURE_KEYWORDS: &[&str] = &["this"];
 
@@ -154,6 +154,71 @@ pub struct Flow {
     pub span: Span,
 }
 
+/// `rule <id> ["nama"] { … }` (SPEC §15).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rule {
+    pub id: Ident,
+    pub name: Option<StrLit>,
+    pub body: Vec<RuleStmt>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum RuleStmt {
+    /// Atribut rule, mis. `description`.
+    Attribute(Attribute),
+    /// `forbid <sel> -> <sel> [{ <kondisi> }]`.
+    Forbid {
+        from: Selector,
+        to: Selector,
+        /// Isi blok kondisi. Validasi menolak selain atribut (E034).
+        conds: Vec<Stmt>,
+        span: Span,
+    },
+    /// `forbid data "<payload>" … -> <sel>`.
+    ForbidData {
+        payloads: Vec<StrLit>,
+        to: Selector,
+        span: Span,
+    },
+    /// `forbid cycle <kind>`.
+    ForbidCycle { kind: Kind, span: Span },
+    /// `require <sel> -> <sel> { <syarat> }`.
+    Require {
+        from: Selector,
+        to: Selector,
+        expect: Vec<Stmt>,
+        span: Span,
+    },
+    /// `allow <path> -> <path> ["alasan"]`.
+    Allow {
+        from: Path,
+        to: Path,
+        reason: Option<StrLit>,
+        span: Span,
+    },
+}
+
+/// Sekumpulan elemen beserta keturunannya, mis. `not shop.api` atau `container[ui]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selector {
+    pub negated: bool,
+    pub target: Target,
+    /// Filter `[ui]`, `[shape database]`, dst., ditulis dengan bentuk atribut.
+    pub filters: Vec<Attribute>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Target {
+    /// Elemen di path ini dan keturunannya.
+    Path(Path),
+    /// Semua elemen dengan jenis ini.
+    Kind(Kind, Span),
+    /// `*`: semua elemen.
+    Any(Span),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Element(Element),
@@ -164,6 +229,7 @@ pub enum Stmt {
     Extend(Extend),
     Remove(Remove),
     Flow(Flow),
+    Rule(Rule),
 }
 
 impl Stmt {
@@ -176,6 +242,7 @@ impl Stmt {
             Stmt::Extend(x) => x.span,
             Stmt::Remove(x) => x.span,
             Stmt::Flow(f) => f.span,
+            Stmt::Rule(r) => r.span,
         }
     }
 }
