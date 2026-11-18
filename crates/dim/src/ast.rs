@@ -30,7 +30,33 @@ impl Kind {
             Kind::Code => "code",
         }
     }
+
+    /// Aturan nesting (SPEC §5.1): apakah elemen berjenis ini boleh berada langsung di dalam `parent`
+    /// (`None`: top-level). Satu-satunya sumber aturan ini; analyzer dan editor sama-sama memakainya.
+    pub fn allowed_in(self, parent: Option<Kind>) -> bool {
+        use Kind::*;
+        match self {
+            Person | System => parent.is_none(),
+            Container => parent == Some(System),
+            Component => matches!(parent, Some(Container | Component)),
+            Code => matches!(parent, Some(Component | Code)),
+        }
+    }
+
+    /// Tempat yang boleh untuk jenis ini, untuk pesan E010.
+    pub fn allowed_place(self) -> &'static str {
+        use Kind::*;
+        match self {
+            Person | System => "top-level",
+            Container => "di dalam `system`",
+            Component => "di dalam `container` atau `component`",
+            Code => "di dalam `component` atau `code`",
+        }
+    }
 }
+
+/// Semua jenis elemen, dari tingkat teratas ke yang paling dalam.
+pub const KINDS: [Kind; 5] = [Kind::System, Kind::Person, Kind::Container, Kind::Component, Kind::Code];
 
 /// Keyword pembuka statement selain jenis elemen (SPEC §3.5).
 pub const STATEMENT_KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "flow", "rule"];

@@ -264,6 +264,24 @@ test "the element menu adds inside, renames and deletes"
   expect tree missing "box-shop.db"
   expect text "status" == "Tidak ada masalah"
 
+test "a component holds a component or code, as the language allows"
+  size 1440x1000
+  clock data
+  tap "pane-struktur"
+  clock data
+  tap "pick-shop.api.checkout"
+  clock data
+  tap "detail-more"
+  tap "menu-add"
+  expect tree has "kind-component"
+  expect tree has "kind-code"
+  tap "kind-component"
+  type "element-name" "Diskon"
+  tap "add-ok"
+  clock data
+  expect state selected == "shop.api.checkout.diskon"
+  expect text "status" == "Tidak ada masalah"
+
 test "moving waits for a destination, and a wrong one is refused with a reason"
   size 1440x1000
   clock data

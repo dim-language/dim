@@ -6,6 +6,7 @@ use super::{Analyzer, FlowEntry, HttpAttrs, KNOWN_SHAPES, NodeData, RelEntry};
 use crate::ast::{Attribute, Element, Kind, Stmt};
 use crate::code::{self, CodeAttrSpans, CodeDetail};
 use crate::http;
+use crate::vocab;
 
 impl<'a> Analyzer<'a, '_> {
     /// Membaca satu blok. Atribut yang sama dua kali di blok yang sama adalah E033.
@@ -109,7 +110,7 @@ impl<'a> Analyzer<'a, '_> {
         let key = a.key.name.as_str();
         let kind = self.nodes[node].kind;
         match key {
-            "description" | "tech" | "tags" | "shape" | "external" | "ui" => {}
+            k if vocab::ELEMENT_ATTRS.contains(&k) => {}
             k if http::ENDPOINT_ATTRS.contains(&k) => {
                 if kind != Kind::Code {
                     return self.error(
@@ -246,22 +247,10 @@ impl<'a> Analyzer<'a, '_> {
 }
 
 fn nesting_error(kind: Kind, parent: Option<Kind>) -> Option<String> {
-    use Kind::*;
-    let ok = match kind {
-        Person | System => parent.is_none(),
-        Container => parent == Some(System),
-        Component => matches!(parent, Some(Container | Component)),
-        Code => matches!(parent, Some(Component | Code)),
-    };
-    if ok {
+    if kind.allowed_in(parent) {
         return None;
     }
-    let allowed = match kind {
-        Person | System => "top-level",
-        Container => "di dalam `system`",
-        Component => "di dalam `container` atau `component`",
-        Code => "di dalam `component` atau `code`",
-    };
+    let allowed = kind.allowed_place();
     let here = match parent {
         None => "top-level".to_string(),
         Some(p) => format!("di dalam `{}`", p.as_str()),

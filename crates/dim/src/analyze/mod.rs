@@ -27,14 +27,8 @@ use crate::code::{CodeAttrSpans, CodeDetail};
 use crate::diag::{Diagnostic, SourceFile, Span};
 use crate::load::Unit;
 use crate::model::{DataFlow, Dir, Edge, Flow, Model, Node, Step, VERSION, span_out};
+use crate::vocab::{INTERACTION_OPS, KNOWN_SHAPES, STRUCTURAL_OPS};
 use http_rules::HttpAttrs;
-
-const KNOWN_SHAPES: &[&str] = &[
-    "box", "person", "database", "queue", "browser", "mobile", "folder", "cylinder",
-];
-const INTERACTION_OPS: &[&str] = &["use", "call", "read", "write", "publish", "subscribe"];
-/// Relasi struktural antar elemen kode (spesifikasi §6.2): tidak punya aliran data.
-const STRUCTURAL_OPS: &[&str] = &["extends", "implements", "owns", "refers"];
 
 /// Bangun model dari AST. Mengembalikan `None` kalau ada error (warning dan pelanggaran rule
 /// tidak menggagalkan).

@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use dim::ast::{KINDS, Kind};
 use dim::load::MemLoader;
 use dim::model::{Edge, Model, SpanOut};
 use dim_map::Tree;
@@ -17,15 +18,21 @@ pub fn within(id: &str, root: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
-/// Jenis elemen yang boleh berada langsung di dalam elemen berjenis `kind` (`None`: tingkat teratas).
-pub fn child_kinds(kind: Option<&str>) -> &'static [&'static str] {
-    match kind {
-        None => &["system", "person"],
-        Some("system") => &["container"],
-        Some("container") => &["component"],
-        Some("component") => &["code"],
-        Some(_) => &[],
-    }
+/// Jenis elemen yang boleh berada langsung di dalam elemen berjenis `kind` (`None`: tingkat teratas), menurut
+/// aturan nesting bahasa ([`Kind::allowed_in`]). Jenis yang tidak dikenal tidak punya anak.
+pub fn child_kinds(kind: Option<&str>) -> Vec<&'static str> {
+    let parent = match kind {
+        None => None,
+        Some(k) => match Kind::from_keyword(k) {
+            Some(k) => Some(k),
+            None => return Vec::new(),
+        },
+    };
+    KINDS
+        .into_iter()
+        .filter(|k| k.allowed_in(parent))
+        .map(Kind::as_str)
+        .collect()
 }
 
 /// Hasil satu edit: isi baru file yang berubah (dihitung dari versi valid), dan apa yang terjadi.
@@ -623,9 +630,14 @@ extend toko.api.order { description \"Pesanan\"; }
     }
 
     fn after(plan: &Plan, valid: &HashMap<String, String>) -> Model {
+        applied(plan, valid).0
+    }
+
+    /// Model dan teks sesudah `plan` ditulis, sebagai dasar edit berikutnya.
+    fn applied(plan: &Plan, valid: &HashMap<String, String>) -> (Model, HashMap<String, String>) {
         let mut texts = valid.clone();
         texts.extend(plan.files.iter().cloned());
-        base(&texts).0
+        base(&texts)
     }
 
     #[test]
@@ -694,6 +706,71 @@ extend toko.api.order { description \"Pesanan\"; }
         assert!(m.edges.iter().any(|e| e.from == "toko.web.order" && e.to == "toko.db"));
         assert!(b.move_element("toko.api", "toko.api.order").is_err());
         assert!(b.move_element("toko.web", "p").is_err());
+    }
+
+    #[test]
+    fn nesting_follows_the_language() {
+        assert_eq!(child_kinds(None), ["system", "person"]);
+        assert_eq!(child_kinds(Some("system")), ["container"]);
+        assert_eq!(child_kinds(Some("container")), ["component"]);
+        assert_eq!(child_kinds(Some("component")), ["component", "code"]);
+        assert_eq!(child_kinds(Some("code")), ["code"]);
+        assert!(child_kinds(Some("person")).is_empty());
+        assert!(child_kinds(Some("box")).is_empty());
+
+        let (model, valid) = base(&files(SHOP));
+        let b = Base {
+            entry: "main.dim",
+            valid: &valid,
+            model: &model,
+        };
+        let plan = b.add_element(Some("toko.api.order"), "component", "Diskon").unwrap();
+        assert!(
+            after(&plan, &valid)
+                .nodes
+                .iter()
+                .any(|n| n.id == "toko.api.order.diskon")
+        );
+        let plan = b.add_element(Some("toko.api.order"), "code", "simpan()").unwrap();
+        let (model, valid) = applied(&plan, &valid);
+        let b = Base {
+            entry: "main.dim",
+            valid: &valid,
+            model: &model,
+        };
+        let plan = b
+            .add_element(Some("toko.api.order.simpan"), "code", "validasi()")
+            .unwrap();
+        assert!(
+            after(&plan, &valid)
+                .nodes
+                .iter()
+                .any(|n| n.id == "toko.api.order.simpan.validasi")
+        );
+        assert!(b.add_element(Some("toko.api.order.simpan"), "component", "X").is_err());
+
+        let plan = b.move_element("toko.api.order", "toko.web").unwrap();
+        let (model, valid) = applied(&plan, &valid);
+        let b = Base {
+            entry: "main.dim",
+            valid: &valid,
+            model: &model,
+        };
+        let plan = b.add_element(Some("toko.api"), "component", "Bayar").unwrap();
+        let (model, valid) = applied(&plan, &valid);
+        let b = Base {
+            entry: "main.dim",
+            valid: &valid,
+            model: &model,
+        };
+        let plan = b.move_element("toko.web.order", "toko.api.bayar").unwrap();
+        assert_eq!(plan.focus.as_deref(), Some("toko.api.bayar.order"));
+        assert!(
+            after(&plan, &valid)
+                .nodes
+                .iter()
+                .any(|n| n.id == "toko.api.bayar.order.simpan")
+        );
     }
 
     #[test]

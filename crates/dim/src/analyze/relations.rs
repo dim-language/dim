@@ -8,6 +8,7 @@ use crate::code;
 use crate::diag::Span;
 use crate::http;
 use crate::model::{DataFlow, Dir};
+use crate::vocab;
 
 impl Analyzer<'_, '_> {
     pub(super) fn relations(&mut self) -> Vec<EdgeData> {
@@ -176,8 +177,8 @@ impl Analyzer<'_, '_> {
             };
             let key = a.key.name.as_str();
             match key {
-                "op" | "data" | "tech" | "description" | "tags" => {}
-                k if matches!(k, "shape" | "external" | "ui")
+                k if vocab::RELATION_ATTRS.contains(&k) => {}
+                k if vocab::ELEMENT_ATTRS.contains(&k)
                     || code::CODE_ATTRS.contains(&k)
                     || http::ENDPOINT_ATTRS.contains(&k)
                     || http::SCOPE_ATTRS.contains(&k) =>

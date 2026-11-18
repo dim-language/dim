@@ -9,6 +9,7 @@ pub mod lexer;
 pub mod load;
 pub mod model;
 pub mod parser;
+pub mod vocab;
 
 use diag::{Diagnostic, SourceFile};
 use load::{Loader, MemLoader};

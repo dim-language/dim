@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use dim::diag::Severity;
 use dim::load::MemLoader;
+use dim::vocab;
 use dim_map::geometry::{geometry, Curve};
 use dim_map::layout::{layout, MapBox};
 use dim_map::Tree;
@@ -493,78 +494,48 @@ pub fn compile(
     }
 }
 
-const KINDS: &[&str] = &["person", "system", "container", "component", "code"];
-const KEYWORDS: &[&str] = &[
-    "import", "amends", "extend", "remove", "this", "forbid", "require", "allow",
-];
-const ATTRIBUTES: &[&str] = &[
-    "description",
-    "tech",
-    "tags",
-    "shape",
-    "external",
-    "ui",
-    "op",
-    "data",
-    "form",
-    "visibility",
-    "static",
-    "abstract",
-    "async",
-    "type",
-    "param",
-    "returns",
-    "throws",
-    "step",
-];
-const CONSTANTS: &[&str] = &[
-    "use",
-    "call",
-    "read",
-    "write",
-    "publish",
-    "subscribe",
-    "extends",
-    "implements",
-    "owns",
-    "refers",
-    "push",
-    "pull",
-    "box",
-    "person",
-    "database",
-    "queue",
-    "browser",
-    "mobile",
-    "folder",
-    "cylinder",
-    "module",
-    "class",
-    "interface",
-    "struct",
-    "enum",
-    "trait",
-    "function",
-    "method",
-    "field",
-    "public",
-    "private",
-    "protected",
-    "internal",
-];
-
-/// An attribute: the language's own, and an endpoint's and its scope's from v0.4 (`http`, `query`, `auth`, …).
-fn is_attribute(word: &str) -> bool {
-    ATTRIBUTES.contains(&word) || dim::http::ENDPOINT_ATTRS.contains(&word) || dim::http::SCOPE_ATTRS.contains(&word)
+/// A word that opens a definition, so the identifier after it is the defined name: an element kind, `flow` or
+/// `rule`.
+fn is_definer(word: &str) -> bool {
+    dim::ast::Kind::from_keyword(word).is_some() || word == "flow" || word == "rule"
 }
 
-/// A value the language names: a relation's `op`, a shape, a code form, a visibility, an HTTP method or an
-/// auth scheme.
+/// Any other keyword: a statement's (`import`, `extend`, …), a reserved one (`this`), or one inside a `rule`.
+fn is_keyword(word: &str) -> bool {
+    [vocab::STATEMENT_KEYWORDS, vocab::FUTURE_KEYWORDS, vocab::RULE_KEYWORDS]
+        .iter()
+        .any(|list| list.contains(&word))
+}
+
+/// An attribute: an element's, a relation's, a flow's, a `code` element's, and an endpoint's and its scope's.
+fn is_attribute(word: &str) -> bool {
+    [
+        vocab::ELEMENT_ATTRS,
+        vocab::RELATION_ATTRS,
+        vocab::FLOW_ATTRS,
+        vocab::CODE_ATTRS,
+        vocab::ENDPOINT_ATTRS,
+        vocab::SCOPE_ATTRS,
+    ]
+    .iter()
+    .any(|list| list.contains(&word))
+}
+
+/// A value the language names: a relation's `op`, a data direction, a shape, a code form, a visibility, an
+/// HTTP method or an auth scheme (except `none` and `cookie`, which read as plain words).
 fn is_constant(word: &str) -> bool {
-    CONSTANTS.contains(&word)
-        || word == "endpoint"
-        || dim::http::METHODS.contains(&word)
-        || (dim::http::AUTH_SCHEMES.contains(&word) && word != "none" && word != "cookie")
+    [
+        vocab::INTERACTION_OPS,
+        vocab::STRUCTURAL_OPS,
+        vocab::DATA_DIRS,
+        vocab::KNOWN_SHAPES,
+        vocab::KNOWN_FORMS,
+        vocab::VISIBILITIES,
+        vocab::METHODS,
+    ]
+    .iter()
+    .any(|list| list.contains(&word))
+        || (vocab::AUTH_SCHEMES.contains(&word) && word != "none" && word != "cookie")
 }
 
 /// Colour runs for the code field, the same categories as the web editor's CodeMirror mode and the docs'
@@ -660,12 +631,12 @@ pub fn highlight(text: &str) -> Vec<Span16> {
             if defining {
                 push("def", s, i, &u16_at);
                 defining = false;
-            } else if !path && !prev_dot && (KINDS.contains(&word.as_str()) || word == "flow" || word == "rule") {
+            } else if !path && !prev_dot && is_definer(&word) {
                 push("kind", s, i, &u16_at);
                 defining = true;
             } else if after.starts_with(':') && !after.starts_with("::") && !prev_dot {
                 push("label", s, i, &u16_at);
-            } else if !path && !prev_dot && KEYWORDS.contains(&word.as_str()) {
+            } else if !path && !prev_dot && is_keyword(&word) {
                 push("keyword", s, i, &u16_at);
             } else if !path && !prev_dot && is_attribute(&word) {
                 push("attr", s, i, &u16_at);

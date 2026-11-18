@@ -26,8 +26,8 @@ mod shapes {
 }
 use shapes::{
     Caret, Child, Compiled, ContractValue, Crumb, Diag, EdgeInfo, Element, FileText, Flow, FlowInfo, FlowRef,
-    Highlight, Link, Loaded, MapBox, MapEdge, MapRect, NameCheck, Outline, Place, ProjectFile, ProjectView, Relation,
-    Reply, Span, StepRow, TreeRow,
+    Highlight, KindRule, Link, Loaded, MapBox, MapEdge, MapRect, NameCheck, Outline, Place, ProjectFile, ProjectView,
+    Relation, Reply, Span, StepRow, TreeRow,
 };
 
 /// What the editor may reach: the folders and files the person chose, kept to reopen after a relaunch, and
@@ -836,6 +836,18 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
     }
 }
 
+/// What each kind may hold ("" for the top level), from the language's nesting rules, for the "Tambah isi…"
+/// menu and sheet.
+fn kind_rules() -> Vec<KindRule> {
+    std::iter::once(None)
+        .chain(dim::ast::KINDS.into_iter().map(|k| Some(k.as_str())))
+        .map(|parent| KindRule {
+            parent: parent.unwrap_or("").to_string(),
+            kinds: dim_edit::child_kinds(parent).into_iter().map(str::to_string).collect(),
+        })
+        .collect()
+}
+
 fn place(p: &inspect::Place) -> Place {
     Place {
         file: p.file.clone(),
@@ -1021,6 +1033,7 @@ impl DataSource for DimEditor {
                 .to_value())
             }
             "freshName" => Ok(Value::str(&self.project.fresh_name())),
+            "kindRules" => Ok(kind_rules().to_value()),
             "nameCheck" => {
                 let (raw, current) = (arg(source, args, 0)?, arg(source, args, 1)?);
                 let (name, error) = match self.project.check_name(raw, current) {

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use super::{Analyzer, EdgeData, FlowData, FlowEntry};
 use crate::ast::{Stmt, Value};
 use crate::model::Step;
+use crate::vocab;
 
 impl Analyzer<'_, '_> {
     pub(super) fn flows(&mut self, edges: &[EdgeData]) -> Vec<FlowData> {
@@ -43,11 +44,12 @@ impl Analyzer<'_, '_> {
                     continue;
                 };
                 let key = a.key.name.as_str();
-                if !matches!(key, "step" | "description" | "tags") {
+                if !vocab::FLOW_ATTRS.contains(&key) {
+                    let known = vocab::FLOW_ATTRS.join(", ");
                     self.error(
                         "E030",
                         a.key.span,
-                        format!("atribut `{key}` tidak dikenal di `flow` (yang dikenal: step, description, tags)"),
+                        format!("atribut `{key}` tidak dikenal di `flow` (yang dikenal: {known})"),
                     );
                     continue;
                 }

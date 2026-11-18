@@ -215,8 +215,12 @@ shape Relation
 shape EdgeInfo
   relations: Relation[]
 
-// The kinds an element of kind `k` may hold ("" for the top level), as the language allows.
-fn childKinds(k: string): string[] = k == "" ? ["system", "person"] : k == "system" ? ["container"] : k == "container" ? ["component"] : k == "component" ? ["code"] : []
+// What an element of kind `parent` ("" for the top level) may hold, from the language's nesting rules.
+shape KindRule
+  parent: string
+  kinds: string[]
+
+fn childKinds(rules: KindRule[], k: string): string[] = match first(rules.filter(r => r.parent == k)) { case some(r) => r.kinds, case none => [] }
 fn kindName(k: string): string = k == "person" ? "Orang" : k == "system" ? "Sistem" : k == "container" ? "Container" : k == "component" ? "Komponen" : "Kode"
 
 // The code colours: Xcode's, light and dark.
@@ -380,6 +384,7 @@ component Dim
   mutation changed as shape Reply queue refreshes view, source
   mutation mapped as shape Reply queue refreshes view, source then afterMap
   resource fresh = freshName(view.rev) as shape string else empty()
+  resource nesting = kindRules() as shape KindRule[] else empty()
   resource check = nameCheck(newName, target, view.rev) as shape NameCheck else empty()
   resource map = compile(current, text, zoom, flow, view.rev) as shape Compiled else empty()
   resource hl = highlight(text) as shape Highlight else empty()
@@ -408,7 +413,7 @@ component Dim
   derive saveNote = match saved { case some(r) => r.ok ? "" : r.message, case none => "" }
   derive conflicts = view.files.filter(f => f.conflict != "")
   derive selectedNode = info.id == selected ? info.node : match first(map.boxes.filter(b => b.id == selected)) { case some(b) => b.node, case none => "" }
-  derive subjectKinds = childKinds(subjectNode)
+  derive subjectKinds = childKinds(nesting, subjectNode)
   derive deleteReach = [info.inside > 0 ? `${info.inside} elemen di dalamnya` : "", info.touching > 0 ? `${info.touching} panah yang menyentuhnya` : ""].filter(s => s != "").join(" dan ")
 
   action edit(v: string, e: InputEvent)
@@ -532,7 +537,7 @@ component Dim
     subjectNode = node
     subjectName = name
     elementName = ""
-    match first(childKinds(node))
+    match first(childKinds(nesting, node))
       case some(k)
         elementKind = k
       case none
@@ -1117,7 +1122,7 @@ component Dim
       column id="box-menu" popover="auto" role="menu" aria-label="Elemen"
         button press=showInCode popovertarget="box-menu" popovertargetaction="hide" testId="menu-code"
           text "Tampilkan di kode"
-        button press=askAddInside disabled=(childKinds(selectedNode).length == 0) popovertarget="box-menu" popovertargetaction="hide" testId="menu-add"
+        button press=askAddInside disabled=(childKinds(nesting, selectedNode).length == 0) popovertarget="box-menu" popovertargetaction="hide" testId="menu-add"
           text "Tambah isi…"
         button press=askRenameElement popovertarget="box-menu" popovertargetaction="hide" testId="menu-rename-element"
           text "Ganti nama…"
