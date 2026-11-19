@@ -495,15 +495,14 @@ pub fn compile(
     }
 }
 
-/// A word that opens a definition, so the identifier after it is the defined name: an element kind, `flow` or
-/// `rule`.
+/// A word that opens a definition, so the identifier after it is the defined name: an element kind or `flow`.
 fn is_definer(word: &str) -> bool {
-    dim::ast::Kind::from_keyword(word).is_some() || word == "flow" || word == "rule"
+    dim::ast::Kind::from_keyword(word).is_some() || word == "flow"
 }
 
-/// Any other keyword: a statement's (`import`, `extend`, …), a reserved one (`this`), or one inside a `rule`.
+/// Any other keyword: a statement's (`import`, `extend`, …) or a reserved one (`this`).
 fn is_keyword(word: &str) -> bool {
-    [vocab::STATEMENT_KEYWORDS, vocab::FUTURE_KEYWORDS, vocab::RULE_KEYWORDS]
+    [vocab::STATEMENT_KEYWORDS, vocab::FUTURE_KEYWORDS]
         .iter()
         .any(|list| list.contains(&word))
 }

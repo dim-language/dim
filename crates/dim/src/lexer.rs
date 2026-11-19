@@ -15,10 +15,6 @@ pub enum Tok {
     ColonColon,
     Colon,
     Semi,
-    /// `*`, `[`, dan `]` hanya bermakna di dalam `rule` (SPEC §15).
-    Star,
-    LBracket,
-    RBracket,
     Eof,
 }
 
@@ -35,9 +31,6 @@ impl fmt::Display for Tok {
             Tok::ColonColon => write!(f, "`::`"),
             Tok::Colon => write!(f, "`:`"),
             Tok::Semi => write!(f, "`;`"),
-            Tok::Star => write!(f, "`*`"),
-            Tok::LBracket => write!(f, "`[`"),
-            Tok::RBracket => write!(f, "`]`"),
             Tok::Eof => write!(f, "akhir file"),
         }
     }
@@ -112,9 +105,6 @@ impl Lexer<'_, '_> {
                 '}' => self.single(Tok::RBrace),
                 '.' => self.single(Tok::Dot),
                 ';' => self.single(Tok::Semi),
-                '*' => self.single(Tok::Star),
-                '[' => self.single(Tok::LBracket),
-                ']' => self.single(Tok::RBracket),
                 ':' => {
                     self.bump();
                     if self.peek() == Some(':') {
@@ -461,13 +451,6 @@ mod tests {
     fn lone_dash_is_error() {
         let (_, d) = toks("a - b");
         assert_eq!(d[0].code, "E001");
-    }
-
-    #[test]
-    fn rule_symbols() {
-        let (t, d) = toks("*[ui]");
-        assert!(d.is_empty());
-        assert_eq!(t, vec![Tok::Star, Tok::LBracket, ident("ui"), Tok::RBracket, Tok::Eof]);
     }
 
     #[test]

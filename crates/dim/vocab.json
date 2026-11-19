@@ -39,18 +39,12 @@
     "component",
     "code"
   ],
-  "ruleKeywords": [
-    "forbid",
-    "require",
-    "allow"
-  ],
   "statementKeywords": [
     "import",
     "amends",
     "extend",
     "remove",
-    "flow",
-    "rule"
+    "flow"
   ],
   "values": [
     "use",

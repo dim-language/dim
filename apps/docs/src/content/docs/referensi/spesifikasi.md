@@ -1,12 +1,12 @@
 ---
 title: Spesifikasi bahasa
-description: Spesifikasi normatif bahasa dim v0.5, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, flow, endpoint HTTP, bentuk kanonik, dan rule arsitektur.
+description: Spesifikasi normatif bahasa dim v0.5, dari struktur leksikal sampai semantik zoom, level kode, komposisi file, flow, endpoint HTTP, dan bentuk kanonik.
 ---
 
 Versi: **0.5 (draft)** · Ekstensi file: `.dim`
 
 :::caution[Belum diimplementasikan]
-Parser, CLI, dan editor masih v0.4. Bagian yang baru di 0.5 di bawah ini adalah rancangan dan belum dibaca oleh `dim`, kecuali `rule` (§15), yang sudah dibaca parser dan CLI.
+Parser, CLI, dan editor masih v0.4. Bagian yang baru di 0.5 di bawah ini adalah rancangan dan belum dibaca oleh `dim`.
 :::
 
 :::note[Perubahan dari 0.4]
@@ -16,8 +16,7 @@ Parser, CLI, dan editor masih v0.4. Bagian yang baru di 0.5 di bawah ini adalah 
 - Rujukan tipe: nama di string tipe (`data`, `param`, `returns`, dst.) dihubungkan ke elemen `code` berform tipe, dan nama elemen tipe wajib unik di seluruh model (§6.6).
 - `unset` di file `amends` untuk menghapus atribut, termasuk mematikan flag (§11.3).
 - Bentuk kanonik teks `.dim`, yang wajib dihasilkan formatter dan editor (§14).
-- `rule`: aturan arsitektur (`forbid`, `require`, `allow`) yang dicek terhadap model (§15).
-- `dim`, `this`, `unset`, dan `rule` menjadi keyword, jadi tidak bisa lagi dipakai sebagai id elemen.
+- `dim`, `this`, dan `unset` menjadi keyword, jadi tidak bisa lagi dipakai sebagai id elemen.
 - Output JSON: `source` di node, `refs` di setiap tempat yang memuat tipe, dan `code.typeRefs` (§9).
 :::
 
@@ -126,7 +125,6 @@ Keyword berikut **reserved** dan tidak boleh dipakai sebagai identifier elemen:
 | `person`, `system`, `container`, `component`, `code` | dipakai (jenis elemen) |
 | `import`, `amends`, `extend`, `remove` | dipakai (komposisi file, §11) |
 | `flow` | dipakai (§12) |
-| `rule` | dipakai (§15) |
 | `dim` | dipakai (deklarasi versi, §4.6) |
 | `this` | dipakai (awal path, §7.1) |
 | `unset` | dipakai (menghapus atribut di file `amends`, §11.3) |
@@ -161,8 +159,6 @@ Di semua tempat yang menerima STRING, string biasa dan multi-baris setara.
 
 ### 3.8 Simbol
 `{` `}` `->` `.` `::` `:` `;`
-
-`*`, `[`, dan `]` hanya dipakai di selector di dalam `rule` (§15.2). Di tempat lain ketiganya adalah `E001`.
 
 Lexer memakai *maximal munch*: `::` selalu dibaca sebagai satu token. Jadi `a:::shop` dibaca `a` `::` `:` `shop` (error); tulis `a: ::shop` dengan spasi.
 
@@ -199,8 +195,7 @@ simple        = element_head
 compound      = element_head block
               | relation_head block
               | "extend" path block
-              | "flow" IDENT [ STRING ] block
-              | "rule" IDENT [ STRING ] rule_block ;
+              | "flow" IDENT [ STRING ] block ;
 
 element_head  = KIND IDENT [ STRING ] ;
 relation_head = [ IDENT ":" ] path "->" path [ STRING ] ;
@@ -211,20 +206,7 @@ path          = [ "::" ] IDENT { "." IDENT }
 value         = STRING | IDENT | INT ;
 
 KIND          = "person" | "system" | "container" | "component" | "code" ;
-
-rule_block    = "{" { rule_item } [ rule_simple ] "}" ;
-rule_item     = rule_simple ";" | rule_compound | ";" ;
-rule_simple   = "forbid" selector "->" selector
-              | "forbid" "data" STRING { STRING } "->" selector
-              | "forbid" "cycle" KIND
-              | "allow" path "->" path [ STRING ]
-              | attribute ;
-rule_compound = "forbid" selector "->" selector block
-              | "require" selector "->" selector block ;
-selector      = [ "not" ] ( path | KIND | "*" ) { "[" attribute "]" } ;
 ```
-
-`not`, `data`, dan `cycle` hanya bermakna di posisi di atas, jadi elemen tetap boleh bernama begitu. `forbid data -> x` adalah relasi dari elemen `data`; `forbid data "Order" -> x` adalah aturan aliran data, karena `data` diikuti string.
 
 Aturan `;` dalam bahasa sehari-hari:
 
@@ -263,7 +245,6 @@ Parser cukup melihat paling banyak dua token ke depan:
 | `dim` | apa pun | deklarasi versi (§4.6) |
 | `import`, `amends`, `extend`, `remove`, `unset` | apa pun | komposisi (§11) |
 | `flow` | apa pun | flow (§12) |
-| `rule` | apa pun | rule (§15) |
 | `::`, `this` | apa pun | relation |
 | `IDENT` | `.`, `->`, atau `:` | relation |
 | `IDENT` | lainnya | attribute |
@@ -646,7 +627,7 @@ component orders "Orders" {
 | `E031` | atribut tidak berlaku untuk jenis elemen atau `form` ini |
 | `E032` | jumlah/tipe nilai atribut salah, termasuk `auth none` yang menulis syarat |
 | `E033` | atribut duplikat (kecuali `data` di relasi) |
-| `E034` | atribut di top-level, statement selain atribut di dalam blok relasi, selain `step`/atribut di dalam blok `flow`, atau selain atribut di dalam blok `forbid`/`require` |
+| `E034` | atribut di top-level, statement selain atribut di dalam blok relasi, atau selain `step`/atribut di dalam blok `flow` |
 | `E035` | arah `data` tidak ditulis dan tidak bisa diambil dari `op` (`call`, `use`, atau `op` tak dikenal) |
 | `E036` | nama `param`, `query`, `cookie`, atau `header` duplikat dalam satu elemen (`header` tanpa membedakan huruf besar-kecil), atau kunci `rate` duplikat |
 | `E037` | relasi struktural (`extends`, `implements`, `owns`, `refers`) dengan ujung yang bukan `code`, atau yang salah satu ujungnya `endpoint` |
@@ -654,7 +635,7 @@ component orders "Orders" {
 | `E039` | `source` berisi path kosong, path absolut, `\`, atau `:` yang bukan `:<baris>` dengan baris ≥ 1 |
 | `E040` | file yang di-`import` atau di-`amends` tidak bisa dibaca |
 | `E041` | import melingkar |
-| `E042` | `import`, `amends`, `remove`, `flow`, atau `rule` di dalam blok, bukan di top-level |
+| `E042` | `import`, `amends`, `remove`, atau `flow` di dalam blok, bukan di top-level |
 | `E043` | `amends` bukan statement pertama di file (setelah `dim`, kalau ada), atau ditulis lebih dari sekali |
 | `E044` | `extend` mengisi atribut yang sudah terisi, di file yang bukan `amends` |
 | `E045` | `remove` atau `unset` di file yang bukan `amends` |
@@ -668,7 +649,6 @@ component orders "Orders" {
 | `E063` | `param` endpoint tanpa placeholder yang cocok di path lengkap, atau placeholder tanpa `param` |
 | `E064` | `status` di luar 200–399, status `throws` endpoint di luar 400–599, atau format `rate` salah |
 | `E065` | dua endpoint dalam satu container dengan method dan path lengkap yang sama |
-| `E070` | id rule duplikat |
 
 `E022` ada karena relasi seperti itu selalu hilang saat lifting (kedua ujung naik ke node yang sama) dan hampir pasti kesalahan model.
 
@@ -690,21 +670,6 @@ component orders "Orders" {
 | `W041` | kunci `rate` tidak dikenal |
 | `W042` | `body` pada endpoint `GET` atau `HEAD` |
 | `W043` | `auth`, `rate`, atau `prefix` di elemen yang bukan endpoint dan tidak punya endpoint di bawahnya |
-| `W050` | `allow` yang tidak mengecualikan pelanggaran apa pun |
-| `W051` | `rule` tanpa `forbid` atau `require` |
-
-### 8.3 Pelanggaran rule (error, output tetap dihasilkan)
-
-Pelanggaran rule (§15) adalah error, tapi modelnya sendiri valid, jadi output JSON tetap dihasilkan. Rule hanya dicek kalau tidak ada error di §8.1.
-
-| Kode | Kondisi |
-|---|---|
-| `E071` | relasi cocok dengan `forbid <sel> -> <sel>` |
-| `E072` | data yang dilarang mengalir masuk ke himpunan `forbid data` |
-| `E073` | siklus yang dilarang `forbid cycle` |
-| `E074` | relasi cocok dengan `require` tapi tidak memenuhi syaratnya |
-
-Pesannya diawali ``melanggar rule `<id>` (<nama>)``, dan lokasinya menunjuk relasi yang melanggar, karena di situlah perbaikannya.
 
 Setiap diagnostik menyertakan lokasi sumber (file, baris, kolom, rentang).
 
@@ -1270,7 +1235,7 @@ Setiap teks `.dim` yang valid punya satu bentuk kanonik. Formatter menghasilkan 
    Kalau salah satu tidak terpenuhi, blok ditulis banyak baris. Formatter tidak pernah menggabung blok banyak baris menjadi satu baris.
 6. **Blok kosong** (`{}`) ditulis tanpa blok: `container db "Postgres";`.
 7. **`;`.** Di top-level dan di blok banyak baris, setiap statement tanpa blok diakhiri `;`, termasuk yang terakhir sebelum `}`. Statement dengan blok tidak diikuti `;`. Di blok satu baris, `;` hanya di antara isi, tidak setelah isi terakhir. `;` berlebih dibuang.
-8. **Spasi di dalam baris.** Token dipisah satu spasi, kecuali: tanpa spasi di sekitar `.`, tanpa spasi setelah `::` di awal path, tanpa spasi sebelum `;`, `:` id relasi menempel ke id-nya (`checkout_post: a -> b`), dan filter selector menempel tanpa spasi di sekitar `[` dan `]` (`container[shape database]`).
+8. **Spasi di dalam baris.** Token dipisah satu spasi, kecuali: tanpa spasi di sekitar `.`, tanpa spasi setelah `::` di awal path, tanpa spasi sebelum `;`, dan `:` id relasi menempel ke id-nya (`checkout_post: a -> b`).
 9. **Baris kosong.** Baris kosong yang ditulis penulis dipertahankan, tapi paling banyak satu berturut-turut. Tidak ada baris kosong di awal file, tepat setelah `{`, atau tepat sebelum `}`.
 10. **Komentar.** Isinya tidak diubah. Komentar di barisnya sendiri diindentasi sesuai tingkat blok tempatnya berada. Komentar `//` di akhir statement tetap di baris itu, dipisah satu spasi.
 11. **String multi-baris.** `"""` pembuka tetap di akhir baris atributnya. Baris isi dan `"""` penutup diindentasi satu tingkat lebih dalam dari atributnya. Indentasi tambahan di dalam isi dipertahankan, jadi nilai string tidak berubah (§3.7).
@@ -1308,118 +1273,7 @@ Blok `api` menjadi banyak baris karena berisi elemen, `orders` kehilangan blok k
 
 ---
 
-## 15. Rule
-
-`rule` menulis aturan arsitektur yang dicek terhadap model: relasi yang dilarang, data yang tidak boleh keluar, siklus, dan syarat yang wajib dipenuhi relasi. Semuanya dicek dari graf model, tanpa solver, jadi hasilnya pasti dan cepat.
-
-```dim
-import "main.dim";
-
-rule db_lewat_api "Database hanya disentuh lewat API" {
-  description "Skema bisa diubah di satu tempat.";
-  forbid not shop.api -> shop.db;
-  allow shop.reports -> shop.db "Skrip lama; diganti di to-be.dim";
-}
-
-rule ui_tidak_ke_db "UI tidak bicara langsung ke database" {
-  forbid container[ui] -> *[shape database];
-}
-
-rule order_tetap_di_dalam "Data Order tidak keluar ke pihak ketiga" {
-  forbid data "Order" -> *[external];
-}
-
-rule eksternal_pakai_https "Panggilan ke pihak ketiga wajib HTTPS" {
-  require * -> *[external] { tech "HTTPS" }
-}
-
-rule tanpa_siklus "Tidak ada ketergantungan melingkar antar-container" {
-  forbid cycle container;
-}
-```
-
-Rule hanya memeriksa **model**. Relasi yang ada di kode tapi tidak ditulis di model tidak terlihat oleh rule.
-
-### 15.1 Deklarasi
-
-- `rule <id> ["<nama>"] { … }` hanya boleh di top-level (`E042`). Id rule unik di seluruh model (`E070`) dan punya namespace sendiri, terpisah dari id elemen, relasi, dan flow.
-- Rule boleh ditulis di file mana pun. Konvensinya: rule ditulis di file terpisah (mis. `rules.dim`) yang meng-`import` model, supaya pemiliknya jelas.
-- Isi blok: `forbid`, `require`, `allow`, dan atribut `description`. Atribut lain adalah `E030`.
-- Rule tanpa `forbid` atau `require` mendapat warning `W051`.
-- Rule tidak muncul di output JSON (§9).
-
-### 15.2 Selector
-
-Selector memilih **sekumpulan elemen beserta semua keturunannya**. Karena keturunan ikut, rule yang ditulis di level container juga berlaku untuk relasi yang ditulis dari component atau code di dalamnya, sama seperti lifting (§10).
-
-| Bentuk | Memilih |
-|---|---|
-| `<path>` | elemen di path itu dan keturunannya. Path di-resolve dari top-level (§7). |
-| `<KIND>` | setiap elemen berjenis itu dan keturunannya, mis. `container` |
-| `*` | semua elemen |
-| `… [<filter>]` | hanya elemen yang lolos filter (lalu keturunannya ikut). Beberapa filter berarti semuanya harus lolos. |
-| `not …` | semua elemen yang **tidak** dipilih selector setelahnya |
-
-Filter ditulis dengan bentuk atribut. Kalau nilainya lebih dari satu, cukup salah satu yang cocok.
-
-| Filter | Lolos kalau elemen |
-|---|---|
-| `[ui]` | punya flag `ui` |
-| `[external]` | punya flag `external` |
-| `[shape <ident>]` | punya `shape` itu (default `box`) |
-| `[tags "<s>" …]` | punya salah satu tag itu |
-| `[tech "<s>" …]` | `tech`-nya sama persis dengan salah satu string itu |
-
-Filter lain adalah `E030`; nilai yang salah bentuk adalah `E032`. Path yang tidak bisa di-resolve, atau menunjuk elemen yang sudah dihapus dengan `remove`, adalah `E020`.
-
-Contoh: `system[external]` memilih `payment` dan `payment.gateway`. `shop[shape database]` memilih setiap elemen ber-`shape database` di dalam `shop`. `not shop.api` memilih semua elemen di luar `shop.api`.
-
-### 15.3 `forbid`
-
-**Relasi terlarang.** `forbid <sel> -> <sel>` melarang setiap relasi yang pemulanya ada di selector kiri dan targetnya ada di selector kanan (`E071`). Semua relasi dihitung, termasuk relasi struktural.
-
-Blok opsional mempersempit relasi yang dilarang. Kalau ada beberapa kondisi, semuanya harus cocok:
-
-| Kondisi | Cocok kalau relasi |
-|---|---|
-| `op <ident> …` | `op`-nya salah satu nilai itu |
-| `data "<payload>" …` | membawa salah satu payload itu, ke arah mana pun |
-
-```dim
-forbid not shop.api -> shop.db { op write };
-```
-
-**Aliran data terlarang.** `forbid data "<payload>" … -> <sel>` melarang payload itu **masuk** ke selector (`E072`). Data masuk kalau tujuannya ada di selector dan asalnya tidak. Tujuan dan asal ditentukan dari arah `data` (§6.3): `push` mengalir dari pemula ke target, `pull` dari target ke pemula. Pemeriksaan hanya per relasi. Data yang berganti nama di tengah jalan (mis. `Order` menjadi `ChargeRequest`) tidak dilacak.
-
-**Siklus terlarang.** `forbid cycle <KIND>` melarang siklus di antara elemen berjenis itu (`E073`). Setiap relasi interaksi di-lift ke elemen berjenis `KIND` terdekat di atas kedua ujungnya, sama seperti lifting di §10.2. Relasi yang kedua ujungnya jatuh ke elemen yang sama, atau yang salah satu ujungnya tidak punya leluhur berjenis itu, diabaikan. Relasi struktural tidak dihitung. Setiap siklus dilaporkan sekali, di relasi yang membentuk langkah pertamanya.
-
-### 15.4 `require`
-
-`require <sel> -> <sel> { <syarat> }` mewajibkan setiap relasi yang cocok memenuhi semua syarat di blok (`E074`). Blok wajib ditulis dan tidak boleh kosong (`E032`).
-
-| Syarat | Terpenuhi kalau relasi |
-|---|---|
-| `op <ident> …` | `op`-nya salah satu nilai itu |
-| `tech "<s>" …` | `tech`-nya sama persis dengan salah satu string itu |
-| `tags "<s>" …` | punya salah satu tag itu |
-
-Syarat lain adalah `E030`, dan syarat yang ditulis dua kali adalah `E033`.
-
-### 15.5 `allow`
-
-`allow <path> -> <path> "<alasan>"` mengecualikan relasi yang pemulanya ada di path kiri dan targetnya ada di path kanan, keturunan termasuk, dari semua `forbid` dan `require` di rule yang sama. Untuk `forbid cycle`, relasi itu tidak ikut membentuk graf.
-
-- Alasan wajib ditulis (`E032`), supaya setiap pengecualian punya penjelasan.
-- `allow` hanya berlaku di rule tempat ia ditulis.
-- `allow` yang tidak lagi mengecualikan pelanggaran apa pun mendapat warning `W050`, supaya pengecualian lama tidak menumpuk.
-
-### 15.6 Hasil
-
-Rule dicek setelah model selesai dibangun, dan hanya kalau tidak ada error lain. Pelanggaran adalah error (§8.3), tapi model tetap dihasilkan. Alat boleh menampilkan peta beserta pelanggarannya, dan CLI tetap keluar dengan kode `1`.
-
----
-
-## 16. Rencana versi berikutnya
+## 15. Rencana versi berikutnya
 
 Bagian ini **belum normatif**.
 

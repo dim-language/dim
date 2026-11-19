@@ -5,9 +5,6 @@ pub use crate::ast::{FUTURE_KEYWORDS, KINDS, STATEMENT_KEYWORDS};
 pub use crate::code::{CODE_ATTRS, KNOWN_FORMS, VISIBILITIES};
 pub use crate::http::{AUTH_SCHEMES, ENDPOINT_ATTRS, METHODS, SCOPE_ATTRS};
 
-/// Keyword di dalam blok `rule` (SPEC §15). Hanya keyword di sana, jadi tetap boleh dipakai sebagai id.
-pub const RULE_KEYWORDS: &[&str] = &["forbid", "require", "allow"];
-
 /// Atribut elemen di semua jenis (SPEC §6.1). Atribut `code` ada di [`CODE_ATTRS`], dan endpoint di
 /// [`ENDPOINT_ATTRS`] dan [`SCOPE_ATTRS`].
 pub const ELEMENT_ATTRS: &[&str] = &["description", "tech", "tags", "shape", "external", "ui"];
@@ -70,7 +67,6 @@ pub fn to_json() -> String {
         "kinds": kinds,
         "statementKeywords": STATEMENT_KEYWORDS,
         "futureKeywords": FUTURE_KEYWORDS,
-        "ruleKeywords": RULE_KEYWORDS,
         "attributes": attributes(),
         "values": values(),
     });

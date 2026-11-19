@@ -27,14 +27,11 @@ impl<'a> Analyzer<'a, '_> {
                     None => self.error("E034", a.span, "atribut tidak boleh ditulis di top-level"),
                 },
                 Stmt::Extend(x) => self.extend(x, parent),
-                Stmt::Import(_) | Stmt::Amends(_) | Stmt::Remove(_) | Stmt::Flow(_) | Stmt::Rule(_)
-                    if parent.is_some() =>
-                {
+                Stmt::Import(_) | Stmt::Amends(_) | Stmt::Remove(_) | Stmt::Flow(_) if parent.is_some() => {
                     let what = match stmt {
                         Stmt::Import(_) => "import",
                         Stmt::Amends(_) => "amends",
                         Stmt::Remove(_) => "remove",
-                        Stmt::Rule(_) => "rule",
                         _ => "flow",
                     };
                     self.error(
@@ -47,7 +44,6 @@ impl<'a> Analyzer<'a, '_> {
                 Stmt::Import(_) | Stmt::Amends(_) => {}
                 Stmt::Remove(x) => self.remove(x),
                 Stmt::Flow(flow) => self.flows.push(FlowEntry { flow, seq }),
-                Stmt::Rule(rule) => self.rules.push(rule),
             }
         }
     }

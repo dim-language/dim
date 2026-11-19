@@ -37,18 +37,10 @@ Path di `import` dan `amends` dibaca relatif terhadap file yang menulisnya. `spa
 | Kode | Arti |
 |---|---|
 | `0` | valid; warning boleh ada |
-| `1` | ada minimal satu error. Untuk error biasa tidak ada JSON yang ditulis. Kalau semua errornya pelanggaran [rule](/konsep/rule/) (`E071`–`E074`), modelnya tetap valid, jadi `dim parse` tetap menulis JSON |
+| `1` | ada minimal satu error; tidak ada JSON yang ditulis |
 | `2` | salah pemakaian, atau file utama tidak bisa dibaca |
 
 File yang di-import tapi tidak bisa dibaca dilaporkan sebagai error `E040` (exit code `1`), lengkap dengan lokasi `import`-nya.
-
-Untuk mengecek rule arsitektur, jalankan CLI pada file yang berisi rule dan meng-`import` model:
-
-```bash
-dim check examples/shop/rules.dim
-```
-
-Ringkasan `ok` hanya ditulis kalau tidak ada error. Kalau ada pelanggaran rule, baris terakhirnya `gagal: 1 pelanggaran rule`.
 
 ## Format diagnostik
 

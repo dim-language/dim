@@ -10,7 +10,6 @@ import { darkTheme, lightTheme } from './src/code/themes.mjs';
 const vocab = JSON.parse(readFileSync(new URL('../../crates/dim/vocab.json', import.meta.url), 'utf-8'));
 const words = {
 	kinds: vocab.kinds,
-	ruleKeywords: vocab.ruleKeywords,
 	attributes: vocab.attributes,
 	// `none` dan `cookie` (skema auth) dibiarkan polos; `cookie` sudah berwarna sebagai atribut endpoint.
 	values: vocab.values.filter((/** @type {string} */ w) => w !== 'none' && w !== 'cookie'),
@@ -84,7 +83,6 @@ export default defineConfig({
 						{ slug: 'konsep/endpoint' },
 						{ slug: 'konsep/alur' },
 						{ slug: 'konsep/komposisi' },
-						{ slug: 'konsep/rule' },
 					],
 				},
 				{

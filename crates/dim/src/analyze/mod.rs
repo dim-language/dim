@@ -8,7 +8,6 @@
 //! 3. [`http_rules`]: pewarisan `prefix`/`auth`/`rate` ke endpoint.
 //! 4. [`relations`]: resolusi dan validasi relasi, id default, isian dari kontrak endpoint.
 //! 5. [`flows`]: step dicocokkan dengan id relasi.
-//! 6. [`rules`]: rule divalidasi, lalu dicek terhadap model kalau tidak ada error lain.
 
 mod code_rules;
 mod compose;
@@ -17,7 +16,6 @@ mod flows;
 mod http_rules;
 mod relations;
 mod resolve;
-mod rules;
 mod values;
 
 use std::collections::{HashMap, HashSet};
@@ -30,8 +28,7 @@ use crate::model::{DataFlow, Dir, Edge, Flow, Model, Node, Step, VERSION, span_o
 use crate::vocab::{INTERACTION_OPS, KNOWN_SHAPES, STRUCTURAL_OPS};
 use http_rules::HttpAttrs;
 
-/// Bangun model dari AST. Mengembalikan `None` kalau ada error (warning dan pelanggaran rule
-/// tidak menggagalkan).
+/// Bangun model dari AST. Mengembalikan `None` kalau ada error (warning tidak menggagalkan).
 /// `units` sudah berurutan: file dasar dan file yang di-import sebelum file yang memakainya.
 pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>) -> Option<Model> {
     let mut a = Analyzer {
@@ -42,7 +39,6 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
         amends: false,
         rels: Vec::new(),
         flows: Vec::new(),
-        rules: Vec::new(),
         removed_ids: HashMap::new(),
     };
     for unit in units {
@@ -57,13 +53,10 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
     a.resolve_endpoints();
     let edges = a.relations();
     let flows = a.flows(&edges);
-    let rules = a.compile_rules();
 
     if a.diags.iter().any(Diagnostic::is_error) {
         return None;
     }
-    // Pelanggaran rule adalah error, tapi modelnya sendiri valid, jadi output tetap dibuat.
-    a.check_rules(&rules, &edges);
 
     let nodes = a
         .nodes
@@ -236,7 +229,6 @@ struct Analyzer<'a, 'd> {
     amends: bool,
     rels: Vec<RelEntry<'a>>,
     flows: Vec<FlowEntry<'a>>,
-    rules: Vec<&'a ast::Rule>,
     /// Id relasi dan flow yang dihapus, dengan nomor urut `remove`-nya.
     removed_ids: HashMap<String, usize>,
 }

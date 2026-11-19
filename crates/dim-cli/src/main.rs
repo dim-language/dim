@@ -10,8 +10,7 @@ Pemakaian:
 
 File yang di-`import` atau di-`amends` dibaca relatif terhadap file yang menulisnya.
 
-Diagnostik ditulis ke stderr. Exit code: 0 sukses, 1 ada error (termasuk pelanggaran rule;
-`parse` tetap mencetak JSON kalau modelnya valid), 2 salah pemakaian / file tidak terbaca.";
+Diagnostik ditulis ke stderr. Exit code: 0 sukses, 1 ada error, 2 salah pemakaian / file tidak terbaca.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -60,14 +59,7 @@ fn main() -> ExitCode {
             serde_json::to_string_pretty(&model)
         };
         println!("{}", json.expect("model selalu bisa diserialisasi"));
-    }
-    // Model tetap dibuat walau ada pelanggaran rule; exit code tetap menandai error.
-    let violations = out.diagnostics.iter().filter(|d| d.is_error()).count();
-    if violations > 0 {
-        eprintln!("gagal: {violations} pelanggaran rule");
-        return ExitCode::from(1);
-    }
-    if !emit_json {
+    } else {
         eprintln!(
             "ok: {} file, {} elemen, {} relasi, {} flow",
             out.files.len(),

@@ -16,8 +16,7 @@ use load::{Loader, MemLoader};
 use model::Model;
 
 pub struct Output {
-    /// `None` kalau ada minimal satu error. Pelanggaran rule (E071–E074) adalah error,
-    /// tapi model tetap dibuat karena modelnya sendiri valid.
+    /// `None` kalau ada minimal satu error.
     pub model: Option<Model>,
     /// Error dan warning, diurutkan berdasarkan posisi di sumber.
     pub diagnostics: Vec<Diagnostic>,

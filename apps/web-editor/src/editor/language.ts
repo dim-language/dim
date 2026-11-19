@@ -8,13 +8,13 @@ import vocab from '../../../../crates/dim/vocab.json';
 interface State {
 	/** Sedang di dalam komentar blok atau string multi-baris yang belum ditutup. */
 	inside: 'comment' | 'triple' | null;
-	/** Token sebelumnya adalah jenis elemen, `flow`, atau `rule`: identifier berikutnya adalah nama yang didefinisikan. */
+	/** Token sebelumnya adalah jenis elemen atau `flow`: identifier berikutnya adalah nama yang didefinisikan. */
 	defining: boolean;
 }
 
 // Daftar kata diambil dari `dim::vocab` lewat crates/dim/vocab.json, jadi ikut berubah bersama compiler.
 const KINDS = new Set(vocab.kinds);
-const KEYWORDS = new Set([...vocab.statementKeywords, ...vocab.futureKeywords, ...vocab.ruleKeywords]);
+const KEYWORDS = new Set([...vocab.statementKeywords, ...vocab.futureKeywords]);
 const ATTRIBUTES = new Set(vocab.attributes);
 // `none` dan `cookie` (skema auth) dibiarkan polos; `cookie` sudah berwarna sebagai atribut endpoint.
 const CONSTANTS = new Set(vocab.values.filter((w) => w !== 'none' && w !== 'cookie'));
@@ -91,7 +91,7 @@ export const dimLanguage = StreamLanguage.define<State>({
 			return 'definition';
 		}
 		const path = inPath(stream);
-		if (!path && (KINDS.has(w) || w === 'flow' || w === 'rule')) {
+		if (!path && (KINDS.has(w) || w === 'flow')) {
 			state.defining = true;
 			return 'kind';
 		}
