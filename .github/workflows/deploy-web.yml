@@ -33,6 +33,11 @@ jobs:
           bun-version: '1.4.3'
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component cargo --target wasm32-unknown-unknown
+      - name: Install Exact's WebAssembly toolchain
+        run: |
+          rustup toolchain install nightly-2026-08-21 --profile minimal --component rust-src --component llvm-tools --target wasm32-unknown-unknown
+          exact_std_manifest="$(rustc +nightly-2026-08-21 --print sysroot)/lib/rustlib/src/rust/library/Cargo.toml"
+          cargo +nightly-2026-08-21 fetch --locked --manifest-path "$exact_std_manifest"
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
