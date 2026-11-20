@@ -3,6 +3,17 @@ name: Deploy DIM editor
 on:
   push:
     branches: [main]
+    paths:
+      - 'apps/editor/**'
+      - 'crates/dim/**'
+      - 'crates/dim-edit/**'
+      - 'crates/dim-map/**'
+      - 'public'
+      - 'Cargo.*'
+      - 'bun.lock'
+      - 'package.json'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
 
 permissions:
@@ -14,7 +25,7 @@ concurrency:
 jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7.0.1
