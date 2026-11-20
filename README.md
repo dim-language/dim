@@ -65,7 +65,7 @@ dim fmt public/examples/shop/main.dim --check
 
 Set `EXACT` to a checkout of [Exact](https://github.com/expo/exact) at commit `87e54bef26a99e068ccb04cc82c9d2965fa39651`. Run `moon run editor:build` and then `bun run --cwd apps/editor start --loopback`. For web tests, set `CHROME` to the Chrome or Edge executable. Use `moon run editor:test editor:test-web editor:test-mac` on macOS.
 
-Exact also uses `nightly-2026-08-21` with `rust-src` and `llvm-tools` to build the web artifact. The editor deployment workflow builds on macOS, matching the local Exact toolchain. It uses the `dim-editor` Cloudflare Worker and the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets.
+Exact also uses `nightly-2026-08-21` with `rust-src` and `llvm-tools` to build the web artifact. The editor deployment workflow uses the `dim-editor` Cloudflare Worker and the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets.
 
 ### SDK runtime release
 
