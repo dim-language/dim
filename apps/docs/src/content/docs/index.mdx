@@ -1,17 +1,17 @@
 ---
-title: Peta arsitektur yang bisa di-zoom
-description: Bahasa teks untuk menulis arsitektur software sebagai satu peta yang bisa di-zoom, dari sistem sampai fungsi.
+title: dim, bahasa untuk memodelkan arsitektur software
+description: Tulis arsitektur software dalam file .dim, lihat relasinya di peta yang bisa di-zoom, dan cek model dengan CLI.
 template: splash
 tableOfContents: false
 hero:
-  title: Satu peta arsitektur, dari sistem sampai fungsi.
-  tagline: dim (Diagram In Markup) adalah bahasa teks untuk menulis arsitektur software. Kamu menulis relasi di level paling detail yang kamu tahu, dan level di atasnya dihitung otomatis. Diagramnya bisa di-zoom tanpa pernah basi.
+  title: Satu model arsitektur, dari sistem sampai fungsi.
+  tagline: dim (Diagram In Markup) adalah bahasa teks untuk mendeskripsikan sistem dan interaksi antarbagian. Tulis model dalam file .dim, lalu jelajahi arsitekturnya di peta yang bisa di-zoom.
   actions:
+    - text: Coba peta checkout
+      link: '#peta-checkout'
+      variant: primary
     - text: Tulis model pertama
       link: /mulai/
-      variant: primary
-    - text: Apa itu dim
-      link: /mulai/apa-itu-dim/
       variant: minimal
 ---
 
@@ -20,78 +20,105 @@ import shop from '../../data/shop.json';
 
 <div class="dim-landing">
 
-<ZoomMap
-  model={shop}
-  level={2}
-  uid="beranda"
-  caption="Peta ini dihitung dari tiga file di examples/shop/ oleh parser dim, bukan digambar tangan. Pilih alur Checkout, lalu ganti level dari Z1 sampai Z4."
-/>
-
-<section class="dim-split">
+<section class="dim-demo" id="peta-checkout">
+<div class="dim-split">
 <div>
 
-## Ditulis sekali, di level paling detail
+## Ikuti checkout dari toko sampai kode
 
-Relasi di bawah ditulis dari fungsi ke fungsi. Tidak ada satu baris pun yang menyebut `shop → payment` atau `api → db`, tapi dua panah itu muncul di peta begitu kamu zoom out.
+Di model toko online ini, method `OrderRepository.save()` menyimpan pesanan ke Postgres. dim memakai relasi itu untuk menampilkan **API → Postgres** saat kamu melihat isi toko. Saat toko tertutup, relasi itu berada di dalam kotak **Online Shop**.
 
-Level atas tidak ditulis, jadi tidak bisa bertentangan dengan detailnya. Kalau `OrderRepository.save()` berhenti menulis ke database, panah `api → db` ikut berubah dengan sendirinya.
-
-[Cara kerja zoom dan lifting](/konsep/peta-zoom/)
+[Cara dim menghitung panah saat zoom](/konsep/peta-zoom/)
 
 </div>
 <div>
 
-```dim
-// Dari examples/shop/shop.dim, di dalam blok `system shop`
+```dim title="shop.dim"
+insert_order: api.orders.repo.save -> db "INSERT orders" {
+  op write;
+  data "Order";
+}
+```
+
+</div>
+</div>
+
+Pilih **Checkout** di bawah peta. Bandingkan **Z1** (sistem) dengan **Z2** (container), lalu pilih **Z4** untuk melihat langkah **INSERT orders** sampai ke method `save()`.
+
+<ZoomMap model={shop} uid="beranda" />
+
+</section>
+
+<section class="dim-split">
+<div>
+
+## Catat data yang dikirim dan diterima
+
+Tombol checkout memulai panggilan ke API. Dengan `data push`, Web App mengirim `CheckoutRequest`. Dengan `data pull`, Web App menerima `OrderId` dari API. Keduanya tercatat pada panah **Web App → API**.
+
+[Cara menulis interaksi dan aliran data](/konsep/aliran-data/)
+
+</div>
+<div>
+
+```dim title="shop.dim"
 checkout_post: web.checkout.button -> api.checkout.route "POST /checkout" {
   op call;
+  tech "HTTPS/JSON";
   data push "CheckoutRequest";
   data pull "OrderId";
 }
-save_order: api.checkout.service.run -> api.orders.store.save "Simpan order" {
-  op call;
-  data push "Order";
-}
-insert_order: api.orders.repo.save -> db "INSERT orders" { op write; data "Order" }
-api.orders.repo.find -> db "SELECT orders" { op read; data "Order" }
 ```
 
 </div>
 </section>
 
-<section class="dim-note">
-
-## Panah untuk siapa yang mulai, `data` untuk apa yang mengalir
-
-`api -> db { op read }` tetap ditulis dari `api`, karena `api` yang bertanya. Datanya mengalir sebaliknya, dan itu dicatat terpisah sebagai `pull`. Saat zoom out, keduanya tetap terbawa: panah `api → db` di peta di atas membawa `kirim Order · ambil Order`.
-
-[Interaksi dan aliran data](/konsep/aliran-data/)
-
-</section>
-
-<section class="dim-features">
-
-## Yang bisa ditulis
-
-<div class="dim-features-grid">
+<section class="dim-split">
 <div>
 
-**Struktur**
+## Cek model di terminal dan CI
 
-- [Elemen](/menulis/elemen/) dari `person` dan `system` sampai `code`, dengan `tech`, `tags`, `shape`, `external`, dan `ui`.
-- [Relasi](/menulis/relasi/) di level mana pun, dengan jenis interaksi (`call`, `read`, `write`, `publish`, …) dan [aliran data](/konsep/aliran-data/).
-- [Level kode](/konsep/level-kode/): class, interface, function, method, dan field, lengkap dengan parameter, nilai kembali, dan error.
-- [Endpoint HTTP](/konsep/endpoint/): method dan path, `auth`, `rate`, input, dan respons, diwariskan dari container dan controller.
+Jalankan `dim check` pada file utama untuk memeriksa model beserta file yang diimpor. Misalnya, jika kamu menghapus `push` dari `data push "CheckoutRequest"`, CLI melaporkan `E035` pada baris yang perlu diperbaiki. Kamu juga bisa menjalankan pemeriksaan yang sama di CI.
+
+[Perintah CLI dan format diagnostik](/referensi/cli/)
 
 </div>
 <div>
 
-**Cerita dan perubahan**
+```bash
+dim check examples/shop/main.dim
+```
 
-- [Alur](/konsep/alur/): urutan relasi sebagai user journey, disorot di setiap level zoom.
-- [Komposisi file](/konsep/komposisi/): `import` dan `extend` untuk memecah model ke beberapa file.
-- [Model turunan](/konsep/komposisi/#amends-model-turunan): `amends` dan `remove` untuk menulis arsitektur *to-be* di atas *as-is*.
-- [Validasi](/referensi/spesifikasi/#8-validasi): path, atribut, dan relasi yang salah ditolak dengan kode error yang jelas.
+```text
+error[E035]: arah `data` wajib ditulis (`push` atau `pull`) karena `op call` tidak punya arah default
+```
+
+</div>
+</section>
+
+<section class="dim-features">
+
+## Mulai dari sistem yang kamu kenal
+
+Catat siapa yang memakai sistem dan sistem lain yang terhubung dengannya. Setelah itu, tambahkan container, komponen, dan fungsi di bagian yang ingin kamu jelaskan lebih rinci.
+
+<div class="dim-features-grid">
+<div>
+
+### Tulis dan jalankan model
+
+- [Tulis model pertama](/mulai/) untuk mengikuti tutorial dari sistem sampai fungsi.
+- [Pasang CLI](/referensi/cli/#pasang) untuk memeriksa model dan mengekspor JSON.
+- [Baca spesifikasi bahasa](/referensi/spesifikasi/) untuk mencari aturan sintaks dan validasi.
+
+</div>
+<div>
+
+### Tambahkan detail arsitektur
+
+- Susun [elemen](/menulis/elemen/) dan [relasi](/menulis/relasi/), lalu catat [kontrak HTTP](/konsep/endpoint/) atau [detail kode](/konsep/level-kode/) di bagian yang membutuhkannya.
+- Gunakan [flow](/konsep/alur/) untuk mengikuti urutan relasi seperti checkout atau refund.
+- [Pecah model ke beberapa file](/konsep/komposisi/) dan [tulis usulan perubahan](/konsep/komposisi/#amends-model-turunan) di atas model yang sudah ada.
 
 </div>
 </div>

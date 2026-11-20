@@ -87,6 +87,10 @@ h1#_top,
 	height: 1.75rem;
 }
 
+starlight-lang-select select {
+	width: 11.5rem;
+}
+
 /* Tabel referensi (kode diagnostik, atribut) dibaca lebih rapat. */
 .sl-markdown-content table {
 	font-size: var(--sl-text-sm);
@@ -106,11 +110,12 @@ h1#_top,
 }
 
 /* ---------------------------------------------------------------------------
- * Beranda. RHYTHM 2: peta lebar sebagai titik fokus, lalu blok asimetris
- * (teks + kode), catatan sempit, dan status dua kolom.
+ * Beranda: kode pembuka bertemu peta lebar, diikuti contoh dan panduan.
  * ------------------------------------------------------------------------- */
 
 .hero {
+	grid-template-columns: minmax(0, 1fr);
+	padding-top: clamp(2.5rem, 5vw, 4rem);
 	padding-bottom: 1rem;
 }
 
@@ -118,7 +123,8 @@ h1#_top,
 	font-family: var(--dim-font-display);
 	font-weight: 600;
 	letter-spacing: -0.015em;
-	max-width: 18ch;
+	max-width: 29ch;
+	text-wrap: balance;
 }
 
 .hero .tagline {
@@ -128,6 +134,15 @@ h1#_top,
 
 .dim-landing > section {
 	margin-top: 4.5rem;
+}
+
+.dim-landing > .dim-demo {
+	margin-top: 2rem;
+}
+
+.dim-demo > p {
+	margin-top: 1.5rem;
+	margin-bottom: 0.75rem;
 }
 
 .dim-landing > section h2 {
@@ -150,10 +165,8 @@ h1#_top,
 	margin-top: 0;
 }
 
-/* Catatan dibuat sempit dan menjorok supaya terbaca sebagai jeda, bukan bagian baru. */
-.dim-note {
+.dim-features > p {
 	max-width: 40rem;
-	margin-inline-start: clamp(0rem, 8vw, 6rem);
 }
 
 .dim-features {
