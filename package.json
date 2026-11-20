@@ -1,5 +1,5 @@
 {
-  "name": "dim-monorepo",
+  "name": "dim-internal",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"]
+  "workspaces": ["apps/editor"]
 }

@@ -4,8 +4,10 @@
 
 use std::ops::Range;
 
+use dim::ast::{Stmt, Value};
 use dim::lexer::{Tok, Token, lex};
 use dim::load::join_path;
+use dim::parser::parse;
 
 /// Offset byte untuk baris dan kolom compiler (mulai dari 1, kolom dihitung per karakter).
 pub fn offset_at(text: &str, line: usize, col: usize) -> usize {
@@ -54,17 +56,35 @@ pub fn unique_id(id: &str, taken: &[&str]) -> String {
 }
 
 fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+    format!(
+        "\"{}\"",
+        text.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\t', "\\t")
+    )
 }
 
 /// Teks dengan `statement` ditambahkan di akhir sebagai baris sendiri.
 pub fn append_statement(text: &str, statement: &str) -> String {
-    let mut out = text.to_string();
+    let mut out = terminate_last(text);
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
     out.push_str(statement);
     out.push('\n');
+    out
+}
+
+fn terminate_last(text: &str) -> String {
+    let mut out = text.to_string();
+    let tokens = tokens_in(text, 0..text.len());
+    if let Some(last) = tokens
+        .last()
+        .filter(|t| !matches!(t.tok, Tok::Semi | Tok::RBrace | Tok::LBrace))
+    {
+        out.insert(last.span.end, ';');
+    }
     out
 }
 
@@ -79,66 +99,46 @@ pub fn add_child(text: &str, parent: Range<usize>, kind: &str, id: &str, name: &
     insert_child(text, parent, &format!("{kind} {id} {};", quoted(name)), "")
 }
 
-/// Spasi di awal baris tempat `at` berada, sampai `at`.
-fn indent_at(text: &str, at: usize) -> String {
-    let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
-    text[line_start..at].chars().take_while(|c| c.is_whitespace()).collect()
-}
-
-/// `statement` yang baris keduanya dan seterusnya berindentasi `from`, dipindah ke indentasi `to`.
-fn reindent(statement: &str, from: &str, to: &str) -> String {
-    statement
-        .split('\n')
-        .enumerate()
-        .map(|(i, line)| match i {
-            0 => line.to_string(),
-            _ if line.trim().is_empty() => String::new(),
-            _ => format!("{to}{}", line.strip_prefix(from).unwrap_or_else(|| line.trim_start())),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Statement `statement` (baris lanjutannya berindentasi `statement_indent`) dimasukkan ke dalam elemen yang
-/// statement-nya menempati `parent`. Induk tanpa blok diberi blok.
-pub fn insert_child(text: &str, parent: Range<usize>, statement: &str, statement_indent: &str) -> Option<String> {
-    let parent_text = text.get(parent.clone())?;
-    let indent = indent_at(text, parent.start);
-    let child = format!(
-        "{indent}  {}\n",
-        reindent(statement.trim(), statement_indent, &format!("{indent}  "))
-    );
-    let statement = parent_text;
-    let body = statement.trim_end();
+/// Sisipkan dan format satu statement baru di dalam `parent`.
+pub fn insert_child(text: &str, parent: Range<usize>, statement: &str, _statement_indent: &str) -> Option<String> {
+    let body = text.get(parent.clone())?.trim_end();
     let end = parent.start + body.len();
-    let mut out = String::with_capacity(text.len() + child.len() + 8);
+    let statement = statement.trim();
+    let mut out = String::with_capacity(text.len() + statement.len() + 8);
+    let touched;
     if body.ends_with('}') {
-        // Sisipkan sebelum `}` penutup, di barisnya sendiri.
         let close = end - 1;
-        let before = text[..close].trim_end_matches([' ', '\t']);
-        out.push_str(before);
-        if !before.ends_with('\n') {
+        let before = terminate_last(&text[parent.start..close]);
+        out.push_str(&text[..parent.start]);
+        out.push_str(before.trim_end_matches([' ', '\t', '\r']));
+        if !out.ends_with('\n') {
             out.push('\n');
         }
-        out.push_str(&child);
-        out.push_str(&indent);
+        let child = out.len()..out.len() + statement.len();
+        out.push_str(statement);
+        out.push('\n');
+        if let Some((_, margin)) = text[parent.start..close].rsplit_once('\n')
+            && margin.chars().all(|c| c == ' ' || c == '\t')
+        {
+            out.push_str(margin);
+        }
+        touched = if body.contains('\n') {
+            child
+        } else {
+            parent.start..out.len() + 1
+        };
         out.push_str(&text[close..]);
     } else {
-        // Span elemen tanpa blok berhenti sebelum `;`-nya; titik koma itu diganti blok.
         let head = body.strip_suffix(';').unwrap_or(body);
-        let after = &text[end..];
-        let semi = match after.trim_start_matches([' ', '\t']).starts_with(';') {
-            true => after.find(';').map_or(0, |n| n + 1),
-            false => 0,
-        };
         out.push_str(&text[..parent.start + head.len()]);
         out.push_str(" {\n");
-        out.push_str(&child);
-        out.push_str(&indent);
-        out.push('}');
-        out.push_str(&after[semi..]);
+        out.push_str(statement);
+        out.push_str("\n}");
+        touched = parent.start..out.len();
+        let end = with_semicolon(text, parent.start..end).end;
+        out.push_str(&text[end..]);
     }
-    Some(out)
+    dim::format::format_touched(&out, std::slice::from_ref(&touched)).ok()
 }
 
 /// Relasi baru di akhir file. `label` boleh kosong.
@@ -195,6 +195,23 @@ pub fn apply(text: &str, mut edits: Vec<(Range<usize>, String)>, tracked: &mut [
     out
 }
 
+/// Apply edits and canonicalize the edited statements in syntactically valid text.
+pub fn apply_canonical(text: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut delta = 0;
+    let touched = edits
+        .iter()
+        .map(|(range, replacement)| {
+            let start = range.start.saturating_add_signed(delta);
+            delta += replacement.len() as isize - range.len() as isize;
+            start..start + replacement.len()
+        })
+        .collect::<Vec<_>>();
+    let edited = apply(text, edits, &mut []);
+    // Project file operations also work on text with unfinished edits.
+    dim::format::format_touched(&edited, &touched).unwrap_or(edited)
+}
+
 /// Rentang di `ranges` tanpa yang berada di dalam rentang lain.
 pub fn outermost(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     ranges.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
@@ -213,6 +230,48 @@ pub fn difference(old: &str, new: &str) -> (Range<usize>, String) {
     let prefix = common_prefix(old, new);
     let suffix = common_suffix(&old[prefix..], &new[prefix..]);
     (prefix..old.len() - suffix, new[prefix..new.len() - suffix].to_string())
+}
+
+/// Disjoint changes, keeping matching lines between edits out of each replacement.
+pub fn differences(old: &str, new: &str) -> Vec<(Range<usize>, String)> {
+    let a = old.split_inclusive('\n').collect::<Vec<_>>();
+    let b = new.split_inclusive('\n').collect::<Vec<_>>();
+    let (a_starts, b_starts) = (line_starts(&a, old.len()), line_starts(&b, new.len()));
+    let mut edits = Vec::new();
+    let (mut a_from, mut b_from) = (0, 0);
+    let matched = match_lines(&a, &b);
+    for (i, j) in matched
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, j)| j.map(|j| (i, j)))
+        .chain(std::iter::once((a.len(), b.len())))
+    {
+        if a_from != a_starts[i] || b_from != b_starts[j] {
+            let (range, with) = difference(&old[a_from..a_starts[i]], &new[b_from..b_starts[j]]);
+            edits.push((a_from + range.start..a_from + range.end, with));
+        }
+        if i < a.len() {
+            a_from = a_starts[i + 1];
+            b_from = b_starts[j + 1];
+        }
+    }
+    edits
+}
+
+pub fn canonicalize_changes(old: &str, new: &str) -> String {
+    apply_canonical(old, differences(old, new))
+}
+
+fn line_starts(lines: &[&str], end: usize) -> Vec<usize> {
+    lines
+        .iter()
+        .scan(0, |at, line| {
+            let start = *at;
+            *at += line.len();
+            Some(start)
+        })
+        .chain(std::iter::once(end))
+        .collect()
 }
 
 fn common_prefix(a: &str, b: &str) -> usize {
@@ -279,20 +338,15 @@ pub fn carry(old: &str, new: &str, range: Range<usize>) -> Option<Range<usize>> 
     if old == new {
         return Some(range);
     }
+    if old.is_empty() {
+        return Some(0..0);
+    }
     let a: Vec<&str> = old.split_inclusive('\n').collect();
     let b: Vec<&str> = new.split_inclusive('\n').collect();
     let matched = match_lines(&a, &b);
-    let starts = |lines: &[&str]| -> Vec<usize> {
-        lines
-            .iter()
-            .scan(0, |at, line| {
-                let start = *at;
-                *at += line.len();
-                Some(start)
-            })
-            .collect()
-    };
-    let (from, to) = (starts(&a), starts(&b));
+    let (mut from, mut to) = (line_starts(&a, old.len()), line_starts(&b, new.len()));
+    from.pop();
+    to.pop();
     // Baris tempat `pos` berada dan kolom byte-nya. Akhir file dihitung sebagai awal baris sesudah yang terakhir.
     let line_of = |pos: usize| match from.binary_search(&pos) {
         Ok(i) => (i, 0),
@@ -486,109 +540,186 @@ pub fn extends(text: &str) -> Vec<(Range<usize>, PathAt)> {
     out
 }
 
-/// Statement `import`/`amends` di `text`: rentang seluruh statement, rentang string path-nya, dan path-nya.
-fn imports(text: &str) -> Vec<(Range<usize>, Range<usize>, String)> {
-    let tokens = lex(0, text, &mut Vec::new());
-    let mut out = Vec::new();
-    for pair in tokens.windows(3) {
-        let (Tok::Ident(word), Tok::Str(path)) = (&pair[0].tok, &pair[1].tok) else {
-            continue;
-        };
-        if word != "import" && word != "amends" {
-            continue;
-        }
-        let end = match pair[2].tok {
-            Tok::Semi => pair[2].span.end,
-            _ => pair[1].span.end,
-        };
-        out.push((
-            pair[0].span.start..end,
-            pair[1].span.start..pair[1].span.end,
-            path.clone(),
-        ));
-    }
-    out
+fn statements(text: &str) -> Vec<Stmt> {
+    let mut diagnostics = Vec::new();
+    let tokens = lex(0, text, &mut diagnostics);
+    parse(tokens, &mut diagnostics)
+}
+
+fn imports(text: &str) -> Vec<(dim::ast::FileRef, bool)> {
+    statements(text)
+        .into_iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Import(file) => Some((file, false)),
+            Stmt::Amends(file) => Some((file, true)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Path dari folder `importer` ke `target`; keduanya relatif terhadap folder file utama.
 pub fn relative_path(importer: &str, target: &str) -> String {
-    let mut from: Vec<&str> = importer.split('/').collect();
-    from.pop();
-    let to: Vec<&str> = target.split('/').collect();
+    let from: Vec<&str> = importer
+        .rsplit_once('/')
+        .map_or("", |(directory, _)| directory)
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    let to: Vec<&str> = target.split('/').filter(|part| !part.is_empty()).collect();
     let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
     let mut parts = vec![".."; from.len() - shared];
     parts.extend(&to[shared..]);
-    parts.join("/")
+    if parts.is_empty() {
+        ".".to_string()
+    } else {
+        parts.join("/")
+    }
+}
+
+/// Keep implementation locations pointing to the same paths when this declaration moves files.
+pub fn rebase_sources(from: &str, to: &str, source: &str, statement: Range<usize>) -> Vec<(Range<usize>, String)> {
+    let mut edits = Vec::new();
+    for item in statements(&source[statement.clone()]) {
+        gather_sources(&item, statement.start, from, to, &mut edits);
+    }
+    edits
+}
+
+fn gather_sources(stmt: &Stmt, at: usize, from: &str, to: &str, edits: &mut Vec<(Range<usize>, String)>) {
+    match stmt {
+        Stmt::Element(element) => {
+            for child in &element.body {
+                gather_sources(child, at, from, to, edits);
+            }
+        }
+        Stmt::Attribute(a) if a.key.name == "source" => {
+            let [Value::Str(source)] = a.values.as_slice() else {
+                return;
+            };
+            if source.value.contains("://") {
+                return;
+            }
+            let (path, line) = source.value.split_once(':').unwrap_or((&source.value, ""));
+            let rebased = relative_path(to, &join_path(from, path));
+            if rebased != path {
+                let value = if line.is_empty() {
+                    rebased
+                } else {
+                    format!("{rebased}:{line}")
+                };
+                edits.push((at + source.span.start..at + source.span.end, quoted(&value)));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `text` dengan `import "target";` ditambahkan setelah import terakhir (atau di awal file).
 /// `None` kalau file itu sudah di-import.
 pub fn add_import(importer: &str, text: &str, target: &str) -> Option<String> {
-    let found = imports(text);
-    if found.iter().any(|(_, _, path)| join_path(importer, path) == target) {
+    let statements = statements(text);
+    if statements.iter().any(|stmt| match stmt {
+        Stmt::Import(file) | Stmt::Amends(file) => join_path(importer, &file.path.value) == target,
+        _ => false,
+    }) {
         return None;
     }
     let line = format!("import {};\n", quoted(&relative_path(importer, target)));
-    let at = match found.last() {
-        // Setelah baris import terakhir.
-        Some((statement, _, _)) => text[statement.end..]
-            .find('\n')
-            .map_or(text.len(), |n| statement.end + n + 1),
-        None => 0,
+    if let Some(last) = statements
+        .iter()
+        .rfind(|stmt| matches!(stmt, Stmt::Version(_) | Stmt::Amends(_) | Stmt::Import(_)))
+    {
+        let span = last.span();
+        let at = with_semicolon(text, span.start..span.end).end;
+        let rest = &text[at..];
+        let end_of_line = rest.find('\n').map_or(text.len(), |n| at + n);
+        let tail = text[at..end_of_line].trim_start();
+        let shares_line = !tail.is_empty() && !tail.starts_with("//");
+        if shares_line {
+            let split = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+            let head = terminate_last(&text[..at]);
+            return Some(format!("{head}\n{line}{}", &rest[split..]));
+        }
+        let end = (end_of_line + 1).min(text.len());
+        let mut out = terminate_last(&text[..end]);
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&line);
+        out.push_str(&text[end..]);
+        return Some(out);
+    }
+    let at = statements.first().map_or_else(
+        || {
+            tokens_in(text, 0..text.len())
+                .first()
+                .map_or(text.len(), |t| t.span.start)
+        },
+        |stmt| stmt.span().start,
+    );
+    let line_start = text[..at].rfind('\n').map_or(0, |n| n + 1);
+    let at = if text[line_start..at].trim().is_empty() {
+        line_start
+    } else {
+        at
     };
     let mut out = text[..at].to_string();
-    if at > 0 && !out.ends_with('\n') {
+    if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
     out.push_str(&line);
+    if !text[at..].trim().is_empty() {
+        out.push('\n');
+    }
     out.push_str(&text[at..]);
     Some(out)
 }
 
 /// `text` dengan semua import ke `old` diarahkan ke `new`. `None` kalau tidak ada yang berubah.
 pub fn retarget_imports(importer: &str, text: &str, old: &str, new: &str) -> Option<String> {
-    let mut out = text.to_string();
-    let mut changed = false;
-    for (_, string, path) in imports(text).into_iter().rev() {
-        if join_path(importer, &path) == old {
-            out.replace_range(string, &quoted(&relative_path(importer, new)));
-            changed = true;
-        }
-    }
-    changed.then_some(out)
+    let edits = imports(text)
+        .into_iter()
+        .filter(|(file, _)| join_path(importer, &file.path.value) == old)
+        .map(|(file, _)| {
+            (
+                file.path.span.start..file.path.span.end,
+                quoted(&relative_path(importer, new)),
+            )
+        })
+        .collect::<Vec<_>>();
+    (!edits.is_empty()).then(|| apply_canonical(text, edits))
 }
 
 /// `text` milik file yang pindah dari `old` ke `new`, dengan path import dihitung ulang dari folder barunya.
 /// `None` kalau tidak ada yang berubah.
 pub fn rebase_imports(old: &str, new: &str, text: &str) -> Option<String> {
-    let mut out = text.to_string();
-    let mut changed = false;
-    for (_, string, path) in imports(text).into_iter().rev() {
-        let moved = relative_path(new, &join_path(old, &path));
-        if moved != path {
-            out.replace_range(string, &quoted(&moved));
-            changed = true;
-        }
-    }
-    changed.then_some(out)
+    let edits = imports(text)
+        .into_iter()
+        .filter_map(|(file, _)| {
+            let moved = relative_path(new, &join_path(old, &file.path.value));
+            (moved != file.path.value).then(|| (file.path.span.start..file.path.span.end, quoted(&moved)))
+        })
+        .collect::<Vec<_>>();
+    (!edits.is_empty()).then(|| apply_canonical(text, edits))
 }
 
 /// `text` tanpa import ke `target`. `None` kalau tidak ada yang berubah.
 pub fn drop_imports(importer: &str, text: &str, target: &str) -> Option<String> {
-    let mut out = text.to_string();
-    let mut changed = false;
-    for (statement, _, path) in imports(text).into_iter().rev() {
-        if join_path(importer, &path) == target {
-            // Buang juga sisa barisnya kalau hanya berisi statement ini.
-            let end = match out[statement.end..].find('\n') {
-                Some(n) if out[statement.end..statement.end + n].trim().is_empty() => statement.end + n + 1,
-                _ => statement.end,
-            };
-            out.replace_range(statement.start..end, "");
-            changed = true;
-        }
-    }
-    changed.then_some(out)
+    drop_file_refs(importer, text, target, true)
+}
+
+/// Remove imports to the missing file, keeping amends so validation can report a missing base.
+pub fn drop_plain_imports(importer: &str, text: &str, target: &str) -> Option<String> {
+    drop_file_refs(importer, text, target, false)
+}
+
+fn drop_file_refs(importer: &str, text: &str, target: &str, include_amends: bool) -> Option<String> {
+    let edits = imports(text)
+        .into_iter()
+        .filter(|(file, amends)| (include_amends || !amends) && join_path(importer, &file.path.value) == target)
+        .map(|(file, _)| (statement_extent(text, file.span.start..file.span.end), String::new()))
+        .collect::<Vec<_>>();
+    (!edits.is_empty()).then(|| apply_canonical(text, edits))
 }
 
 #[cfg(test)]
@@ -684,7 +815,20 @@ mod tests {
         assert_eq!(add_import("main.dim", text, "shop.dim"), None);
         assert_eq!(
             add_import("main.dim", "person p \"P\";", "a.dim").unwrap(),
-            "import \"a.dim\";\nperson p \"P\";"
+            "import \"a.dim\";\n\nperson p \"P\";"
+        );
+        assert_eq!(
+            add_import("main.dim", "dim \"0.5\"; amends \"base.dim\" // base", "a.dim").unwrap(),
+            "dim \"0.5\"; amends \"base.dim\"; // base\nimport \"a.dim\";\n"
+        );
+        assert_eq!(
+            add_import(
+                "main.dim",
+                "// head\ndim \"0.5\";amends \"base.dim\";person p;",
+                "a.dim"
+            )
+            .unwrap(),
+            "// head\ndim \"0.5\";amends \"base.dim\";\nimport \"a.dim\";\nperson p;"
         );
     }
 
@@ -699,11 +843,11 @@ mod tests {
         // Dari file di subfolder, path-nya relatif terhadap folder file itu.
         assert_eq!(
             retarget_imports("parts/api.dim", "import \"../shop.dim\";", "shop.dim", "parts/toko.dim").unwrap(),
-            "import \"toko.dim\";"
+            "import \"toko.dim\";\n"
         );
         assert_eq!(
             rebase_imports("api.dim", "parts/api.dim", "import \"shop.dim\";").unwrap(),
-            "import \"../shop.dim\";"
+            "import \"../shop.dim\";\n"
         );
         assert_eq!(rebase_imports("api.dim", "server.dim", "import \"shop.dim\";"), None);
         assert_eq!(
@@ -713,6 +857,10 @@ mod tests {
         assert_eq!(
             drop_imports("main.dim", text, "payment.dim").unwrap(),
             "import \"shop.dim\";\n // bayar\n"
+        );
+        assert_eq!(
+            drop_plain_imports("main.dim", "amends \"shop.dim\";\nimport \"shop.dim\";\n", "shop.dim").unwrap(),
+            "amends \"shop.dim\";\n"
         );
     }
 

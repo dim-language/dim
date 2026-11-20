@@ -1,6 +1,7 @@
 use crate::ast::*;
 use crate::diag::{Diagnostic, Span};
 use crate::lexer::{Tok, Token};
+use crate::model::VERSION;
 
 /// Parse token jadi daftar statement top-level. Error dicatat ke `diags`;
 /// parser melakukan recovery supaya error berikutnya tetap dilaporkan.
@@ -80,6 +81,7 @@ impl Parser<'_> {
                     depth += 1;
                     self.bump();
                 }
+                _ if depth == 0 && self.starts_statement() => return,
                 _ => {
                     self.bump();
                 }
@@ -89,6 +91,7 @@ impl Parser<'_> {
 
     fn items(&mut self, in_block: bool) -> Vec<Stmt> {
         let mut out = Vec::new();
+        let mut seen_statement = false;
         loop {
             while *self.peek() == Tok::Semi {
                 self.bump();
@@ -106,6 +109,14 @@ impl Parser<'_> {
             }
             match self.stmt() {
                 Ok((stmt, has_block)) => {
+                    if matches!(stmt, Stmt::Version(_)) && (in_block || seen_statement) {
+                        self.diags.push(Diagnostic::error(
+                            "E005",
+                            stmt.span(),
+                            "`dim` hanya boleh sekali dan harus menjadi statement pertama di top-level",
+                        ));
+                    }
+                    seen_statement = true;
                     out.push(stmt);
                     if has_block {
                         continue;
@@ -124,7 +135,10 @@ impl Parser<'_> {
                         }
                     }
                 }
-                Err(Failed) => self.sync(),
+                Err(Failed) => {
+                    seen_statement = true;
+                    self.sync();
+                }
             }
         }
         out
@@ -134,14 +148,20 @@ impl Parser<'_> {
     fn stmt(&mut self) -> PResult<(Stmt, bool)> {
         match self.peek().clone() {
             Tok::Ident(name) => {
+                if *self.peek2() == Tok::Colon {
+                    return self.relation();
+                }
                 if let Some(kind) = Kind::from_keyword(&name) {
                     return self.element(kind);
                 }
                 match name.as_str() {
+                    "dim" => return Ok((self.version_decl(), false)),
                     "import" | "amends" => return self.file_ref(name == "amends"),
                     "extend" => return self.extend(),
                     "remove" => return self.remove(),
+                    "unset" => return self.unset(),
                     "flow" => return self.flow(),
+                    "this" => return self.relation(),
                     _ => {}
                 }
                 if FUTURE_KEYWORDS.contains(&name.as_str()) {
@@ -150,7 +170,7 @@ impl Parser<'_> {
                     return Err(Failed);
                 }
                 match self.peek2() {
-                    Tok::Dot | Tok::Arrow | Tok::Colon => self.relation(),
+                    Tok::Dot | Tok::Arrow => self.relation(),
                     _ => Ok((Stmt::Attribute(self.attribute()), false)),
                 }
             }
@@ -263,6 +283,35 @@ impl Parser<'_> {
         Ok((if amends { Stmt::Amends(r) } else { Stmt::Import(r) }, false))
     }
 
+    fn version_decl(&mut self) -> Stmt {
+        let start = self.bump().span;
+        let value_span = self.span();
+        let version = self.opt_str();
+        let supported = parse_version(VERSION).expect("VERSION must have the MAJOR.MINOR format");
+        if version
+            .as_ref()
+            .and_then(|v| parse_version(&v.value))
+            .is_none_or(|v| v > supported)
+        {
+            self.diags.push(Diagnostic::error(
+                "E006",
+                value_span,
+                format!(
+                    "`dim` butuh versi dalam bentuk \"MAJOR.MINOR\"; versi tertinggi yang didukung adalah {VERSION}"
+                ),
+            ));
+        }
+        if version.is_none() {
+            while !self.starts_statement() && !matches!(self.peek(), Tok::Semi | Tok::RBrace | Tok::Eof) {
+                self.bump();
+            }
+        }
+        Stmt::Version(VersionDecl {
+            span: start.to(self.prev_span()),
+            version,
+        })
+    }
+
     fn extend(&mut self) -> PResult<(Stmt, bool)> {
         let start = self.bump().span;
         let target = self.path()?;
@@ -279,6 +328,14 @@ impl Parser<'_> {
         let target = self.path()?;
         let span = start.to(self.prev_span());
         Ok((Stmt::Remove(Remove { target, span }), false))
+    }
+
+    fn unset(&mut self) -> PResult<(Stmt, bool)> {
+        let start = self.bump().span;
+        let key = self.ident("nama atribut yang akan dihapus")?;
+        let values = self.values(&key.name, true);
+        let span = start.to(self.prev_span());
+        Ok((Stmt::Unset(Attribute { key, values, span }), false))
     }
 
     fn flow(&mut self) -> PResult<(Stmt, bool)> {
@@ -321,8 +378,42 @@ impl Parser<'_> {
             unreachable!("attribute() dipanggil tanpa ident")
         };
         let key = Ident { name, span: tok.span };
+        let values = self.values(&key.name, false);
+        let span = key.span.to(self.prev_span());
+        Attribute { key, values, span }
+    }
+
+    fn starts_statement(&self) -> bool {
+        match self.peek() {
+            Tok::ColonColon => true,
+            Tok::Ident(name) => match (name.as_str(), self.peek2()) {
+                (_, Tok::Dot | Tok::Arrow | Tok::Colon) => true,
+                ("dim" | "import" | "amends", Tok::Str(_)) => true,
+                ("extend" | "remove", Tok::Ident(_) | Tok::ColonColon) => true,
+                ("flow" | "unset", Tok::Ident(_)) => true,
+                (_, Tok::Ident(id)) => Kind::from_keyword(name).is_some() && !is_reserved(id),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn values(&mut self, key: &str, unset: bool) -> Vec<Value> {
         let mut values = Vec::new();
         loop {
+            // Some reserved words also work as contextual values, for example `shape person`.
+            // A path or explicit relation ID cannot be an attribute value.
+            let first_ident = !unset
+                && values.is_empty()
+                && matches!(self.peek(), Tok::Ident(_))
+                && !matches!(self.peek2(), Tok::Dot | Tok::Arrow | Tok::Colon)
+                && matches!(
+                    key,
+                    "shape" | "form" | "visibility" | "op" | "param" | "auth" | "rate" | "http" | "sets" | "step"
+                );
+            if !first_ident && self.starts_statement() {
+                break;
+            }
             match self.peek().clone() {
                 Tok::Str(value) => {
                     let span = self.bump().span;
@@ -339,8 +430,7 @@ impl Parser<'_> {
                 _ => break,
             }
         }
-        let span = key.span.to(self.prev_span());
-        Attribute { key, values, span }
+        values
     }
 
     fn block(&mut self) -> Vec<Stmt> {
@@ -353,6 +443,20 @@ impl Parser<'_> {
         }
         body
     }
+}
+
+fn parse_version(value: &str) -> Option<(u32, u32)> {
+    fn part(digits: &str) -> Option<u32> {
+        if digits.is_empty()
+            || (digits.starts_with('0') && digits.len() > 1)
+            || !digits.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        digits.parse().ok()
+    }
+    let (major, minor) = value.split_once('.')?;
+    Some((part(major)?, part(minor)?))
 }
 
 #[cfg(test)]
@@ -398,7 +502,11 @@ mod tests {
 
     #[test]
     fn missing_semicolon_between_statements() {
-        assert_eq!(codes("person a person b"), vec!["E001"]);
+        let (stmts, diagnostics) = parse_src(r#"person a person b; system shop { description "Shop" container api }"#);
+        assert_eq!(diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), ["E001", "E001"]);
+        assert_eq!(stmts.len(), 3);
+        let Stmt::Element(shop) = &stmts[2] else { panic!() };
+        assert!(matches!(&shop.body[..], [Stmt::Attribute(_), Stmt::Element(api)] if api.id.name == "api"));
     }
 
     #[test]
@@ -434,11 +542,16 @@ mod tests {
     fn reserved_keyword_as_id() {
         assert_eq!(codes("container flow;"), vec!["E003"]);
         assert_eq!(codes("system shop { container system; }"), vec!["E003"]);
-        assert_eq!(codes("this: a -> b;"), vec!["E001"]);
+        assert_eq!(codes("this: a -> b;"), vec!["E003"]);
+        assert_eq!(codes("dim: a -> b; unset: a -> b;"), vec!["E003", "E003"]);
+        assert_eq!(
+            codes("person dim; person this; person unset;"),
+            vec!["E003", "E003", "E003"]
+        );
     }
 
     #[test]
-    fn future_keyword_statement() {
+    fn this_without_relation_is_invalid() {
         assert_eq!(codes("this; person a;"), vec!["E001"]);
     }
 

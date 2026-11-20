@@ -3,7 +3,7 @@ test "the shop map shows its containers"
   clock data
   expect tree has "box-shop.api"
   expect tree has "box-shop.db"
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
 
 test "a broken reference shows an error and keeps the last map"
   size 1440x1000
@@ -31,7 +31,7 @@ test "zooming out shows only systems, zooming in opens down to the code"
   tap "zoom-out"
   clock data
   expect tree missing "box-shop.api"
-  expect text "level" == "Sistem"
+  expect text "level" == "System"
   tap "zoom-in"
   tap "zoom-in"
   tap "zoom-in"
@@ -40,6 +40,30 @@ test "zooming out shows only systems, zooming in opens down to the code"
   clock data
   expect tree has "box-shop.api.checkout.route"
   expect state flow == "checkout"
+
+test "the last valid map still zooms while two files have errors"
+  size 1440x1000
+  clock data
+  expect tree has "box-shop.api"
+  tap "file-shop.dim"
+  type "code" "system shop {"
+  clock data
+  tap "file-main.dim"
+  type "code" "import \"shop.dim\";\nimport \"payment.dim\";\ncustomer -> missing;"
+  clock data
+  expect state map.ok == false
+  expect state errors >= 2
+  expect tree has "box-shop.api"
+  tap "zoom-out"
+  tap "zoom-out"
+  clock data
+  expect tree has "box-shop"
+  expect tree missing "box-shop.api"
+  tap "zoom-in"
+  tap "zoom-in"
+  clock data
+  expect tree has "box-shop.api"
+  expect state map.ok == false
 
 test "a new file is imported from the entry"
   size 1440x1000
@@ -62,7 +86,7 @@ test "rename rewrites the imports that name the file"
   expect tree has "file-toko.dim"
   expect tree missing "file-shop.dim"
   expect tree missing "unused-toko.dim"
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
 
 test "delete drops the import, and undo brings both back"
   size 1440x1000
@@ -78,7 +102,7 @@ test "delete drops the import, and undo brings both back"
   clock data
   expect tree has "file-payment.dim"
   expect tree missing "undo-note"
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
 
 test "the entry can move to another file"
   size 1440x1000
@@ -90,28 +114,22 @@ test "the entry can move to another file"
   expect tree has "entry-to-be.dim"
   expect tree missing "entry-main.dim"
 
-test "a folder opens with its dim files, and unsaved edits are asked about"
+test "the editor opens its local project without a filesystem picker"
   size 1440x1000
   clock data
-  tap "more"
-  tap "open"
-  pick "open-file" "test/kecil"
-  clock data
-  expect text "project-name" == "kecil"
+  expect tree has "project-name"
   expect tree has "file-main.dim"
-  expect tree has "file-lain.dim"
-  expect tree missing "file-catatan.txt"
-  expect tree has "box-toko"
-  tap "file-lain.dim"
-  type "code" "system toko \"Toko Baru\";"
+  expect tree missing "open-file"
+  expect tree missing "more"
+
+test "dragging the divider resizes the code panel within its limits"
+  size 1440x1000
   clock data
-  expect tree has "dirty-lain.dim"
-  expect state view.unsaved == true
-  tap "more"
-  tap "open-local"
-  tap "unsaved-discard"
-  clock data
-  expect text "project-name" == "Proyek lokal"
+  expect state leftWidth == 400
+  tap "resize-left" drag 112 0
+  expect state leftWidth == 512
+  tap "resize-left" drag -480 0
+  expect state leftWidth == 264
 
 test "local edits are kept across a relaunch"
   size 1440x1000
@@ -175,6 +193,32 @@ test "Rincian lists an element's relations and flows, and a flow its steps"
   tap "flow-place"
   clock data
   expect state file == "main.dim"
+
+test "a lifted database write opens its type, and one undo restores a cross-file rename"
+  size 1440x1000
+  clock data
+  tap "file-payment.dim"
+  type "code" "system payment { container gateway; }\nreceipt: payment.gateway -> shop.db { data push \"Order\" }\n"
+  clock data
+  tap "edge-shop.api.orders>shop.db"
+  clock data
+  tap "type-insert_order-shop.api.orders.order"
+  clock data
+  expect state selected == "shop.api.orders.order"
+  expect text "detail-name" == "Order"
+  expect tree has "box-shop.api.orders.order"
+  tap "detail-more"
+  tap "menu-rename-element"
+  type "element-rename" "Purchase"
+  tap "rename-element-ok"
+  clock data
+  expect text "detail-name" == "Purchase"
+  tap "file-payment.dim"
+  expect text "code" == "system payment { container gateway; }\nreceipt: payment.gateway -> shop.db { data push \"Purchase\" }\n"
+  tap "map-undo"
+  clock data
+  expect text "detail-name" == "Order"
+  expect text "code" == "system payment { container gateway; }\nreceipt: payment.gateway -> shop.db { data push \"Order\" }\n"
 
 test "the problems list opens the file at the problem"
   size 1440x1000
@@ -262,7 +306,7 @@ test "the element menu adds inside, renames and deletes"
   tap "delete-element-ok"
   clock data
   expect tree missing "box-shop.db"
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
 
 test "a component holds a component or code, as the language allows"
   size 1440x1000
@@ -280,7 +324,7 @@ test "a component holds a component or code, as the language allows"
   tap "add-ok"
   clock data
   expect state selected == "shop.api.checkout.diskon"
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
 
 test "moving waits for a destination, and a wrong one is refused with a reason"
   size 1440x1000
@@ -288,7 +332,7 @@ test "moving waits for a destination, and a wrong one is refused with a reason"
   tap "box-shop.reports" contextmenu
   clock data
   tap "menu-move"
-  expect text "mode-text" == "Klik tujuan untuk memindah Laporan Harian"
+  expect text "mode-text" == "Choose where to move Laporan Harian"
   tap "box-customer"
   clock data
   expect tree has "map-error"
@@ -301,7 +345,7 @@ test "moving waits for a destination, and a wrong one is refused with a reason"
   clock data
   expect tree missing "map-error"
   expect state selected == "payment.reports"
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
 
 test "an arrow is drawn from the menu, then relabeled and deleted in Rincian"
   size 1440x1000
@@ -309,13 +353,13 @@ test "an arrow is drawn from the menu, then relabeled and deleted in Rincian"
   tap "box-customer" contextmenu
   clock data
   tap "menu-connect"
-  expect text "mode-text" == "Klik elemen yang dituju panah dari Customer"
+  expect text "mode-text" == "Choose where the arrow from Customer points"
   tap "pane-struktur"
   tap "pick-shop.web"
   type "relation-label" "Lihat katalog"
   tap "relation-ok"
   clock data
-  expect text "status" == "Tidak ada masalah"
+  expect text "status" == "No problems"
   tap "edge-customer>shop.web"
   clock data
   expect text "edge-name" == "Customer → Web App"
@@ -359,3 +403,35 @@ test "the chosen element's line is shown in its file"
   clock data
   expect state curLine == 120
   expect tree has "current-line"
+
+
+test "English is the default on an Indonesian device"
+  size 390x844
+  locale "id-ID"
+  clock +1
+  clock data
+  expect text "project-name" == "Local project"
+  expect text "status" == "No problems"
+
+test "language switches in place and survives a reload"
+  size 1440x1000
+  clock data
+  expect text "project-name" == "Local project"
+  tap "zoom-out"
+  tap "zoom-out"
+  clock data
+  expect text "level" == "System"
+  tap "language-menu-button"
+  tap "language-id"
+  clock data
+  expect text "project-name" == "Proyek lokal"
+  expect text "status" == "Tidak ada masalah"
+  expect text "level" == "Sistem"
+  reload
+  clock data
+  expect text "project-name" == "Proyek lokal"
+  tap "language-menu-button"
+  tap "language-en"
+  clock data
+  expect text "project-name" == "Local project"
+  expect text "status" == "No problems"

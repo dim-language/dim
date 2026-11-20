@@ -3,11 +3,12 @@
 
 use std::collections::HashSet;
 
-use dim::model::{Edge, Model, Node, SpanOut};
+use dim::code::CodeDetail;
+use dim::model::{Edge, Model, SpanOut};
 use dim::Output;
 use dim_map::Tree;
 
-use crate::view::{icon, kind_name, utf16_line_col};
+use crate::view::{child_summary, icon, kind_name, utf16_line_col};
 
 /// Elements this deep or shallower start open in the tree: systems and containers, not their contents.
 const OPEN_DEPTH: usize = 2;
@@ -26,7 +27,6 @@ pub struct Row {
     pub name: String,
     pub depth: f64,
     pub icon: &'static str,
-    pub kind_label: String,
     pub branch: bool,
     pub open: bool,
     pub external: bool,
@@ -70,6 +70,8 @@ pub struct Element {
     pub tech: String,
     pub description: String,
     pub place: Place,
+    pub source: String,
+    pub types: Vec<Crumb>,
     /// Its ancestors, outermost first.
     pub trail: Vec<Crumb>,
     pub children: Vec<Child>,
@@ -100,6 +102,35 @@ pub struct Relation {
     pub op: String,
     pub tech: String,
     pub place: Place,
+    pub types: Vec<Crumb>,
+}
+
+fn type_links<'a>(tree: &Tree, refs: impl Iterator<Item = &'a String>) -> Vec<Crumb> {
+    let mut seen = HashSet::new();
+    refs.filter(|id| seen.insert(id.as_str()))
+        .filter_map(|id| tree.node(id))
+        .map(|node| Crumb {
+            id: node.id.clone(),
+            name: node.name.clone(),
+        })
+        .collect()
+}
+
+fn code_types(tree: &Tree, code: &CodeDetail) -> Vec<Crumb> {
+    let mut refs = code.type_refs.iter().collect::<Vec<_>>();
+    refs.extend(code.params.iter().flat_map(|param| &param.refs));
+    refs.extend(code.returns.iter().chain(&code.throws).flat_map(|ty| &ty.refs));
+    if let Some(http) = &code.http {
+        refs.extend(http.body.iter().flat_map(|ty| &ty.refs));
+        refs.extend(
+            http.query
+                .iter()
+                .chain(&http.headers)
+                .chain(&http.cookies)
+                .flat_map(|ty| &ty.refs),
+        );
+    }
+    type_links(tree, refs.into_iter())
 }
 
 fn place(out: &Output, s: &SpanOut) -> Place {
@@ -155,19 +186,6 @@ fn name_of(tree: &Tree, id: &str) -> String {
     tree.node(id).map(|n| n.name.clone()).unwrap_or_else(|| id.to_string())
 }
 
-fn kind_label(n: &Node) -> String {
-    kind_name(n.kind, n.code.as_ref().and_then(|c| c.form.as_deref()), n.external)
-}
-
-/// What a closed element holds, in a few words: "2 kode", "3 container".
-pub fn holds(tree: &Tree, id: &str) -> String {
-    let kids = tree.children(Some(id));
-    match kids.first().and_then(|k| tree.node(k)) {
-        Some(k) => format!("{} {}", kids.len(), kind_name(k.kind, None, false).to_lowercase()),
-        None => String::new(),
-    }
-}
-
 /// The tree in reading order. A branch is open by default down to `OPEN_DEPTH`; `toggled` flips that per id.
 /// With a `query`, only the elements whose name or id holds it are listed, with their ancestors, all open.
 pub fn outline(tree: &Tree, toggled: &HashSet<String>, query: &str) -> Vec<Row> {
@@ -207,7 +225,6 @@ pub fn outline(tree: &Tree, toggled: &HashSet<String>, query: &str) -> Vec<Row> 
                 name: n.name.clone(),
                 depth: depth as f64,
                 icon: icon(n.kind, &n.shape),
-                kind_label: kind_label(n),
                 branch,
                 open,
                 external: n.external,
@@ -230,7 +247,7 @@ fn step_label(label: &Option<String>, edge: Option<&Edge>) -> String {
         .unwrap_or_default()
 }
 
-pub fn element(out: &Output, tree: &Tree, id: &str) -> Option<Element> {
+pub fn element(out: &Output, tree: &Tree, id: &str, language: &str) -> Option<Element> {
     let n = tree.node(id)?;
     let model: &Model = tree.model;
     let mut trail = Vec::new();
@@ -252,7 +269,7 @@ pub fn element(out: &Output, tree: &Tree, id: &str) -> Option<Element> {
             id: k.id.clone(),
             name: k.name.clone(),
             icon: icon(k.kind, &k.shape),
-            summary: holds(tree, &k.id),
+            summary: child_summary(tree, &k.id, language),
         })
         .collect();
 
@@ -299,10 +316,11 @@ pub fn element(out: &Output, tree: &Tree, id: &str) -> Option<Element> {
             Some(FlowRef {
                 id: f.id.clone(),
                 name: f.name.clone(),
-                steps: if first == last {
-                    format!("langkah {first}")
-                } else {
-                    format!("langkah {first}–{last}")
+                steps: match (first == last, language) {
+                    (true, "id") => format!("langkah {first}"),
+                    (false, "id") => format!("langkah {first}–{last}"),
+                    (true, _) => format!("step {first}"),
+                    (false, _) => format!("steps {first}–{last}"),
                 },
             })
         })
@@ -325,7 +343,12 @@ pub fn element(out: &Output, tree: &Tree, id: &str) -> Option<Element> {
         node: n.kind,
         inside: inside as f64,
         touching: touching as f64,
-        kind_label: kind_label(n),
+        kind_label: kind_name(
+            n.kind,
+            n.code.as_ref().and_then(|c| c.form.as_deref()),
+            n.external,
+            language,
+        ),
         tech: n
             .tech
             .clone()
@@ -333,6 +356,18 @@ pub fn element(out: &Output, tree: &Tree, id: &str) -> Option<Element> {
             .unwrap_or_default(),
         description: n.description.clone().unwrap_or_default(),
         place: place(out, &n.span),
+        source: n
+            .source
+            .as_ref()
+            .map(|s| {
+                if let Some(url) = &s.url {
+                    return url.clone();
+                }
+                let path = s.path.as_deref().unwrap_or_default();
+                s.line.map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"))
+            })
+            .unwrap_or_default(),
+        types: n.code.as_ref().map(|code| code_types(tree, code)).unwrap_or_default(),
         trail,
         children,
         links,
@@ -340,7 +375,7 @@ pub fn element(out: &Output, tree: &Tree, id: &str) -> Option<Element> {
     })
 }
 
-pub fn flow(out: &Output, tree: &Tree, id: &str) -> Option<FlowInfo> {
+pub fn flow(out: &Output, tree: &Tree, id: &str, language: &str) -> Option<FlowInfo> {
     let f = tree.flow(id)?;
     let steps = f
         .steps
@@ -349,7 +384,10 @@ pub fn flow(out: &Output, tree: &Tree, id: &str) -> Option<FlowInfo> {
         .map(|(i, s)| {
             let e = tree.edge(&s.edge);
             let route = match e {
-                Some(e) if e.from == e.to => format!("Di dalam {}", name_of(tree, &e.from)),
+                Some(e) if e.from == e.to => {
+                    let inside = if language == "id" { "Di dalam" } else { "Inside" };
+                    format!("{inside} {}", name_of(tree, &e.from))
+                }
                 Some(e) => format!("{} → {}", name_of(tree, &e.from), name_of(tree, &e.to)),
                 None => String::new(),
             };
@@ -381,6 +419,7 @@ pub fn relations(out: &Output, tree: &Tree, ids: &[&str]) -> Vec<Relation> {
             op: e.op.clone(),
             tech: e.tech.clone().unwrap_or_default(),
             place: place(out, &e.span),
+            types: type_links(tree, e.data.iter().flat_map(|d| &d.refs)),
         })
         .collect()
 }
@@ -419,6 +458,35 @@ mod tests {
     }
 
     #[test]
+    fn mixed_children_and_source_are_reported_from_the_model() {
+        let out = dim::compile(
+            "main.dim",
+            r#"system shop { container api { component orders {
+            source "src/orders.rs:42"; code save; component store;
+        } } }"#,
+        );
+        let tree = Tree::new(out.model.as_ref().unwrap());
+        let orders = "shop.api.orders";
+        assert_eq!(child_summary(&tree, orders, "id"), "1 komponen, 1 kode");
+        assert_eq!(child_summary(&tree, orders, "en"), "1 component, 1 code element");
+        assert_eq!(child_summary(&tree, "shop.api", "en"), "1 component");
+        assert_eq!(child_summary(&tree, "shop.api.orders.save", "en"), "");
+        assert_eq!(element(&out, &tree, orders, "en").unwrap().source, "src/orders.rs:42");
+    }
+
+    #[test]
+    fn the_order_type_is_reachable_from_the_write_and_the_repository() {
+        let out = shop();
+        let tree = Tree::new(out.model.as_ref().unwrap());
+        let write = relations(&out, &tree, &["insert_order"]);
+        let lookup = element(&out, &tree, "shop.api.orders.repo.find", "en").unwrap();
+        for refs in [&write[0].types, &lookup.types] {
+            let order = refs.iter().find(|ty| ty.name == "Order").unwrap();
+            assert_eq!(order.id, "shop.api.orders.order");
+        }
+    }
+
+    #[test]
     fn a_search_keeps_the_matches_and_their_ancestors() {
         let out = shop();
         let tree = Tree::new(out.model.as_ref().unwrap());
@@ -432,7 +500,7 @@ mod tests {
     fn an_element_lists_what_crosses_its_edge() {
         let out = shop();
         let tree = Tree::new(out.model.as_ref().unwrap());
-        let api = element(&out, &tree, "shop.api").expect("api");
+        let api = element(&out, &tree, "shop.api", "id").expect("api");
         assert_eq!(api.name, "API");
         assert_eq!(
             api.trail.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
@@ -453,7 +521,7 @@ mod tests {
     fn a_flow_lists_its_steps_and_an_arrow_its_relations() {
         let out = shop();
         let tree = Tree::new(out.model.as_ref().unwrap());
-        let f = flow(&out, &tree, "checkout").expect("flow");
+        let f = flow(&out, &tree, "checkout", "id").expect("flow");
         assert_eq!(f.steps.len(), 7);
         assert_eq!(f.steps[0].label, "Klik bayar");
         assert_eq!(f.steps[0].route, "Customer → CheckoutButton.onClick()");

@@ -1,0 +1,8 @@
+{
+  "name": "dim-editor",
+  "compatibility_date": "2026-11-19",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist"
+  }
+}

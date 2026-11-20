@@ -9,3 +9,22 @@ pub mod ops;
 pub mod text;
 
 pub use ops::{Base, Plan, carry, child_kinds, within};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Localized {
+    pub en: String,
+    pub id: String,
+}
+
+impl Localized {
+    pub fn new(en: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            en: en.into(),
+            id: id.into(),
+        }
+    }
+
+    pub fn for_language(&self, language: &str) -> &str {
+        if language == "id" { &self.id } else { &self.en }
+    }
+}

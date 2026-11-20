@@ -3,3 +3,8 @@ language: 'rust'
 layer: 'library'
 dependsOn:
   - 'dim'
+tasks:
+  test:
+    inputs:
+      - '/public/examples/shop/**/*'
+      - '/crates/dim/src/**/*'

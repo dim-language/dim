@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::Analyzer;
+use super::unset::remove_entries;
 use crate::ast::{Attribute, Kind, Value};
 use crate::code::{self, TypeDoc};
 use crate::diag::Span;
@@ -26,12 +27,24 @@ pub(super) struct HttpAttrs {
     prefix: Option<(String, Span)>,
     auth: Option<Auth>,
     rate: Vec<Rate>,
-    /// Span kunci `auth`/`rate`/`prefix`, untuk W043.
-    scope_spans: Vec<Span>,
-    /// Setiap `throws` yang ditulis: span atribut dan statusnya kalau ditulis sebagai bilangan.
-    pub(super) throws: Vec<(Span, Option<(u32, Span)>)>,
-    /// Span setiap `param`, untuk E063.
-    pub(super) params: Vec<(String, Span)>,
+}
+
+impl HttpAttrs {
+    pub(super) fn unset(&mut self, key: &str, removed: &[usize]) {
+        match key {
+            "http" => self.route = None,
+            "query" => remove_entries(&mut self.query, removed),
+            "header" => remove_entries(&mut self.headers, removed),
+            "cookie" => remove_entries(&mut self.cookies, removed),
+            "body" => self.body = None,
+            "status" => self.status = None,
+            "sets" => remove_entries(&mut self.sets, removed),
+            "prefix" => self.prefix = None,
+            "auth" => self.auth = None,
+            "rate" => remove_entries(&mut self.rate, removed),
+            _ => unreachable!(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -48,24 +61,18 @@ pub(super) struct Contract {
     pub(super) data: Vec<DataFlow>,
 }
 
-impl Analyzer<'_, '_> {
+impl<'a> Analyzer<'a, '_> {
     pub(super) fn is_endpoint(&self, node: usize) -> bool {
         self.nodes[node].kind == Kind::Code && self.nodes[node].code.form.as_deref() == Some("endpoint")
     }
 
     /// Atribut di `http::ENDPOINT_ATTRS` dan `http::SCOPE_ATTRS`. Jenis elemen sudah dicek pemanggil;
     /// kecocokan dengan `form` dicek di `finish_code`.
-    pub(super) fn http_attr(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) {
+    pub(super) fn http_attr(&mut self, node: usize, a: &'a Attribute, block_seen: &mut HashSet<String>) {
         let key = a.key.name.as_str();
         let repeatable = matches!(key, "query" | "header" | "cookie" | "sets" | "rate");
         if !repeatable && !self.first_write(node, a, block_seen) {
             return;
-        }
-        if self.nodes[node].kind == Kind::Code {
-            self.nodes[node].code_attrs.push(key, a.key.span);
-        }
-        if SCOPE_ATTRS.contains(&key) {
-            self.nodes[node].http.scope_spans.push(a.key.span);
         }
         match key {
             "http" => self.route_attr(node, a),
@@ -137,18 +144,20 @@ impl Analyzer<'_, '_> {
     }
 
     /// `query|header|cookie "<nama>" "<tipe>" ["<keterangan>"]`
-    fn named_attr(&mut self, node: usize, a: &Attribute) {
+    fn named_attr(&mut self, node: usize, a: &'a Attribute) {
         let key = a.key.name.as_str();
         let item = match a.values.as_slice() {
             [Value::Str(name), Value::Str(ty)] => NamedType {
                 name: name.value.clone(),
                 ty: ty.value.clone(),
                 description: None,
+                refs: Vec::new(),
             },
             [Value::Str(name), Value::Str(ty), Value::Str(desc)] => NamedType {
                 name: name.value.clone(),
                 ty: ty.value.clone(),
                 description: Some(desc.value.clone()),
+                refs: Vec::new(),
             },
             _ => {
                 return self.error(
@@ -158,33 +167,20 @@ impl Analyzer<'_, '_> {
                 );
             }
         };
-        let amends = self.amends;
+        let Some(write) = self.repeat_write(node, a) else {
+            return;
+        };
         let http = &mut self.nodes[node].http;
         let list = match key {
             "query" => &mut http.query,
             "header" => &mut http.headers,
             _ => &mut http.cookies,
         };
-        let same = |x: &NamedType| {
-            if key == "header" {
-                x.name.eq_ignore_ascii_case(&item.name)
-            } else {
-                x.name == item.name
-            }
-        };
-        match list.iter().position(same) {
-            Some(i) if amends => list[i] = item,
-            Some(_) => self.error(
-                "E036",
-                a.span,
-                format!("{key} `{}` ditulis lebih dari sekali", item.name),
-            ),
-            None => list.push(item),
-        }
+        write.apply(list, item);
     }
 
     /// `sets cookie|header "<nama>" ["<keterangan>"]`
-    fn sets_attr(&mut self, node: usize, a: &Attribute) {
+    fn sets_attr(&mut self, node: usize, a: &'a Attribute) {
         let (kind, name, description) = match a.values.as_slice() {
             [Value::Ident(k), Value::Str(n)] => (k, n, None),
             [Value::Ident(k), Value::Str(n), Value::Str(d)] => (k, n, Some(d.value.clone())),
@@ -208,11 +204,8 @@ impl Analyzer<'_, '_> {
             name: name.value.clone(),
             description,
         };
-        let amends = self.amends;
-        let sets = &mut self.nodes[node].http.sets;
-        match sets.iter().position(|x| x.kind == item.kind && x.name == item.name) {
-            Some(i) if amends => sets[i] = item,
-            _ => sets.push(item),
+        if let Some(write) = self.repeat_write(node, a) {
+            write.apply(&mut self.nodes[node].http.sets, item);
         }
     }
 
@@ -264,7 +257,7 @@ impl Analyzer<'_, '_> {
     }
 
     /// `rate <kunci> "<n>/<jendela>"`
-    fn rate_attr(&mut self, node: usize, a: &Attribute) {
+    fn rate_attr(&mut self, node: usize, a: &'a Attribute) {
         let [Value::Ident(key), Value::Str(value)] = a.values.as_slice() else {
             return self.error(
                 "E032",
@@ -298,12 +291,8 @@ impl Analyzer<'_, '_> {
             limit,
             window,
         };
-        let amends = self.amends;
-        let rates = &mut self.nodes[node].http.rate;
-        match rates.iter().position(|r| r.key == rate.key) {
-            Some(i) if amends => rates[i] = rate,
-            Some(_) => self.error("E036", a.span, format!("rate `{}` ditulis lebih dari sekali", key.name)),
-            None => rates.push(rate),
+        if let Some(write) = self.repeat_write(node, a) {
+            write.apply(&mut self.nodes[node].http.rate, rate);
         }
     }
 
@@ -311,7 +300,7 @@ impl Analyzer<'_, '_> {
     pub(super) fn finish_endpoint(&mut self, idx: usize) {
         let route = self.nodes[idx].http.route.clone();
         // `http` yang salah bentuk sudah dilaporkan sebagai E032; jangan tambah E060.
-        if route.is_none() && !self.nodes[idx].seen_attrs.contains("http") {
+        if route.is_none() && !self.nodes[idx].attrs.iter().any(|a| a.key.name == "http") {
             self.error(
                 "E060",
                 self.nodes[idx].id_span,
@@ -335,19 +324,24 @@ impl Analyzer<'_, '_> {
             );
         }
 
-        for (span, status) in self.nodes[idx].http.throws.clone() {
-            match status {
-                None => self.error(
+        for a in self.nodes[idx]
+            .attrs
+            .clone()
+            .into_iter()
+            .filter(|a| a.key.name == "throws")
+        {
+            match a.values.first() {
+                Some(Value::Int(n)) if !(400..=599).contains(&n.value) => self.error(
+                    "E064",
+                    n.span,
+                    format!("status `throws` harus 400–599, bukan {}", n.value),
+                ),
+                Some(Value::Int(_)) => {}
+                _ => self.error(
                     "E032",
-                    span,
+                    a.span,
                     "`throws` di endpoint ditulis dengan status HTTP sebagai bilangan, mis. `throws 404 \"Order tidak ditemukan\"`",
                 ),
-                Some((n, nspan)) if !(400..=599).contains(&n) => self.error(
-                    "E064",
-                    nspan,
-                    format!("status `throws` harus 400–599, bukan {n}"),
-                ),
-                Some(_) => {}
             }
         }
 
@@ -364,11 +358,11 @@ impl Analyzer<'_, '_> {
 
     /// `throws <status>` hanya bermakna di endpoint.
     pub(super) fn reject_status_throws(&mut self, idx: usize, form: &str) {
-        for (span, status) in self.nodes[idx].http.throws.clone() {
-            if status.is_some() {
+        for a in self.nodes[idx].attrs.clone() {
+            if a.key.name == "throws" && matches!(a.values.first(), Some(Value::Int(_))) {
                 self.error(
                     "E032",
-                    span,
+                    a.span,
                     format!(
                         "status HTTP di `throws` hanya untuk `form endpoint`; di `form {form}`, tulis tipe error sebagai string"
                     ),
@@ -397,12 +391,17 @@ impl Analyzer<'_, '_> {
             if covers || !live(self, i) || self.is_endpoint(i) {
                 continue;
             }
-            for span in self.nodes[i].http.scope_spans.clone() {
+            for a in self.nodes[i]
+                .attrs
+                .clone()
+                .into_iter()
+                .filter(|a| SCOPE_ATTRS.contains(&a.key.name.as_str()))
+            {
                 let msg = format!(
                     "`{}` tidak punya endpoint di bawahnya, jadi atribut ini tidak berlaku untuk apa pun",
                     self.nodes[i].path
                 );
-                self.warning("W043", span, msg);
+                self.warning("W043", a.key.span, msg);
             }
         }
 
@@ -503,12 +502,11 @@ impl Analyzer<'_, '_> {
                 continue;
             }
             let span = self.nodes[e]
-                .http
-                .params
+                .attrs
                 .iter()
                 .rev()
-                .find(|(n, _)| *n == name)
-                .map_or(self.nodes[e].id_span, |(_, s)| *s);
+                .find(|a| a.key.name == "param" && matches!(a.values.first(), Some(Value::Ident(n)) if n.name == name))
+                .map_or(self.nodes[e].id_span, |a| a.span);
             let msg = format!("`param {name}` tidak punya placeholder `{{{name}}}` di path `{full}`");
             self.error("E063", span, msg);
         }
@@ -522,12 +520,14 @@ impl Analyzer<'_, '_> {
             data.push(DataFlow {
                 dir: Dir::Push,
                 payload: vec![body.ty.clone()],
+                refs: Vec::new(),
             });
         }
         if let Some(ret) = &self.nodes[node].code.returns {
             data.push(DataFlow {
                 dir: Dir::Pull,
                 payload: vec![ret.ty.clone()],
+                refs: Vec::new(),
             });
         }
         Some(Contract {

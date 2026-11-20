@@ -8,3 +8,4 @@ license.workspace = true
 
 [dependencies]
 dim.workspace = true
+serde.workspace = true

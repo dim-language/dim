@@ -7,7 +7,7 @@ pub use crate::http::{AUTH_SCHEMES, ENDPOINT_ATTRS, METHODS, SCOPE_ATTRS};
 
 /// Atribut elemen di semua jenis (SPEC §6.1). Atribut `code` ada di [`CODE_ATTRS`], dan endpoint di
 /// [`ENDPOINT_ATTRS`] dan [`SCOPE_ATTRS`].
-pub const ELEMENT_ATTRS: &[&str] = &["description", "tech", "tags", "shape", "external", "ui"];
+pub const ELEMENT_ATTRS: &[&str] = &["description", "tech", "tags", "shape", "external", "ui", "source"];
 /// Atribut relasi (SPEC §6.2).
 pub const RELATION_ATTRS: &[&str] = &["op", "data", "tech", "description", "tags"];
 /// Atribut `flow` (SPEC §12).

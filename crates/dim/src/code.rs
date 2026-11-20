@@ -1,11 +1,11 @@
 //! Detail level kode (spesifikasi §6.4): bentuk elemen, parameter, nilai kembali, dan
 //! keterangan yang dipakai editor untuk menggambar class diagram dan call graph.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ast::{Attribute, Value};
-use crate::diag::{Diagnostic, Span};
-use crate::http::{ENDPOINT_ATTRS, HttpDetail, SCOPE_ATTRS};
+use crate::diag::Diagnostic;
+use crate::http::{ENDPOINT_ATTRS, HttpDetail};
 
 pub const KNOWN_FORMS: &[&str] = &[
     "module",
@@ -62,7 +62,8 @@ pub const DOCUMENTED_FORMS: &[&str] = &[
 /// Bentuk yang bisa menampung method/field.
 pub const TYPE_FORMS: &[&str] = &["class", "interface", "struct", "enum", "trait"];
 
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
 pub struct CodeDetail {
     pub form: Option<String>,
     pub visibility: Option<String>,
@@ -75,6 +76,8 @@ pub struct CodeDetail {
     /// Tipe sebuah `field`.
     #[serde(rename = "type")]
     pub ty: Option<String>,
+    #[serde(rename = "typeRefs")]
+    pub type_refs: Vec<String>,
     /// Parameter function/method, atau parameter konstruktor untuk class/struct.
     pub params: Vec<Param>,
     pub returns: Option<TypeDoc>,
@@ -84,19 +87,23 @@ pub struct CodeDetail {
     pub http: Option<HttpDetail>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Param {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: String,
     pub description: Option<String>,
+    #[serde(default)]
+    pub refs: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct TypeDoc {
     #[serde(rename = "type")]
     pub ty: String,
     pub description: Option<String>,
+    #[serde(default)]
+    pub refs: Vec<String>,
 }
 
 /// `param <nama> "<tipe>" ["<keterangan>"]`
@@ -106,11 +113,13 @@ pub fn parse_param(a: &Attribute) -> Result<Param, Diagnostic> {
             name: name.name.clone(),
             ty: ty.value.clone(),
             description: None,
+            refs: Vec::new(),
         }),
         [Value::Ident(name), Value::Str(ty), Value::Str(desc)] => Ok(Param {
             name: name.name.clone(),
             ty: ty.value.clone(),
             description: Some(desc.value.clone()),
+            refs: Vec::new(),
         }),
         _ => Err(Diagnostic::error(
             "E032",
@@ -126,10 +135,12 @@ pub fn parse_type_doc(a: &Attribute) -> Result<TypeDoc, Diagnostic> {
         [Value::Str(ty)] => Ok(TypeDoc {
             ty: ty.value.clone(),
             description: None,
+            refs: Vec::new(),
         }),
         [Value::Str(ty), Value::Str(desc)] => Ok(TypeDoc {
             ty: ty.value.clone(),
             description: Some(desc.value.clone()),
+            refs: Vec::new(),
         }),
         _ => Err(Diagnostic::error(
             "E032",
@@ -155,24 +166,5 @@ pub fn allowed_forms(key: &str) -> Option<&'static [&'static str]> {
         "auth" | "rate" => Some(&["module", "class", "endpoint"]),
         "prefix" => Some(&["module", "class"]),
         _ => None,
-    }
-}
-
-/// Atribut elemen umum yang tetap dicek terhadap `form` (endpoint tidak memakainya).
-const FORM_CHECKED_ELEMENT_ATTRS: &[&str] = &["tech", "shape", "external"];
-
-/// Atribut kode yang sudah dibaca, disimpan dengan span-nya supaya bisa dicek
-/// terhadap `form` setelah seluruh blok elemen dibaca (urutan atribut bebas).
-#[derive(Default)]
-pub struct CodeAttrSpans {
-    pub used: Vec<(&'static str, Span)>,
-}
-
-impl CodeAttrSpans {
-    pub fn push(&mut self, key: &str, span: Span) {
-        let known = [CODE_ATTRS, ENDPOINT_ATTRS, SCOPE_ATTRS, FORM_CHECKED_ELEMENT_ATTRS];
-        if let Some(k) = known.iter().flat_map(|l| l.iter()).find(|k| **k == key) {
-            self.used.push((k, span));
-        }
     }
 }

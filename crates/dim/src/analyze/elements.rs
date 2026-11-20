@@ -2,31 +2,45 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::unset::repeat_key;
 use super::{Analyzer, FlowEntry, HttpAttrs, KNOWN_SHAPES, NodeData, RelEntry};
 use crate::ast::{Attribute, Element, Kind, Stmt};
-use crate::code::{self, CodeAttrSpans, CodeDetail};
+use crate::code::{self, CodeDetail};
 use crate::http;
 use crate::vocab;
 
 impl<'a> Analyzer<'a, '_> {
     /// Membaca satu blok. Atribut yang sama dua kali di blok yang sama adalah E033.
-    pub(super) fn walk(&mut self, stmts: &'a [Stmt], parent: Option<usize>) {
+    pub(super) fn walk(&mut self, stmts: &'a [Stmt], parent: Option<usize>, in_extend: bool) {
         let mut block_seen = HashSet::new();
         for stmt in stmts {
             self.seq += 1;
             let seq = self.seq;
             match stmt {
                 Stmt::Element(e) => self.element(e, parent),
-                Stmt::Relation(rel) => self.rels.push(RelEntry {
-                    rel,
-                    scope: parent,
-                    seq,
-                }),
+                Stmt::Relation(rel) => {
+                    for stmt in &rel.body {
+                        if let Stmt::Attribute(a) = stmt
+                            && a.key.name == "data"
+                        {
+                            self.record_data_literals(a);
+                        }
+                    }
+                    self.rels.push(RelEntry {
+                        rel,
+                        scope: parent,
+                        seq,
+                    });
+                }
                 Stmt::Attribute(a) => match parent {
                     Some(p) => self.element_attr(p, a, &mut block_seen),
                     None => self.error("E034", a.span, "atribut tidak boleh ditulis di top-level"),
                 },
                 Stmt::Extend(x) => self.extend(x, parent),
+                Stmt::Unset(a) if in_extend && self.amends => {
+                    self.unset(parent.expect("extend has a target node"), a, &mut block_seen);
+                }
+                Stmt::Unset(_) | Stmt::Version(_) => {}
                 Stmt::Import(_) | Stmt::Amends(_) | Stmt::Remove(_) | Stmt::Flow(_) if parent.is_some() => {
                     let what = match stmt {
                         Stmt::Import(_) => "import",
@@ -80,15 +94,15 @@ impl<'a> Analyzer<'a, '_> {
             name: e.name.as_ref().map_or_else(|| e.id.name.clone(), |n| n.value.clone()),
             parent,
             children: HashMap::new(),
-            seen_attrs: HashSet::new(),
+            attrs: Vec::new(),
             description: None,
             tech: None,
             shape: "box".to_string(),
             tags: Vec::new(),
             external: false,
             ui: false,
+            source: None,
             code: CodeDetail::default(),
-            code_attrs: CodeAttrSpans::default(),
             http: HttpAttrs::default(),
             span: e.span,
             id_span: e.id.span,
@@ -99,12 +113,15 @@ impl<'a> Analyzer<'a, '_> {
             None => self.roots.insert(e.id.name.clone(), idx),
         };
 
-        self.walk(&e.body, Some(idx));
+        self.walk(&e.body, Some(idx), false);
     }
 
-    pub(super) fn element_attr(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) {
+    pub(super) fn element_attr(&mut self, node: usize, a: &'a Attribute, block_seen: &mut HashSet<String>) {
         let key = a.key.name.as_str();
         let kind = self.nodes[node].kind;
+        if kind == Kind::Code {
+            self.record_element_literal(node, a);
+        }
         match key {
             k if vocab::ELEMENT_ATTRS.contains(&k) => {}
             k if http::ENDPOINT_ATTRS.contains(&k) => {
@@ -155,10 +172,6 @@ impl<'a> Analyzer<'a, '_> {
         if !self.first_write(node, a, block_seen) {
             return;
         }
-        if kind == Kind::Code {
-            // `tech`, `shape`, dan `external` tidak berlaku untuk endpoint; dicek di `finish_code`.
-            self.nodes[node].code_attrs.push(key, a.key.span);
-        }
         match key {
             "description" => {
                 if let Some(v) = self.one_string(a) {
@@ -183,6 +196,7 @@ impl<'a> Analyzer<'a, '_> {
                     if KNOWN_SHAPES.contains(&v.name.as_str()) {
                         self.nodes[node].shape = v.name;
                     } else {
+                        self.nodes[node].shape = "box".to_string();
                         self.warning(
                             "W001",
                             v.span,
@@ -215,19 +229,30 @@ impl<'a> Analyzer<'a, '_> {
                     self.nodes[node].ui = true;
                 }
             }
+            "source" => {
+                if kind == Kind::Person {
+                    return self.error("E031", a.key.span, "atribut `source` tidak berlaku untuk `person`");
+                }
+                self.nodes[node].source = self.source_attr(a);
+            }
             _ => unreachable!(),
         }
     }
 
     /// Atribut non-repeatable: E033 kalau dua kali di blok yang sama, E044 kalau sudah diisi
     /// blok lain (deklarasi asli atau `extend` sebelumnya) dan file ini bukan `amends`.
-    pub(super) fn first_write(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) -> bool {
+    pub(super) fn first_write(&mut self, node: usize, a: &'a Attribute, block_seen: &mut HashSet<String>) -> bool {
         let key = a.key.name.as_str();
         if !block_seen.insert(key.to_string()) {
             self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
             return false;
         }
-        if !self.nodes[node].seen_attrs.insert(key.to_string()) && !self.amends {
+        let attrs = &mut self.nodes[node].attrs;
+        if let Some(old) = attrs.iter_mut().find(|old| old.key.name == key) {
+            if self.amends {
+                *old = a;
+                return true;
+            }
             let path = self.nodes[node].path.clone();
             self.error(
                 "E044",
@@ -238,7 +263,45 @@ impl<'a> Analyzer<'a, '_> {
             );
             return false;
         }
+        attrs.push(a);
         true
+    }
+
+    pub(super) fn repeat_write(&mut self, node: usize, a: &'a Attribute) -> Option<RepeatWrite> {
+        let key = a.key.name.as_str();
+        let new = repeat_key(key, &a.values).expect("repeatable attribute key has been validated");
+        let attrs = &mut self.nodes[node].attrs;
+        let existing = attrs
+            .iter_mut()
+            .filter(|old| old.key.name == key)
+            .enumerate()
+            .find(|(_, old)| repeat_key(key, &old.values).is_some_and(|k| k == new));
+        if let Some((i, old)) = existing {
+            if self.amends {
+                *old = a;
+                return Some(RepeatWrite::Replace(i));
+            }
+            if !matches!(key, "throws" | "sets") {
+                self.error("E036", a.span, format!("{key} `{new}` ditulis lebih dari sekali"));
+                return None;
+            }
+        }
+        attrs.push(a);
+        Some(RepeatWrite::Append)
+    }
+}
+
+pub(super) enum RepeatWrite {
+    Append,
+    Replace(usize),
+}
+
+impl RepeatWrite {
+    pub(super) fn apply<T>(self, items: &mut Vec<T>, item: T) {
+        match self {
+            Self::Append => items.push(item),
+            Self::Replace(i) => items[i] = item,
+        }
     }
 }
 

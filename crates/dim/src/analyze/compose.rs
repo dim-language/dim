@@ -13,12 +13,15 @@ impl<'a> Analyzer<'a, '_> {
             let path = self.nodes[target].path.clone();
             return self.error("E020", x.target.span, format!("`{path}` sudah dihapus dengan `remove`"));
         }
-        self.walk(&x.body, Some(target));
+        self.walk(&x.body, Some(target), true);
     }
 
     /// `remove <path>` (SPEC §11.3). Nama satu segmen bisa berarti elemen top-level,
     /// id relasi, atau id flow; kalau lebih dari satu cocok, penulis harus memperjelas.
     pub(super) fn remove(&mut self, x: &Remove) {
+        if !self.check_this(&x.target, None) {
+            return;
+        }
         if !self.amends {
             return self.error(
                 "E045",

@@ -6,6 +6,7 @@
     "shape",
     "external",
     "ui",
+    "source",
     "op",
     "data",
     "step",
@@ -29,9 +30,7 @@
     "rate",
     "prefix"
   ],
-  "futureKeywords": [
-    "this"
-  ],
+  "futureKeywords": [],
   "kinds": [
     "system",
     "person",
@@ -44,7 +43,10 @@
     "amends",
     "extend",
     "remove",
-    "flow"
+    "flow",
+    "dim",
+    "this",
+    "unset"
   ],
   "values": [
     "use",

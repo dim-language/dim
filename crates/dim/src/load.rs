@@ -48,28 +48,49 @@ pub struct Unit {
 
 /// Gabungkan direktori file pengimpor dengan path relatif, lalu rapikan `.` dan `..`.
 pub fn join_path(importer: &str, rel: &str) -> String {
+    let absolute = rel.starts_with('/') || importer.starts_with('/');
     let mut parts: Vec<&str> = if rel.starts_with('/') {
         Vec::new()
     } else {
-        let mut p: Vec<&str> = importer.split('/').collect();
-        p.pop();
-        p
+        normalized_parts(importer.rsplit_once('/').map_or("", |(dir, _)| dir), absolute)
     };
     for seg in rel.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|l| *l != "..") => {
-                parts.pop();
-            }
-            s => parts.push(s),
-        }
+        push_part(&mut parts, seg, absolute);
     }
     let joined = parts.join("/");
-    if rel.starts_with('/') {
-        format!("/{joined}")
-    } else {
-        joined
+    if absolute { format!("/{joined}") } else { joined }
+}
+
+fn normalized_parts(path: &str, absolute: bool) -> Vec<&str> {
+    let mut parts = Vec::new();
+    for seg in path.split('/') {
+        push_part(&mut parts, seg, absolute);
     }
+    parts
+}
+
+fn push_part<'a>(parts: &mut Vec<&'a str>, seg: &'a str, absolute: bool) {
+    match seg {
+        "" | "." => {}
+        ".." if parts.last().is_some_and(|l| *l != "..") => {
+            parts.pop();
+        }
+        ".." if absolute => {}
+        s => parts.push(s),
+    }
+}
+
+pub(crate) fn relative_to_main(main: &str, path: &str) -> String {
+    let absolute = main.starts_with('/');
+    let main_dir = main.rsplit_once('/').map_or("", |(dir, _)| dir);
+    let base = normalized_parts(main_dir, absolute);
+    let target = normalized_parts(path, absolute);
+    let common = base.iter().zip(&target).take_while(|(a, b)| a == b).count();
+    let rel = std::iter::repeat_n("..", base.len() - common)
+        .chain(target[common..].iter().copied())
+        .collect::<Vec<_>>()
+        .join("/");
+    if rel.is_empty() { ".".to_string() } else { rel }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -81,10 +102,12 @@ enum State {
 /// Lex dan parse file utama (`files[0]`) beserta semua yang di-import atau di-amends.
 /// Hasilnya berurutan: dependensi selalu sebelum file yang memakainya.
 pub fn load_all(files: &mut Vec<SourceFile>, loader: &dyn Loader, diags: &mut Vec<Diagnostic>) -> Vec<Unit> {
+    let entry_key = join_path("", &files[0].name);
     let mut l = Load {
         files,
         loader,
         diags,
+        entry_key,
         state: Vec::new(),
         units: Vec::new(),
     };
@@ -96,6 +119,7 @@ struct Load<'a> {
     files: &'a mut Vec<SourceFile>,
     loader: &'a dyn Loader,
     diags: &'a mut Vec<Diagnostic>,
+    entry_key: String,
     state: Vec<State>,
     units: Vec<Unit>,
 }
@@ -107,15 +131,16 @@ impl Load<'_> {
         let tokens = lexer::lex(file as u32, &self.files[file].text, self.diags);
         let stmts = parser::parse(tokens, self.diags);
 
-        let amends = matches!(stmts.first(), Some(Stmt::Amends(_)));
+        let first = usize::from(matches!(stmts.first(), Some(Stmt::Version(_))));
+        let amends = matches!(stmts.get(first), Some(Stmt::Amends(_)));
         for (i, s) in stmts.iter().enumerate() {
             if let Stmt::Amends(r) = s
-                && i > 0
+                && i != first
             {
                 self.diags.push(Diagnostic::error(
                     "E043",
                     r.span,
-                    "`amends` hanya boleh sekali dan harus menjadi statement pertama di file",
+                    "`amends` hanya boleh sekali, di awal file setelah deklarasi `dim` jika ada",
                 ));
             }
         }
@@ -134,7 +159,12 @@ impl Load<'_> {
 
     fn dependency(&mut self, from: usize, r: &FileRef) {
         let name = join_path(&self.files[from].name, &r.path.value);
-        if let Some(idx) = self.files.iter().position(|f| f.name == name) {
+        let existing = if name == self.entry_key {
+            Some(0)
+        } else {
+            self.files.iter().position(|f| f.name == name)
+        };
+        if let Some(idx) = existing {
             if self.state.get(idx) == Some(&State::Loading) {
                 self.diags.push(Diagnostic::error(
                     "E041",
@@ -170,5 +200,6 @@ mod tests {
         assert_eq!(join_path("systems/shop.dim", "../common.dim"), "common.dim");
         assert_eq!(join_path("main.dim", "../shared/x.dim"), "../shared/x.dim");
         assert_eq!(join_path("a/b/c.dim", "/abs/x.dim"), "/abs/x.dim");
+        assert_eq!(join_path("/main.dim", "../shared/x.dim"), "/shared/x.dim");
     }
 }

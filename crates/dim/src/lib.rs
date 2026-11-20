@@ -1,9 +1,10 @@
-//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `apps/docs/src/content/docs/referensi/spesifikasi.md`.
+//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `public/apps/docs/src/content/docs/referensi/spesifikasi.md`.
 
 pub mod analyze;
 pub mod ast;
 pub mod code;
 pub mod diag;
+pub mod format;
 pub mod http;
 pub mod lexer;
 pub mod load;
@@ -11,7 +12,7 @@ pub mod model;
 pub mod parser;
 pub mod vocab;
 
-use diag::{Diagnostic, SourceFile};
+use diag::{Diagnostic, SourceFile, Span};
 use load::{Loader, MemLoader};
 use model::Model;
 
@@ -21,6 +22,17 @@ pub struct Output {
     /// Error dan warning, diurutkan berdasarkan posisi di sumber.
     pub diagnostics: Vec<Diagnostic>,
     pub files: Vec<SourceFile>,
+    /// Occurrences of resolved type names in explicitly written type strings.
+    pub type_references: Vec<TypeReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeReference {
+    pub target: String,
+    /// Element with the type attribute, or `None` for relation data.
+    pub owner: Option<String>,
+    /// The byte range of the individual name, excluding the string delimiters.
+    pub span: Span,
 }
 
 impl Output {
@@ -50,11 +62,12 @@ pub fn compile_with(name: &str, text: &str, loader: &dyn Loader) -> Output {
     let mut files = vec![SourceFile::new(name, text)];
     let mut diagnostics = Vec::new();
     let units = load::load_all(&mut files, loader, &mut diagnostics);
-    let model = analyze::analyze(&units, &files, &mut diagnostics);
+    let (model, type_references) = analyze::analyze_with_references(&units, &files, &mut diagnostics);
     diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
     Output {
         model,
         diagnostics,
         files,
+        type_references,
     }
 }

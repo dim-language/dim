@@ -6,6 +6,9 @@ use crate::diag::Span;
 
 impl Analyzer<'_, '_> {
     pub(super) fn resolve(&mut self, path: &Path, scope: Option<usize>) -> Option<usize> {
+        if !self.check_this(path, scope) {
+            return None;
+        }
         match self.lookup(path, scope) {
             Ok(found) => {
                 if !path.absolute {
@@ -20,11 +23,34 @@ impl Analyzer<'_, '_> {
         }
     }
 
+    pub(super) fn check_this(&mut self, path: &Path, scope: Option<usize>) -> bool {
+        for (i, segment) in path.segments.iter().enumerate() {
+            if segment.name != "this" {
+                continue;
+            }
+            if path.absolute || i != 0 {
+                self.error("E024", segment.span, "`this` hanya boleh di awal path tanpa `::`");
+                return false;
+            }
+            if scope.is_none() {
+                self.error(
+                    "E024",
+                    segment.span,
+                    "`this` hanya boleh dipakai di dalam blok elemen atau `extend`",
+                );
+                return false;
+            }
+        }
+        true
+    }
+
     /// Cari elemen tanpa mencatat diagnostik. Elemen yang sudah dihapus tetap ditemukan;
     /// pemanggil yang memutuskan apa artinya.
     pub(super) fn lookup(&self, path: &Path, scope: Option<usize>) -> Result<Found, (Span, String)> {
         let first = &path.segments[0];
-        let start = if path.absolute {
+        let start = if path.starts_with_this() {
+            scope.map(|n| (n, None))
+        } else if path.absolute {
             self.roots.get(&first.name).map(|&n| (n, None))
         } else {
             let mut s = scope;

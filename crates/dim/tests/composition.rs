@@ -387,7 +387,7 @@ fn remove_flow() {
 // ---------------------------------------------------------------------------
 
 fn example(name: &str) -> Output {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public/examples/shop");
     let text = std::fs::read_to_string(root.join(name)).unwrap();
     compile_with(name, &text, &FsLoader { root })
 }

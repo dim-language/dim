@@ -39,6 +39,9 @@ impl Analyzer<'_, '_> {
             };
             let mut seen_attrs = HashSet::new();
             for stmt in &flow.body {
+                if matches!(stmt, Stmt::Version(_) | Stmt::Unset(_)) {
+                    continue;
+                }
                 let Stmt::Attribute(a) = stmt else {
                     self.error("E034", stmt.span(), "blok `flow` hanya berisi `step` dan atribut");
                     continue;

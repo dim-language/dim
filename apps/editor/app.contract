@@ -1,4 +1,4 @@
-// The dim editor. A bar across the top (the logo, where you are, Simpan), a docked panel on the left
+// The dim editor. A bar across the top (the logo and where you are), a docked panel on the left
 // (Kode: the files and their text; Struktur: the element tree and the flows), the zoom map in the middle,
 // and Rincian on the right for what is chosen. A narrow window shows one of Kode, Struktur and Peta at a
 // time, with Rincian as a sheet over the map.
@@ -50,6 +50,7 @@ shape MapEdge
   ly: number
 
 shape MapRect
+  revealScale: number
   id: string
   x: number
   y: number
@@ -89,8 +90,6 @@ shape Span
 
 shape Highlight
   text: string
-  lines: number
-  cols: number
   spans: Span[]
 
 shape Caret
@@ -105,25 +104,17 @@ shape FileText
 shape Reply
   ok: bool
   message: string
+  messageId: string
 
 shape Loaded
-  root: string
-  kind: string
   rev: number
-  message: string
 
 shape ProjectFile
   name: string
-  dirty: bool
   used: bool
-  conflict: string
 
 shape ProjectView
-  root: string
-  name: string
-  kind: string
   entry: string
-  unsaved: bool
   message: string
   undo: string
   undoLabel: string
@@ -140,7 +131,6 @@ shape TreeRow
   name: string
   depth: number
   icon: string
-  kindLabel: string
   branch: bool
   open: bool
   external: bool
@@ -186,6 +176,8 @@ shape Element
   tech: string
   description: string
   place: Place
+  source: string
+  types: Crumb[]
   trail: Crumb[]
   children: Child[]
   links: Link[]
@@ -211,6 +203,7 @@ shape Relation
   op: string
   tech: string
   place: Place
+  types: Crumb[]
 
 shape EdgeInfo
   relations: Relation[]
@@ -221,7 +214,7 @@ shape KindRule
   kinds: string[]
 
 fn childKinds(rules: KindRule[], k: string): string[] = match first(rules.filter(r => r.parent == k)) { case some(r) => r.kinds, case none => [] }
-fn kindName(k: string): string = k == "person" ? "Orang" : k == "system" ? "Sistem" : k == "container" ? "Container" : k == "component" ? "Komponen" : "Kode"
+fn kindName(k: string): string = k == "person" ? t("person") : k == "system" ? t("system") : k == "container" ? t("container") : k == "component" ? t("component") : t("code")
 
 // The code colours: Xcode's, light and dark.
 decoration kind color="light-dark(#9b2393, #ff7ab2)"
@@ -320,8 +313,7 @@ style SheetButton
   font-size=13
 
 component Dim
-  // The project: the local one in the app's storage, or a folder or file the person chose (`doc:`).
-  state root = "app:/data/proyek" persist
+  state language = "en" persist
   // The open tab; "" is the entry file.
   state file = ""
   // What is typed in the open tab, the file it is for, and the text it was typed over.
@@ -331,6 +323,10 @@ component Dim
   // The left panel: "kode" or "struktur"; a narrow window also has "peta". And whether it is hidden.
   state pane = "kode" persist
   state leftHidden = false persist
+  state preferredLeftWidth = 400 persist
+  state resizeStart = 0
+  state resizeWidth = 0
+  state resizing = false
   // The tree rows opened or closed against their default, and the tree's search.
   state toggled: string[] = []
   state query = ""
@@ -350,8 +346,6 @@ component Dim
   state ay = 0
   state aw = 0
   state ah = 0
-  // What waits on the unsaved-changes question: a root to open, or "close".
-  state pending = ""
   // The file a rename or delete acts on, and the name being typed.
   state target = ""
   state newName = ""
@@ -367,54 +361,63 @@ component Dim
   state relationToName = ""
   state relationLabel = ""
   state relationEdge = ""
-  state mapError = ""
+  state hasMapError = false
   // While the code field has the focus, ⌘Z is its own; elsewhere it undoes the last change.
   state codeFocused = false
   // The code field's selection (UTF-16 offsets), for the caret's line, its bracket pair and Tab.
   state selStart = 0
   state selEnd = 0
   resource viewport = exactViewport() as shape Viewport
-  resource loaded = load(root) as shape Loaded else empty()
-  resource view = project(loaded.rev) as shape ProjectView else empty()
+  resource loaded = load() as shape Loaded else empty()
+  resource view = project(loaded.rev, language) as shape ProjectView else empty()
   derive current = view.files.filter(f => f.name == file).length > 0 ? file : view.entry
   resource source = fileText(current, view.rev) as shape FileText else empty()
   derive text = drafted == current and draftSerial == source.serial ? draft : source.text
   mutation typed as shape Reply refreshes view
-  mutation saved as shape Reply queue refreshes view, source then afterSave
   mutation changed as shape Reply queue refreshes view, source
   mutation mapped as shape Reply queue refreshes view, source then afterMap
   resource fresh = freshName(view.rev) as shape string else empty()
   resource nesting = kindRules() as shape KindRule[] else empty()
-  resource check = nameCheck(newName, target, view.rev) as shape NameCheck else empty()
-  resource map = compile(current, text, zoom, flow, view.rev) as shape Compiled else empty()
+  resource check = nameCheck(newName, target, view.rev, language) as shape NameCheck else empty()
+  resource map = compile(current, text, zoom, flow, view.rev, language) as shape Compiled else empty()
   resource hl = highlight(text) as shape Highlight else empty()
   resource caretAt = caret(text, selStart) as shape Caret else empty()
   resource rows = outline(current, text, toggled.join("\n"), query, view.rev) as shape Outline else empty()
-  resource info = element(selected, current, text, view.rev) as shape Element else empty()
-  resource flowCard = flowInfo(shownFlow, current, text, view.rev) as shape FlowInfo else empty()
+  resource info = element(selected, current, text, view.rev, language) as shape Element else empty()
+  resource flowCard = flowInfo(shownFlow, current, text, view.rev, language) as shape FlowInfo else empty()
   resource arrow = edgeInfo(edgeSources, current, text, view.rev) as shape EdgeInfo else empty()
   derive narrow = viewport.width < 768
+  derive maxLeftWidth = max(264, min(720, viewport.width - 512))
+  derive leftWidth = max(264, min(preferredLeftWidth, maxLeftWidth))
   derive showLeft = narrow ? pane != "peta" : not leftHidden
   derive showMap = not narrow or pane == "peta"
   derive struktur = pane == "struktur"
+  derive codeLines = text.split("\n")
   derive marks = TextDecorations(value=hl.text, spans=hl.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)).concat(map.diags.filter(d => d.file == current).map(d => TextDecorationSpan(name=d.severity, start=d.start, end=d.end))).concat(codeFocused ? caretAt.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)) : []))
   // The line shown as current: the caret's while typing, else the chosen element's when it is written here.
   derive curLine = codeFocused ? caretAt.line : (hasElement and info.place.file == current ? info.place.line : 0)
   derive errors = map.diags.filter(d => d.severity == "error").length
   derive warnings = map.diags.filter(d => d.severity == "warning").length
-  derive problems = [errors > 0 ? `${errors} error` : "", warnings > 0 ? `${warnings} peringatan` : ""].filter(s => s != "").join(", ")
+  derive problems = [errors > 0 ? (errors == 1 ? t("errorCountOne", count=errors) : t("errorCountMany", count=errors)) : "", warnings > 0 ? (warnings == 1 ? t("warningCountOne", count=warnings) : t("warningCountMany", count=warnings)) : ""].filter(s => s != "").join(", ")
   derive k = 1 / zoom
   derive hasElement = about == "element" and info.id != ""
   derive hasFlow = about == "flow" and flowCard.id != ""
   derive hasEdge = about == "edge" and arrow.relations.length > 0
   derive hasDetail = hasElement or hasFlow or hasEdge
-  derive savedOk = match saved { case some(r) => r.ok, case none => false }
-  derive note = match changed { case some(r) => r.ok ? "" : r.message, case none => "" }
-  derive saveNote = match saved { case some(r) => r.ok ? "" : r.message, case none => "" }
-  derive conflicts = view.files.filter(f => f.conflict != "")
+  derive editNote = match typed { case some(r) => r.ok ? "" : (language == "id" ? r.messageId : r.message), case none => "" }
+  derive mapError = match mapped { case some(r) => hasMapError ? (language == "id" ? r.messageId : r.message) : "", case none => "" }
+  derive note = match changed { case some(r) => r.ok ? "" : (language == "id" ? r.messageId : r.message), case none => "" }
   derive selectedNode = info.id == selected ? info.node : match first(map.boxes.filter(b => b.id == selected)) { case some(b) => b.node, case none => "" }
   derive subjectKinds = childKinds(nesting, subjectNode)
-  derive deleteReach = [info.inside > 0 ? `${info.inside} elemen di dalamnya` : "", info.touching > 0 ? `${info.touching} panah yang menyentuhnya` : ""].filter(s => s != "").join(" dan ")
+  derive deleteReach = [info.inside > 0 ? (info.inside == 1 ? t("childCountOne", count=info.inside) : t("childCountMany", count=info.inside)) : "", info.touching > 0 ? (info.touching == 1 ? t("arrowCountOne", count=info.touching) : t("arrowCountMany", count=info.touching)) : ""].filter(s => s != "").join(t("and"))
+
+  action applyLanguage
+    setLocale(language)
+  task defaultLanguage mount
+    after(1, applyLanguage)
+  action chooseLanguage(value: string)
+    language = value
+    setLocale(value)
 
   action edit(v: string, e: InputEvent)
     draft = v
@@ -436,47 +439,22 @@ component Dim
   action openFile(name: string)
     file = name
     scrollIntoView(`tab-${name}`, block="nearest", inline="nearest")
-  action askOpen
-    showDirectoryPicker("open-file")
-  action askFolderOfFile
-    showDirectoryPicker("open-file", startIn=view.root)
-  // A folder or file from the picker, Finder, ⌘O or Open Recent.
-  action chosen(path: string)
-    if path != "" and path != view.root
-      if view.unsaved
-        pending = path
-        showModal("unsaved")
-      else
-        openRoot(path)
-  action openLocal
-    chosen("app:/data/proyek")
-  action openRoot(path: string)
-    root = path
-    file = ""
-    selected = ""
-    flow = ""
-    about = "element"
-    pending = ""
-  action saveNow
-    pending = ""
-    send saved = saveAll()
-  action saveAndGo
-    send saved = saveAll()
-  action afterSave
-    if pending != "" and savedOk
-      goOn()
-  // After the unsaved-changes question: open what was asked for, or close the window.
-  action goOn
-    if pending == "close"
-      pending = ""
-      close()
-    else
-      openRoot(pending)
-  action leaving
-    if view.unsaved
+  action resizeLeft(w: number)
+    preferredLeftWidth = max(264, min(w, maxLeftWidth))
+  action startResize(e: PointerEvent)
+    if e.button == 0
+      resizeStart = e.clientX
+      resizeWidth = leftWidth
+      resizing = true
+  action moveResize(e: PointerEvent)
+    if resizing
+      resizeLeft(resizeWidth + e.clientX - resizeStart)
+  action endResize
+    resizing = false
+  action resizeKey(k: string)
+    if k == "ArrowLeft" or k == "ArrowRight" or k == "Home" or k == "End"
       preventDefault()
-      pending = "close"
-      showModal("unsaved")
+      resizeLeft(k == "Home" ? 264 : k == "End" ? maxLeftWidth : leftWidth + (k == "ArrowLeft" ? -24 : 24))
   action addFile
     send changed = addFile()
     file = fresh
@@ -504,8 +482,6 @@ component Dim
     send changed = undoLast()
   action forgetUndo
     send changed = forgetUndo()
-  action settle(name: string, keepMine: bool)
-    send changed = resolveConflict(name, keepMine)
   action redoLast
     send changed = redoLast()
   action codeFocus
@@ -516,7 +492,7 @@ component Dim
   // Editing on the map. Each edit is written into the text as typing, and can be undone.
   action sendEdit(op: string, a: string, b: string, c: string)
     mode = ""
-    mapError = ""
+    hasMapError = false
     send mapped = editMap(op, a, b, c)
   action afterMap
     match mapped
@@ -526,11 +502,11 @@ component Dim
             selected = r.message
             about = "element"
         else
-          mapError = r.message
+          hasMapError = true
       case none
-        mapError = ""
+        hasMapError = false
   action closeMapError
-    mapError = ""
+    hasMapError = false
   // A new element inside `parent` (of kind `node`, named `name`), or at the top level when `parent` is "".
   action askAdd(parent: string, node: string, name: string)
     subject = parent
@@ -570,12 +546,12 @@ component Dim
     subject = info.id
     subjectName = info.name
     mode = "move"
-    mapError = ""
+    hasMapError = false
   action startConnect
     subject = info.id
     subjectName = info.name
     mode = "connect"
-    mapError = ""
+    hasMapError = false
   action cancelMode
     mode = ""
   action pressBox(id: string, name: string)
@@ -646,7 +622,7 @@ component Dim
       case some(r)
         let g = measure("map-scroll")
         if map.boxes.filter(b => b.id == id).length == 0
-          zoom = max(0.1, min(3, min(g.width * 0.4 / r.w, g.height * 0.4 / r.h)))
+          zoom = max(0.1, min(3, max(r.revealScale * 1.001, min(g.width * 0.4 / r.w, g.height * 0.4 / r.h))))
         ax = r.x
         ay = r.y
         aw = r.w
@@ -706,47 +682,36 @@ component Dim
         selected = ""
 
   view
-    main testId="app" display="flex" flex-direction="column" width="100%" height="100%" font-size=13 beforeunload=leaving
-      head title=(view.kind == "local" ? "dim" : `${view.name} · dim`) edited=view.unsaved
-      input id="open-file" display="none" change=chosen testId="open-file"
+    main testId="app" display="flex" flex-direction="column" width="100%" height="100%" font-size=13
+      head title="dim"
       input id="download" display="none"
 
       // The bar across the top. Over the left panel it holds the logo; over the map, where you are.
       row height=56 flex-shrink=0 box-shadow="inset 0 -1px 0 -exact-separator"
         if showLeft and not narrow
-          row width=400 flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding-left=16 padding-right=10 box-shadow="inset -1px 0 0 -exact-separator"
-            svg width=24 height=24 viewBox="0 0 32 32" aria-hidden="true" flex-shrink=0
-              rect width=32 height=32 rx=6 fill="logo.paper"
-              path d="M4 9V4H9 M16 4H21V9 M4 16V21H9" fill="none" stroke="logo.ink" stroke-width=2 stroke-linecap="square"
-              rect x=7.5 y=7.5 width=8 height=8 rx=1 fill="logo.ink"
-              path d="M15.5 15.5L23 23" fill="none" stroke="logo.mark" stroke-width=2.6 stroke-linecap="round"
-              rect x=21.5 y=21.5 width=7 height=7 rx=1 fill="logo.ink"
+          row width=(leftWidth + 8) flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding-left=16 padding-right=10 box-shadow="inset -1px 0 0 -exact-separator"
+            DimLogo()
             text "dim" font-size=15 font-weight=600 flex=1
-            button press=toggleLeft aria-label="Sembunyikan panel kiri" aria-keyshortcuts="Control+Meta+S" -exact-menu="view" appearance="none" class=IconButton testId="hide-left"
+            button press=toggleLeft aria-label=t("hideLeft") aria-keyshortcuts="Control+Meta+S" -exact-menu="view" appearance="none" class=IconButton testId="hide-left"
               image "symbol:icon.sidebar" width=16 height=16
-        row flex=1 min-width=0 align-items="center" gap=8 padding-left=(narrow or leftHidden ? 10 : 16) padding-right=10
+        row flex=1 min-width=0 align-items="center" gap=8 padding-left=(leftHidden and not narrow ? 10 : 16) padding-right=10
           if narrow
-            svg width=24 height=24 viewBox="0 0 32 32" aria-hidden="true" flex-shrink=0 margin-left=6
-              rect width=32 height=32 rx=6 fill="logo.paper"
-              path d="M4 9V4H9 M16 4H21V9 M4 16V21H9" fill="none" stroke="logo.ink" stroke-width=2 stroke-linecap="square"
-              rect x=7.5 y=7.5 width=8 height=8 rx=1 fill="logo.ink"
-              path d="M15.5 15.5L23 23" fill="none" stroke="logo.mark" stroke-width=2.6 stroke-linecap="round"
-              rect x=21.5 y=21.5 width=7 height=7 rx=1 fill="logo.ink"
+            DimLogo()
           else
             if leftHidden
-              button press=toggleLeft aria-label="Tampilkan panel kiri" aria-keyshortcuts="Control+Meta+S" -exact-menu="view" appearance="none" class=IconButton testId="show-left"
+              button press=toggleLeft aria-label=t("showLeft") aria-keyshortcuts="Control+Meta+S" -exact-menu="view" appearance="none" class=IconButton testId="show-left"
                 image "symbol:icon.sidebar" width=16 height=16
-          nav aria-label="Lokasi" display="flex" flex-direction="row" align-items="center" gap=6 flex=1 min-width=0 white-space="nowrap" overflow="hidden"
-            text view.name color="-exact-secondary-label" flex-shrink=0 testId="project-name"
+          nav aria-label=t("location") display="flex" flex-direction="row" align-items="center" gap=6 flex=1 min-width=0 white-space="nowrap" overflow="hidden"
+            text t("localProject") color="-exact-secondary-label" flex-shrink=0 testId="project-name"
             if hasFlow
               image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-              text "Alur" color="-exact-secondary-label"
+              text t("flow") color="-exact-secondary-label"
               image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
               text flowCard.name font-weight=600 testId="crumb"
             else
               if hasEdge
                 image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                text "Panah" color="-exact-secondary-label"
+                text t("arrow") color="-exact-secondary-label"
                 image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
                 text edgeTitle font-weight=600 overflow="hidden" text-overflow="ellipsis" testId="crumb"
               else
@@ -760,74 +725,58 @@ component Dim
                 else
                   image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
                   text current font-weight=600 testId="crumb"
-          if view.kind != "local"
-            button press=saveNow aria-keyshortcuts="Meta+S" aria-label="Simpan" disabled=(not view.unsaved) appearance="none" height=28 padding-left=14 padding-right=14 flex-shrink=0 border-radius=14 background-color=(view.unsaved ? "strong.fill" : "-exact-tertiary-fill") color=(view.unsaved ? "ink.on-strong" : "-exact-secondary-label") font-size=13 font-weight=600 testId="save"
-              text "Simpan"
-          button popovertarget="more-menu" aria-label="Lainnya" appearance="none" class=IconButton testId="more"
-            image "symbol:ellipsis" width=16 height=16
+          button popovertarget="language-menu" aria-label=t("language") appearance="none" class=IconButton testId="language-menu-button"
+            text t("languageShort") font-size=11 font-weight=600
 
       if narrow
         column flex-shrink=0 padding-top=8 padding-bottom=8 padding-left=16 padding-right=16 box-shadow="inset 0 -1px 0 -exact-separator"
-          row role="tablist" aria-label="Tampilan" width="100%"
+          row role="tablist" aria-label=t("panes") width="100%"
             button role="tab" aria-selected=(pane == "kode") press=showPane("kode") flex=1 testId="pane-kode"
-              text "Kode"
+              text t("code")
             button role="tab" aria-selected=struktur press=showPane("struktur") flex=1 testId="pane-struktur"
-              text "Struktur"
+              text t("outline")
             button role="tab" aria-selected=(pane == "peta") press=showPane("peta") flex=1 testId="pane-peta"
-              text "Peta"
+              text t("map")
 
       row flex=1 min-height=0
         // The left panel: Kode or Struktur, the notes about the project, and the problems.
         if showLeft
-          aside aria-label=(struktur ? "Struktur" : "Kode") display="flex" flex-direction="column" min-width=0 width=(narrow ? "100%" : 400) flex-shrink=0 box-sizing="border-box" box-shadow=(narrow ? "none" : "inset -1px 0 0 -exact-separator")
+          aside id="left-panel" testId="left-panel" aria-label=(struktur ? t("outline") : t("code")) display="flex" flex-direction="column" min-width=0 width=(narrow ? "100%" : leftWidth) flex-shrink=0 box-sizing="border-box"
             if not narrow
               column flex-shrink=0 padding-top=12 padding-left=16 padding-right=16
-                row role="tablist" aria-label="Panel kiri" width="100%"
+                row role="tablist" aria-label=t("leftPanel") width="100%"
                   button role="tab" aria-selected=(not struktur) press=showPane("kode") flex=1 testId="pane-kode"
-                    text "Kode"
+                    text t("code")
                   button role="tab" aria-selected=struktur press=showPane("struktur") flex=1 testId="pane-struktur"
-                    text "Struktur"
-            if view.message != "" or note != "" or saveNote != "" or view.kind == "single" or conflicts.length > 0 or view.undo != ""
+                    text t("outline")
+            if view.message != "" or note != "" or editNote != "" or view.undo != ""
               column flex-shrink=0 gap=8 padding-top=12 padding-left=16 padding-right=16 font-size=12 testId="notes"
                 if view.message != ""
                   text view.message color="-exact-secondary-label" testId="project-message"
                 if note != ""
                   text note color="-exact-system-red" testId="change-message"
-                if saveNote != ""
-                  text saveNote color="-exact-system-red" testId="save-message"
-                if view.kind == "single"
-                  row gap=8 align-items="center"
-                    text "Hanya file ini yang terbuka, jadi file yang di-import tidak terbaca." flex=1 color="-exact-secondary-label"
-                    button press=askFolderOfFile testId="open-folder-of-file"
-                      text "Buka folder…"
-                for f in conflicts key=f.name
-                  column gap=6 testId=`conflict-${f.name}`
-                    text (f.conflict == "gone" ? `${f.name} dihapus di disk, tapi ada ketikan yang belum disimpan.` : `${f.name} berubah di disk, dan ada ketikan yang belum disimpan.`)
-                    row gap=8
-                      button press=settle(f.name, false) testId=`conflict-disk-${f.name}`
-                        text (f.conflict == "gone" ? "Buang file ini" : "Pakai versi disk")
-                      button press=settle(f.name, true) testId=`conflict-mine-${f.name}`
-                        text "Pertahankan ketikanku"
+                if editNote != ""
+                  text editNote color="-exact-system-red" testId="save-message"
                 if view.undo != ""
                   row gap=8 align-items="center" testId="undo-note"
                     text view.undo flex=1 color="-exact-secondary-label"
                     button press=undoLast testId="undo"
-                      text "Urungkan"
-                    button press=forgetUndo aria-label="Tutup" appearance="none" class=IconButton testId="undo-close"
+                      text t("undo")
+                    button press=forgetUndo aria-label=t("close") appearance="none" class=IconButton testId="undo-close"
                       image "symbol:close" width=14 height=14
 
             if struktur
               row flex-shrink=0 align-items="center" gap=8 padding-top=8 padding-bottom=12 padding-left=16 padding-right=16 box-shadow="inset 0 -1px 0 -exact-separator"
-                input type="search" value=query input=searched placeholder="Cari elemen" aria-label="Cari elemen" flex=1 min-width=0 spellcheck=false autocorrect=false autocapitalize="off" testId="tree-search"
+                input type="search" value=query input=searched placeholder=t("searchElements") aria-label=t("searchElements") flex=1 min-width=0 spellcheck=false autocorrect=false autocapitalize="off" testId="tree-search"
               scroll flex=1 min-height=0 testId="tree-scroll"
-                nav aria-label="Struktur model" display="flex" flex-direction="column" padding-top=8 padding-bottom=8 padding-left=8 padding-right=8
-                  text "Elemen" role="heading" aria-level=3 height=28 display="flex" align-items="center" padding-left=8 font-size=11 font-weight=600 color="-exact-secondary-label"
+                nav aria-label=t("modelOutline") display="flex" flex-direction="column" padding-top=8 padding-bottom=8 padding-left=8 padding-right=8
+                  text t("elements") role="heading" aria-level=3 height=28 display="flex" align-items="center" padding-left=8 font-size=11 font-weight=600 color="-exact-secondary-label"
                   if rows.rows.length == 0
-                    text (query != "" ? "Tidak ada elemen yang cocok." : "Belum ada elemen.") padding-left=8 font-size=12 color="-exact-secondary-label" testId="tree-empty"
+                    text (query != "" ? t("noMatches") : t("noElements")) padding-left=8 font-size=12 color="-exact-secondary-label" testId="tree-empty"
                   for r in rows.rows key=r.id
                     row class=Row gap=4 padding-left=(8 + r.depth * 16) padding-right=8 background-color=(hasElement and r.id == selected ? "-exact-tertiary-fill" : "transparent") testId=`row-${r.id}`
                       if r.branch
-                        button press=toggleRow(r.id) aria-label=(r.open ? `Tutup ${r.name}` : `Buka ${r.name}`) aria-expanded=r.open appearance="none" width=16 height=16 flex-shrink=0 display="flex" align-items="center" justify-content="center" color="-exact-tertiary-label" testId=`fold-${r.id}`
+                        button press=toggleRow(r.id) aria-label=(r.open ? t("collapseElement", name=r.name) : t("expandElement", name=r.name)) aria-expanded=r.open appearance="none" width=16 height=16 flex-shrink=0 display="flex" align-items="center" justify-content="center" color="-exact-tertiary-label" testId=`fold-${r.id}`
                           image (r.open ? "symbol:icon.open" : "symbol:icon.closed") width=10 height=10
                       else
                         box width=16 height=16 flex-shrink=0
@@ -835,65 +784,62 @@ component Dim
                         image `symbol:icon.${r.icon}` width=16 height=16 color="-exact-secondary-label" aria-hidden=true
                         text r.name font-weight=(hasElement and r.id == selected ? 600 : 400) white-space="nowrap" overflow="hidden" text-overflow="ellipsis" flex=1 min-width=0
                         if r.external
-                          text "eksternal" font-size=11 color="-exact-secondary-label"
+                          text t("external") font-size=11 color="-exact-secondary-label"
                   if query == ""
-                    text "Alur" role="heading" aria-level=3 height=28 margin-top=12 display="flex" align-items="center" padding-left=8 font-size=11 font-weight=600 color="-exact-secondary-label"
+                    text t("flows") role="heading" aria-level=3 height=28 margin-top=12 display="flex" align-items="center" padding-left=8 font-size=11 font-weight=600 color="-exact-secondary-label"
                     if map.flows.length == 0
-                      text "Belum ada alur." padding-left=8 font-size=12 color="-exact-secondary-label"
+                      text t("noFlows") padding-left=8 font-size=12 color="-exact-secondary-label"
                     for f in map.flows key=f.id
                       button press=toggleFlow(f.id) aria-pressed=(hasFlow and shownFlow == f.id) appearance="none" class=Row padding-left=28 padding-right=8 background-color=(hasFlow and shownFlow == f.id ? "-exact-tertiary-fill" : "transparent") testId=`tree-flow-${f.id}`
                         image "symbol:icon.flow" width=16 height=16 color="-exact-secondary-label" aria-hidden=true
                         text f.name font-weight=(hasFlow and shownFlow == f.id ? 600 : 400) flex=1
-                        text `${f.steps} langkah` font-size=11 color="-exact-secondary-label"
+                        text (f.steps == 1 ? t("stepCountOne", count=f.steps) : t("stepCountMany", count=f.steps)) font-size=11 color="-exact-secondary-label"
             else
               row flex-shrink=0 padding-top=8 padding-bottom=12 padding-left=16 padding-right=10 gap=4 align-items="center" box-shadow="inset 0 -1px 0 -exact-separator"
-                row role="tablist" aria-label="File" flex=1 min-width=0 gap=4 align-items="center" overflow-x="auto" scrollbar-width="none"
+                row role="tablist" aria-label=t("files") flex=1 min-width=0 gap=4 align-items="center" overflow-x="auto" scrollbar-width="none"
                   for f in view.files key=f.name
-                    button role="tab" aria-selected=(f.name == current) press=openFile(f.name) appearance="none" title=(f.name == view.entry ? "File utama: peta dibuat dari file ini" : f.used ? "" : "Tidak di-import dari file utama") testId=`file-${f.name}` id=`tab-${f.name}` height=28 flex-shrink=0 padding-left=10 padding-right=10 border-radius=8 font-size=12 font-weight=(f.name == current ? 600 : 400) color=(f.name == current ? "-exact-label" : "-exact-secondary-label") background-color=(f.name == current ? "-exact-tertiary-fill" : "transparent")
+                    button role="tab" aria-selected=(f.name == current) press=openFile(f.name) appearance="none" title=(f.name == view.entry ? t("entryHint") : f.used ? "" : t("unusedHint")) testId=`file-${f.name}` id=`tab-${f.name}` height=28 flex-shrink=0 padding-left=10 padding-right=10 border-radius=8 font-size=12 font-weight=(f.name == current ? 600 : 400) color=(f.name == current ? "-exact-label" : "-exact-secondary-label") background-color=(f.name == current ? "-exact-tertiary-fill" : "transparent")
                       row align-items="center" gap=6
                         if f.name == view.entry
-                          box width=6 height=6 border-radius=3 background-color="mark" aria-label="File utama" testId=`entry-${f.name}`
+                          box width=6 height=6 border-radius=3 background-color="mark" aria-label=t("entryFile") testId=`entry-${f.name}`
                         if f.used
                           text f.name white-space="nowrap"
                         else
                           text f.name white-space="nowrap" text-decoration="line-through" testId=`unused-${f.name}`
-                        if f.dirty
-                          text "•" aria-label="Belum disimpan" font-weight=700 testId=`dirty-${f.name}`
-                if view.kind != "single"
-                  button press=addFile aria-label="File baru" appearance="none" class=IconButton testId="file-new"
-                    image "symbol:add" width=16 height=16
-                button popovertarget="file-menu" aria-label="Aksi file" appearance="none" class=IconButton testId="file-menu"
+                button press=addFile aria-label=t("newFile") appearance="none" class=IconButton testId="file-new"
+                  image "symbol:add" width=16 height=16
+                button popovertarget="file-menu" aria-label=t("fileActions") appearance="none" class=IconButton testId="file-menu"
                   image "symbol:ellipsis" width=16 height=16
-              // One scroller, both ways: the field is as tall as its lines and as wide as the longest, so it never
-              // scrolls or wraps itself. (On the Mac a wheel over the text itself does not reach it yet: Exact's
-              // textarea keeps the event. RENCANA.md, Tahap 4.)
-              scroll flex=1 min-height=0 testId="code-scroll"
-                row align-items="flex-start" padding-top=8 padding-bottom=8 position="relative"
-                  if curLine > 0
-                    box position="absolute" left=0 width=(48 + max(hl.cols * 7.3 + 32, 336)) min-width="100%" top=(8 + (curLine - 1) * 20) height=20 background-color="code.line" pointer-events="none" aria-hidden="true" testId="current-line"
-                  column width=40 flex-shrink=0 align-items="flex-end" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" color="-exact-tertiary-label"
-                    for i in range(hl.lines) key=i
-                      text `${i + 1}` color=(i + 1 == curLine ? "-exact-label" : "-exact-tertiary-label")
-                  textarea id="code" testId="code" value=text input=edit selectionchange=caretMoved key=codeKey focus=codeFocus blur=codeBlur decorations=marks aria-label="Kode" spellcheck=false autocorrect=false autocapitalize="off" outline="none" flex-shrink=0 margin-left=8 width=(max(hl.cols * 7.3 + 32, 336)) height=(hl.lines * 20 + 20) border="none" padding=0 background-color="transparent" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" white-space="pre" overflow="hidden"
+              // The hidden rows reserve space for soft wraps and align the gutter with the editable text.
+              scroll flex=1 min-height=0 overflow-x="hidden" testId="code-scroll"
+                column position="relative" width="100%" min-width=0 padding-top=8 padding-bottom=28 font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px"
+                  for i in range(codeLines.length) key=i
+                    row align-items="flex-start" min-width=0 min-height=20 padding-right=12 aria-hidden=true background-color=(i + 1 == curLine ? "code.line" : "transparent") testId=(i + 1 == curLine ? "current-line" : `code-row-${i + 1}`)
+                      text `${i + 1}` width=40 flex-shrink=0 text-align="right" color=(i + 1 == curLine ? "-exact-label" : "-exact-tertiary-label")
+                      text (match codeLines.at(i) { case some(line) => line, case none => "" }) margin-left=8 flex=1 min-width=0 opacity=0 white-space="pre-wrap" overflow-wrap="anywhere"
+                  textarea id="code" testId="code" value=text input=edit selectionchange=caretMoved key=codeKey focus=codeFocus blur=codeBlur decorations=marks aria-label=t("code") spellcheck=false autocorrect=false autocapitalize="off" appearance="none" outline="none" position="absolute" left=48 top=8 width="calc(100% - 60px)" height="calc(100% - 16px)" min-width=0 border="none" padding=0 background-color="transparent" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" white-space="pre-wrap" overflow-wrap="anywhere" overflow="hidden"
 
             if problemsOpen and map.diags.length > 0
               scroll max-height=240 flex-shrink=0 box-shadow="inset 0 1px 0 -exact-separator" testId="problems"
                 column padding-top=4 padding-bottom=4 padding-left=8 padding-right=8
                   for d in map.diags key=`${d.file}:${d.start}:${d.code}`
                     button press=showAt(d.file, d.start, d.end) appearance="none" display="flex" flex-direction="row" align-items="flex-start" gap=8 padding=8 border-radius=6 text-align="start" font-size=12 testId=`problem-${d.file}-${d.line}`
-                      image (d.severity == "error" ? "symbol:icon.error" : "symbol:icon.warning") width=16 height=16 flex-shrink=0 color=(d.severity == "error" ? "-exact-system-red" : "-exact-system-orange") aria-label=(d.severity == "error" ? "Error" : "Peringatan")
+                      image (d.severity == "error" ? "symbol:icon.error" : "symbol:icon.warning") width=16 height=16 flex-shrink=0 color=(d.severity == "error" ? "-exact-system-red" : "-exact-system-orange") aria-label=(d.severity == "error" ? t("error") : t("warning"))
                       column gap=2 flex=1 min-width=0
-                        text d.message
-                        text `${d.file}, baris ${d.line}` font-size=11 color="-exact-secondary-label"
+                        text d.message lang="id"
+                        text t("lineInFile", file=d.file, line=d.line) font-size=11 color="-exact-secondary-label"
             button press=toggleProblems aria-expanded=problemsOpen appearance="none" height=36 flex-shrink=0 box-sizing="border-box" display="flex" flex-direction="row" align-items="center" gap=8 padding-left=16 padding-right=16 font-size=12 color="-exact-secondary-label" text-align="start" box-shadow="inset 0 1px 0 -exact-separator" testId="status-button"
               if map.diags.length == 0
                 image "symbol:icon.ok" width=16 height=16 color="-exact-system-green" aria-hidden=true
-                text "Tidak ada masalah" testId="status"
+                text t("noProblems") testId="status"
               else
                 image (errors > 0 ? "symbol:icon.error" : "symbol:icon.warning") width=16 height=16 color=(errors > 0 ? "-exact-system-red" : "-exact-system-orange") aria-hidden=true
                 text problems flex=1 testId="status"
                 image (problemsOpen ? "symbol:icon.open" : "symbol:icon.up") width=10 height=10 color="-exact-tertiary-label" aria-hidden=true
 
+          if not narrow
+            box role="separator" aria-label=t("leftPanelWidth") aria-orientation="vertical" aria-controls="left-panel" aria-valuemin=264 aria-valuemax=maxLeftWidth aria-valuenow=leftWidth tabindex=0 width=8 flex-shrink=0 cursor="col-resize" touch-action="none" pointerdown=startResize pointermove=moveResize pointerup=endResize key=resizeKey testId="resize-left"
+              box width=1 height="100%" margin-left=3 background-color=(resizing ? "mark" : "-exact-separator") pointer-events="none"
         // The map, and Rincian beside it (on a narrow window, a sheet over it).
         row flex=1 min-width=0 display=(showMap ? "flex" : "none") position="relative"
           box flex=1 min-width=0 position="relative" overflow="hidden" background-color="canvas.ground"
@@ -937,46 +883,46 @@ component Dim
                       text b.detail != "" ? `${b.name}: ${b.detail}` : b.name
                 for e in map.edges key=e.id
                   if e.label != "" or e.step != ""
-                    button press=showEdge(e.sources, `${e.fromName} → ${e.toName}`) aria-label=`Panah ${e.fromName} ke ${e.toName}` appearance="none" position="absolute" left=(e.lx + 96) top=(e.ly + 96) translate="-50% -50%" height=(20 * k) box-sizing="border-box" display="flex" flex-direction="row" padding-left=(e.step != "" ? 2 * k : 8 * k) padding-right=(8 * k) align-items="center" gap=(6 * k) border-radius=(10 * k) background-color="float.fill" font-size=(11 * k) white-space="nowrap" box-shadow=(e.inFlow ? `0 0 0 ${k}px mark.soft` : `0 0 0 ${0.5 * k}px card.line`) color=(e.inFlow ? "-exact-label" : "-exact-secondary-label") testId=`edge-${e.id}`
+                    button press=showEdge(e.sources, `${e.fromName} → ${e.toName}`) aria-label=t("arrowBetween", from=e.fromName, to=e.toName) appearance="none" position="absolute" left=(e.lx + 96) top=(e.ly + 96) translate="-50% -50%" height=(20 * k) box-sizing="border-box" display="flex" flex-direction="row" padding-left=(e.step != "" ? 2 * k : 8 * k) padding-right=(8 * k) align-items="center" gap=(6 * k) border-radius=(10 * k) background-color="float.fill" font-size=(11 * k) white-space="nowrap" box-shadow=(e.inFlow ? `0 0 0 ${k}px mark.soft` : `0 0 0 ${0.5 * k}px card.line`) color=(e.inFlow ? "-exact-label" : "-exact-secondary-label") testId=`edge-${e.id}`
                       if e.step != ""
                         text e.step min-width=(16 * k) height=(16 * k) border-radius=(8 * k) background-color="mark" color="ink.on-mark" font-size=(10 * k) font-weight=600 text-align="center" line-height=`${16 * k}px`
                       if e.label != ""
                         text e.label
 
-            row class=Capsule role="group" aria-label="Riwayat" left=16 top=8
-              button press=undoLast aria-label=(view.undoLabel != "" ? `Urungkan: ${view.undoLabel}` : "Urungkan") aria-keyshortcuts=(codeFocused ? "" : "Meta+Z") disabled=(view.undoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-undo"
+            row class=Capsule role="group" aria-label=t("history") left=16 top=8
+              button press=undoLast aria-label=(view.undoLabel != "" ? t("undoChange", change=view.undoLabel) : t("undo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Z") disabled=(view.undoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-undo"
                 image "symbol:icon.undo" width=16 height=16
-              button press=redoLast aria-label=(view.redoLabel != "" ? `Ulangi: ${view.redoLabel}` : "Ulangi") aria-keyshortcuts=(codeFocused ? "" : "Meta+Shift+Z") disabled=(view.redoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-redo"
+              button press=redoLast aria-label=(view.redoLabel != "" ? t("redoChange", change=view.redoLabel) : t("redo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Shift+Z") disabled=(view.redoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-redo"
                 image "symbol:icon.redo" width=16 height=16
             row class=Capsule right=16 top=8
               button press=askAdd("", "", "") appearance="none" height=28 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=6 font-size=13 font-weight=500 testId="add-element"
                 image "symbol:add" width=16 height=16 aria-hidden=true
-                text "Elemen"
+                text t("element")
             if mode != "" or mapError != ""
               row class=Capsule left="50%" top=8 translate="-50% 0" gap=8 padding-left=12 max-width="60%" testId="map-banner"
                 if mode != ""
-                  text (mode == "move" ? `Klik tujuan untuk memindah ${subjectName}` : `Klik elemen yang dituju panah dari ${subjectName}`) font-size=12 white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="mode-text"
+                  text (mode == "move" ? t("movePrompt", name=subjectName) : t("arrowPrompt", name=subjectName)) font-size=12 white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="mode-text"
                   button press=cancelMode aria-keyshortcuts="Escape" testId="mode-cancel"
-                    text "Batal"
+                    text t("cancel")
                 else
                   image "symbol:icon.error" width=16 height=16 flex-shrink=0 color="-exact-system-red" aria-hidden=true
                   text mapError font-size=12 overflow="hidden" text-overflow="ellipsis" testId="map-error"
-                  button press=closeMapError aria-label="Tutup" appearance="none" class=IconButton testId="map-error-close"
+                  button press=closeMapError aria-label=t("close") appearance="none" class=IconButton testId="map-error-close"
                     image "symbol:close" width=14 height=14
-            row class=Capsule role="group" aria-label="Ukuran tampilan" left="50%" bottom=16 translate="-50% 0"
-              button press=zoomOut aria-label="Perkecil" appearance="none" class=IconButton color="-exact-label" testId="zoom-out"
+            row class=Capsule role="group" aria-label=t("zoom") left="50%" bottom=16 translate="-50% 0"
+              button press=zoomOut aria-label=t("zoomOut") appearance="none" class=IconButton color="-exact-label" testId="zoom-out"
                 image "symbol:minus" width=16 height=16
               text `${round(zoom * 100)}%` min-width="3.25rem" text-align="center" font-size=12 font-variant-numeric="tabular-nums" testId="zoom-level"
-              button press=zoomIn aria-label="Perbesar" appearance="none" class=IconButton color="-exact-label" testId="zoom-in"
+              button press=zoomIn aria-label=t("zoomIn") appearance="none" class=IconButton color="-exact-label" testId="zoom-in"
                 image "symbol:add" width=16 height=16
-              button press=fit aria-label="Pas ke layar" appearance="none" class=IconButton color="-exact-label" testId="zoom-fit"
+              button press=fit aria-label=t("fit") appearance="none" class=IconButton color="-exact-label" testId="zoom-fit"
                 image "symbol:icon.fit" width=16 height=16
               box width=1 height=16 margin-left=4 margin-right=4 background-color="-exact-separator"
               text map.levelLabel font-size=12 color="-exact-secondary-label" padding-left=4 padding-right=8 white-space="nowrap" testId="level"
 
           // Rincian: the chosen element, flow or arrow. Beside the map, or a sheet over a narrow one.
           if not narrow or hasDetail
-            aside aria-label="Rincian" display="flex" flex-direction="column" box-sizing="border-box" width=(narrow ? "auto" : 304) flex-shrink=0 position=(narrow ? "absolute" : "relative") left=(narrow ? 0 : "auto") right=(narrow ? 0 : "auto") bottom=(narrow ? 0 : "auto") max-height=(narrow ? "55%" : "none") background-color="-exact-background" border-top-left-radius=(narrow ? 14 : 0) border-top-right-radius=(narrow ? 14 : 0) box-shadow=(narrow ? "0 0 0 0.5px card.line, 0 -8px 24px card.shade" : "inset 1px 0 0 -exact-separator") testId=(narrow ? "detail-sheet" : "detail")
+            aside aria-label=t("details") display="flex" flex-direction="column" box-sizing="border-box" width=(narrow ? "auto" : 304) flex-shrink=0 position=(narrow ? "absolute" : "relative") left=(narrow ? 0 : "auto") right=(narrow ? 0 : "auto") bottom=(narrow ? 0 : "auto") max-height=(narrow ? "55%" : "none") background-color="-exact-background" border-top-left-radius=(narrow ? 14 : 0) border-top-right-radius=(narrow ? 14 : 0) box-shadow=(narrow ? "0 0 0 0.5px card.line, 0 -8px 24px card.shade" : "inset 1px 0 0 -exact-separator") testId=(narrow ? "detail-sheet" : "detail")
               scroll flex=1 min-height=0
                 column
                   if hasElement
@@ -984,33 +930,43 @@ component Dim
                       row class=SectionTitle gap=8
                         image `symbol:icon.${info.icon}` width=16 height=16 color="-exact-secondary-label" aria-hidden=true
                         text info.name role="heading" aria-level=2 font-size=15 font-weight=600 flex=1 min-width=0 overflow="hidden" text-overflow="ellipsis" testId="detail-name"
-                        button popovertarget="box-menu" aria-label=`Lainnya untuk ${info.name}` appearance="none" class=IconButton testId="detail-more"
+                        button popovertarget="box-menu" aria-label=t("elementActions", name=info.name) appearance="none" class=IconButton testId="detail-more"
                           image "symbol:ellipsis" width=16 height=16
                         if narrow
-                          button press=closeDetail aria-label="Tutup rincian" appearance="none" class=IconButton testId="detail-close"
+                          button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
                             image "symbol:close" width=14 height=14
                       column margin-top=8
                         row class=Fact
-                          text "Id" color="-exact-secondary-label"
+                          text t("identifier") color="-exact-secondary-label"
                           text info.id font-family="ui-monospace, Menlo, monospace" overflow="hidden" text-overflow="ellipsis" white-space="nowrap" testId="detail-id"
                         row class=Fact
-                          text "Jenis" color="-exact-secondary-label"
+                          text t("kind") color="-exact-secondary-label"
                           text info.kindLabel
                         if info.tech != ""
                           row class=Fact
-                            text "Tech" color="-exact-secondary-label"
+                            text t("technology") color="-exact-secondary-label"
                             text info.tech height=20 display="flex" align-items="center" padding-left=8 padding-right=8 border-radius=6 background-color="-exact-tertiary-fill" font-size=11 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                         row class=Fact
-                          text "Ditulis di" color="-exact-secondary-label"
+                          text t("definedIn") color="-exact-secondary-label"
                           button press=showAt(info.place.file, info.place.start, info.place.end) appearance="none" color="LinkText" font-size=12 testId="detail-place"
-                            text `${info.place.file}, baris ${info.place.line}`
+                            text t("lineInFile", file=info.place.file, line=info.place.line)
+                        if info.source != ""
+                          row class=Fact
+                            text t("implementation") color="-exact-secondary-label"
+                            text info.source font-size=12 testId="detail-source"
                       if info.description != ""
-                        text "Deskripsi" margin-top=8 font-size=12 color="-exact-secondary-label"
+                        text t("description") margin-top=8 font-size=12 color="-exact-secondary-label"
                         text info.description margin-top=4 font-size=12
+                    if info.types.length > 0
+                      column class=Section
+                        text t("referencedTypes") role="heading" aria-level=3 font-size=13 font-weight=600
+                        for ty in info.types key=ty.id
+                          button press=choose(ty.id) appearance="none" class=Row color="LinkText" testId=`type-${ty.id}`
+                            text ty.name
                     if info.children.length > 0
                       column class=Section
                         row class=SectionTitle
-                          text "Isi" role="heading" aria-level=3 font-size=13 font-weight=600
+                          text t("children") role="heading" aria-level=3 font-size=13 font-weight=600
                           text `${info.children.length}` font-size=12 color="-exact-secondary-label"
                         column margin-top=4
                           for c in info.children key=c.id
@@ -1022,18 +978,18 @@ component Dim
                     if info.links.length > 0
                       column class=Section
                         row class=SectionTitle
-                          text "Relasi" role="heading" aria-level=3 font-size=13 font-weight=600
+                          text t("relations") role="heading" aria-level=3 font-size=13 font-weight=600
                           text `${info.links.length}` font-size=12 color="-exact-secondary-label"
                         column margin-top=4
                           for l in info.links key=`${l.incoming}:${l.id}:${l.label}`
                             button press=choose(l.id) appearance="none" class=Row testId=(l.incoming ? `link-in-${l.id}` : `link-out-${l.id}`)
-                              image (l.incoming ? "symbol:icon.incoming" : "symbol:icon.outgoing") width=16 height=16 color="-exact-secondary-label" aria-label=(l.incoming ? "Masuk dari" : "Keluar ke")
+                              image (l.incoming ? "symbol:icon.incoming" : "symbol:icon.outgoing") width=16 height=16 color="-exact-secondary-label" aria-label=(l.incoming ? t("incoming") : t("outgoing"))
                               text l.name flex-shrink=0
                               text l.label flex=1 min-width=0 text-align="end" color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                     if info.flows.length > 0
                       column class=Section
                         row class=SectionTitle
-                          text "Alur" role="heading" aria-level=3 font-size=13 font-weight=600
+                          text t("flows") role="heading" aria-level=3 font-size=13 font-weight=600
                           text `${info.flows.length}` font-size=12 color="-exact-secondary-label"
                         column margin-top=4
                           for f in info.flows key=f.id
@@ -1049,27 +1005,27 @@ component Dim
                           image "symbol:icon.flow" width=16 height=16 color="-exact-secondary-label" aria-hidden=true
                           text flowCard.name role="heading" aria-level=2 font-size=15 font-weight=600 flex=1 testId="flow-name"
                           if narrow
-                            button press=closeDetail aria-label="Tutup rincian" appearance="none" class=IconButton testId="detail-close"
+                            button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
                               image "symbol:close" width=14 height=14
                         column margin-top=8
                           row class=Fact
-                            text "Id" color="-exact-secondary-label"
+                            text t("identifier") color="-exact-secondary-label"
                             text flowCard.id font-family="ui-monospace, Menlo, monospace"
                           row class=Fact
-                            text "Ditulis di" color="-exact-secondary-label"
+                            text t("definedIn") color="-exact-secondary-label"
                             button press=showAt(flowCard.place.file, flowCard.place.start, flowCard.place.end) appearance="none" color="LinkText" font-size=12 testId="flow-place"
-                              text `${flowCard.place.file}, baris ${flowCard.place.line}`
+                              text t("lineInFile", file=flowCard.place.file, line=flowCard.place.line)
                           row class=Fact
-                            text "Sorot di peta" color="-exact-secondary-label"
-                            input type="checkbox" switch checked=(flow == flowCard.id) change=lightFlow aria-label="Sorot di peta" testId="flow-light"
+                            text t("highlightOnMap") color="-exact-secondary-label"
+                            input type="checkbox" switch checked=(flow == flowCard.id) change=lightFlow aria-label=t("highlightOnMap") testId="flow-light"
                         if flowCard.description != ""
-                          text "Deskripsi" margin-top=8 font-size=12 color="-exact-secondary-label"
+                          text t("description") margin-top=8 font-size=12 color="-exact-secondary-label"
                           text flowCard.description margin-top=4 font-size=12
                       column class=Section
                         row class=SectionTitle
-                          text "Langkah" role="heading" aria-level=3 font-size=13 font-weight=600
+                          text t("steps") role="heading" aria-level=3 font-size=13 font-weight=600
                           text `${flowCard.steps.length}` font-size=12 color="-exact-secondary-label"
-                        column margin-top=4 aria-label="Langkah"
+                        column margin-top=4 aria-label=t("steps")
                           for s in flowCard.steps key=s.n
                             row gap=10 padding-top=6 padding-bottom=6 align-items="flex-start" testId=`step-${s.n}`
                               text `${s.n}` width=18 height=18 flex-shrink=0 border-radius=9 background-color="mark" color="ink.on-mark" font-size=11 font-weight=600 line-height="18px" text-align="center"
@@ -1082,12 +1038,12 @@ component Dim
                           row class=SectionTitle gap=8
                             text edgeTitle role="heading" aria-level=2 font-size=15 font-weight=600 flex=1 testId="edge-name"
                             if narrow
-                              button press=closeDetail aria-label="Tutup rincian" appearance="none" class=IconButton testId="detail-close"
+                              button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
                                 image "symbol:close" width=14 height=14
-                          text (arrow.relations.length == 1 ? "Panah ini berasal dari satu relasi." : `Panah ini menggabungkan ${arrow.relations.length} relasi.`) font-size=12 color="-exact-secondary-label"
+                          text (arrow.relations.length == 1 ? t("oneRelation") : t("multipleRelations", count=arrow.relations.length)) font-size=12 color="-exact-secondary-label"
                         column class=Section
                           row class=SectionTitle
-                            text "Relasi" role="heading" aria-level=3 font-size=13 font-weight=600
+                            text t("relations") role="heading" aria-level=3 font-size=13 font-weight=600
                             text `${arrow.relations.length}` font-size=12 color="-exact-secondary-label"
                           for r in arrow.relations key=r.id
                             column gap=2 padding-top=6 padding-bottom=6 font-size=12 testId=`relation-${r.id}`
@@ -1095,137 +1051,137 @@ component Dim
                               if r.label != ""
                                 text r.label
                               text (r.tech != "" ? `${r.op} · ${r.tech}` : r.op) font-size=11 color="-exact-secondary-label"
+                              if r.types.length > 0
+                                text t("referencedTypes") color="-exact-secondary-label" font-size=11
+                                for ty in r.types key=ty.id
+                                  button press=choose(ty.id) appearance="none" color="LinkText" text-align="start" testId=`type-${r.id}-${ty.id}`
+                                    text ty.name
                               row gap=12 align-items="center"
                                 button press=showAt(r.place.file, r.place.start, r.place.end) appearance="none" color="LinkText" font-size=11 text-align="start"
-                                  text `${r.place.file}, baris ${r.place.line}`
+                                  text t("lineInFile", file=r.place.file, line=r.place.line)
                                 box flex=1
                                 button press=askRelabel(r.id, r.label) appearance="none" color="LinkText" font-size=11 testId=`relabel-${r.id}`
-                                  text "Ganti label…"
+                                  text t("editLabelMenu")
                                 button press=deleteRelation(r.id) appearance="none" color="-exact-system-red" font-size=11 testId=`unrelate-${r.id}`
-                                  text "Hapus"
+                                  text t("delete")
                       else
                         column class=Section
-                          text "Pilih elemen di peta atau di Struktur untuk melihat rinciannya." font-size=12 color="-exact-secondary-label"
+                          text t("selectForDetails") font-size=12 color="-exact-secondary-label"
                         column class=Section box-shadow="none"
                           row class=SectionTitle
-                            text "Alur" role="heading" aria-level=3 font-size=13 font-weight=600
+                            text t("flows") role="heading" aria-level=3 font-size=13 font-weight=600
                             text `${map.flows.length}` font-size=12 color="-exact-secondary-label"
                           column margin-top=4
                             for f in map.flows key=f.id
                               button press=toggleFlow(f.id) aria-pressed=(flow == f.id) appearance="none" class=Row testId=`flow-${f.id}`
                                 image "symbol:icon.flow" width=16 height=16 color="-exact-secondary-label" aria-hidden=true
                                 text f.name flex=1
-                                text `${f.steps} langkah` color="-exact-secondary-label"
+                                text (f.steps == 1 ? t("stepCountOne", count=f.steps) : t("stepCountMany", count=f.steps)) color="-exact-secondary-label"
                                 image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
 
       // The chosen element's menu: right-click on the map, or ⋯ in Rincian. It acts on `info`, the selection.
-      column id="box-menu" popover="auto" role="menu" aria-label="Elemen"
+      column id="box-menu" popover="auto" role="menu" aria-label=t("elements")
         button press=showInCode popovertarget="box-menu" popovertargetaction="hide" testId="menu-code"
-          text "Tampilkan di kode"
+          text t("showInCode")
         button press=askAddInside disabled=(childKinds(nesting, selectedNode).length == 0) popovertarget="box-menu" popovertargetaction="hide" testId="menu-add"
-          text "Tambah isi…"
+          text t("addChildMenu")
         button press=askRenameElement popovertarget="box-menu" popovertargetaction="hide" testId="menu-rename-element"
-          text "Ganti nama…"
+          text t("renameMenu")
         button press=startMove popovertarget="box-menu" popovertargetaction="hide" testId="menu-move"
-          text "Pindahkan…"
+          text t("moveMenu")
         button press=startConnect popovertarget="box-menu" popovertargetaction="hide" testId="menu-connect"
-          text "Tarik panah…"
+          text t("drawArrowMenu")
         button press=askDeleteElement destructive=true popovertarget="box-menu" popovertargetaction="hide" testId="menu-delete-element"
-          text "Hapus…"
+          text t("deleteMenu")
 
-      column id="file-menu" popover="auto" role="menu" aria-label="Aksi file"
-        button press=askRename disabled=(view.kind == "single") popovertarget="file-menu" popovertargetaction="hide" testId="menu-rename"
-          text "Ganti nama…"
+      column id="file-menu" popover="auto" role="menu" aria-label=t("fileActions")
+        button press=askRename popovertarget="file-menu" popovertargetaction="hide" testId="menu-rename"
+          text t("renameMenu")
         button press=makeEntry disabled=(current == view.entry) popovertarget="file-menu" popovertargetaction="hide" testId="menu-entry"
-          text "Jadikan utama"
+          text t("setEntry")
         button press=download popovertarget="file-menu" popovertargetaction="hide" testId="menu-download"
-          text "Unduh"
-        button press=askDelete disabled=(current == view.entry or view.kind == "single") destructive=true popovertarget="file-menu" popovertargetaction="hide" testId="menu-delete"
-          text "Hapus…"
+          text t("download")
+        button press=askDelete disabled=(current == view.entry) destructive=true popovertarget="file-menu" popovertargetaction="hide" testId="menu-delete"
+          text t("deleteMenu")
 
-      column id="more-menu" popover="auto" role="menu" aria-label="Lainnya"
-        button press=askOpen aria-keyshortcuts="Meta+O" popovertarget="more-menu" popovertargetaction="hide" testId="open"
-          text "Buka folder…"
-        if view.kind != "local"
-          button press=openLocal popovertarget="more-menu" popovertargetaction="hide" testId="open-local"
-            text "Buka proyek lokal"
+      column id="language-menu" popover="auto" role="menu" aria-label=t("language")
+        button role="menuitemradio" aria-checked=(language == "en") press=chooseLanguage("en") popovertarget="language-menu" popovertargetaction="hide" testId="language-en"
+          text "English" lang="en"
+        button role="menuitemradio" aria-checked=(language == "id") press=chooseLanguage("id") popovertarget="language-menu" popovertargetaction="hide" testId="language-id"
+          text "Bahasa Indonesia" lang="id"
 
-      // A native confirmation on the Mac (NSAlert): text, actions, and one cancel with no press. A cancel leaves
-      // `pending` as it was; only this dialog's actions read it, and every way to the dialog sets it first.
-      dialog id="unsaved" role="alertdialog" aria-label="Simpan perubahan?" class=Sheet
-        text `Ada perubahan di ${view.name} yang belum disimpan.` font-size=13
-        button press=saveAndGo commandfor="unsaved" command="close" class=SheetButton testId="unsaved-save"
-          text "Simpan"
-        button press=goOn destructive=true commandfor="unsaved" command="close" class=SheetButton testId="unsaved-discard"
-          text "Jangan simpan"
-        button commandfor="unsaved" command="close" class=SheetButton testId="unsaved-cancel"
-          text "Batal"
-
-      dialog id="rename" aria-label="Ganti nama file" class=Sheet
-        text "Ganti nama file" font-size=15 font-weight=600
-        input id="rename-input" value=newName input=typedName aria-label="Nama file" spellcheck=false autocorrect=false autocapitalize="off" testId="rename-input"
+      dialog id="rename" aria-label=t("renameFile") class=Sheet
+        text t("renameFile") font-size=15 font-weight=600
+        input id="rename-input" value=newName input=typedName aria-label=t("fileName") spellcheck=false autocorrect=false autocapitalize="off" testId="rename-input"
         if check.error != ""
           text check.error font-size=12 color="-exact-system-red" testId="rename-error"
         row gap=8 justify-content="flex-end"
           button commandfor="rename" command="close" class=SheetButton testId="rename-cancel"
-            text "Batal"
+            text t("cancel")
           button press=rename disabled=(check.error != "") commandfor="rename" command="close" class=SheetButton testId="rename-ok"
-            text "Ganti nama"
+            text t("rename")
 
-      dialog id="delete" role="alertdialog" aria-label=`Hapus ${target}?` class=Sheet
-        text "Baris import-nya di file lain ikut dihapus. Bisa diurungkan." font-size=13
+      dialog id="delete" role="alertdialog" aria-label=t("confirmDelete", name=target) class=Sheet
+        text t("deleteFileNote") font-size=13
         button press=delete destructive=true commandfor="delete" command="close" class=SheetButton testId="delete-ok"
-          text "Hapus"
+          text t("delete")
         button commandfor="delete" command="close" class=SheetButton testId="delete-cancel"
-          text "Batal"
+          text t("cancel")
 
-      dialog id="add-element" aria-label=(subject == "" ? "Elemen baru" : `Tambah isi ke ${subjectName}`) class=Sheet
-        text (subject == "" ? "Elemen baru" : `Tambah isi ke ${subjectName}`) font-size=15 font-weight=600
+      dialog id="add-element" aria-label=(subject == "" ? t("newElement") : t("addInside", name=subjectName)) class=Sheet
+        text (subject == "" ? t("newElement") : t("addInside", name=subjectName)) font-size=15 font-weight=600
         if subjectKinds.length > 1
-          row role="radiogroup" aria-label="Jenis"
+          row role="radiogroup" aria-label=t("kind")
             for k in subjectKinds key=k
               button role="radio" aria-checked=(elementKind == k) press=chooseKind(k) flex=1 testId=`kind-${k}`
                 text kindName(k)
         else
-          text `Jenis: ${kindName(elementKind)}` font-size=12 color="-exact-secondary-label"
-        input id="element-name" value=elementName input=typedElementName placeholder="Nama" aria-label="Nama" spellcheck=false autocorrect=false testId="element-name"
+          text t("kindOfElement", kind=kindName(elementKind)) font-size=12 color="-exact-secondary-label"
+        input id="element-name" value=elementName input=typedElementName placeholder=t("name") aria-label=t("name") spellcheck=false autocorrect=false testId="element-name"
         row gap=8 justify-content="flex-end"
           button commandfor="add-element" command="close" class=SheetButton testId="add-cancel"
-            text "Batal"
+            text t("cancel")
           button press=addElement disabled=(elementName == "" or elementKind == "") commandfor="add-element" command="close" class=SheetButton testId="add-ok"
-            text "Tambah"
+            text t("add")
 
-      dialog id="rename-element" aria-label="Ganti nama elemen" class=Sheet
-        text "Ganti nama elemen" font-size=15 font-weight=600
-        input id="element-rename" value=elementName input=typedElementName aria-label="Nama" spellcheck=false autocorrect=false testId="element-rename"
-        text "Id-nya tetap, jadi panah dan rujukan lain tidak berubah." font-size=12 color="-exact-secondary-label"
+      dialog id="rename-element" aria-label=t("renameElement") class=Sheet
+        text t("renameElement") font-size=15 font-weight=600
+        input id="element-rename" value=elementName input=typedElementName aria-label=t("name") spellcheck=false autocorrect=false testId="element-rename"
+        text t("renameElementNote") font-size=12 color="-exact-secondary-label"
         row gap=8 justify-content="flex-end"
           button commandfor="rename-element" command="close" class=SheetButton testId="rename-element-cancel"
-            text "Batal"
+            text t("cancel")
           button press=renameElement disabled=(elementName == "") commandfor="rename-element" command="close" class=SheetButton testId="rename-element-ok"
-            text "Ganti nama"
+            text t("rename")
 
-      dialog id="delete-element" role="alertdialog" aria-label=`Hapus ${subjectName}?` class=Sheet
-        text (deleteReach != "" ? `${deleteReach} ikut dihapus. Bisa diurungkan.` : "Bisa diurungkan.") font-size=13
+      dialog id="delete-element" role="alertdialog" aria-label=t("confirmDelete", name=subjectName) class=Sheet
+        text (deleteReach != "" ? t("deleteContents", items=deleteReach) : t("canUndo")) font-size=13
         button press=deleteElement destructive=true commandfor="delete-element" command="close" class=SheetButton testId="delete-element-ok"
-          text "Hapus"
+          text t("delete")
         button commandfor="delete-element" command="close" class=SheetButton testId="delete-element-cancel"
-          text "Batal"
+          text t("cancel")
 
-      dialog id="relation" aria-label="Panah baru" class=Sheet
-        text `Panah ${subjectName} → ${relationToName}` font-size=15 font-weight=600
-        input id="relation-label" value=relationLabel input=typedRelationLabel placeholder="Label, boleh kosong" aria-label="Label" spellcheck=false autocorrect=false testId="relation-label"
+      dialog id="relation" aria-label=t("newArrow") class=Sheet
+        text t("newArrowBetween", from=subjectName, to=relationToName) font-size=15 font-weight=600
+        input id="relation-label" value=relationLabel input=typedRelationLabel placeholder=t("optionalLabel") aria-label=t("label") spellcheck=false autocorrect=false testId="relation-label"
         row gap=8 justify-content="flex-end"
           button commandfor="relation" command="close" class=SheetButton testId="relation-cancel"
-            text "Batal"
+            text t("cancel")
           button press=addRelation commandfor="relation" command="close" class=SheetButton testId="relation-ok"
-            text "Tambah panah"
+            text t("addArrow")
 
-      dialog id="relabel" aria-label="Ganti label panah" class=Sheet
-        text "Ganti label panah" font-size=15 font-weight=600
-        input id="relabel-input" value=relationLabel input=typedRelationLabel placeholder="Label, boleh kosong" aria-label="Label" spellcheck=false autocorrect=false testId="relabel-input"
+      dialog id="relabel" aria-label=t("editArrowLabel") class=Sheet
+        text t("editArrowLabel") font-size=15 font-weight=600
+        input id="relabel-input" value=relationLabel input=typedRelationLabel placeholder=t("optionalLabel") aria-label=t("label") spellcheck=false autocorrect=false testId="relabel-input"
         row gap=8 justify-content="flex-end"
           button commandfor="relabel" command="close" class=SheetButton testId="relabel-cancel"
-            text "Batal"
+            text t("cancel")
           button press=relabel commandfor="relabel" command="close" class=SheetButton testId="relabel-ok"
-            text "Simpan"
+            text t("save")
+
+component DimLogo
+  view
+    svg width=24 height=24 viewBox="0 0 32 32" aria-hidden="true" flex-shrink=0
+      rect width=32 height=32 rx=6 fill="logo.paper"
+      path d="M4 4H28V28H24V8H4Z M4 10H22V28H18V14H4Z M4 16H16V28H12V20H4Z" fill="logo.ink"
+      rect x=4 y=22 width=6 height=6 fill="logo.mark"

@@ -1,15 +1,18 @@
 //! Peta siap gambar untuk satu keadaan tampilan: kotak dengan teksnya, panah, nomor langkah
-//! flow, dan isi daftar panah serta alur. Padanan `render.ts`, tanpa HTML.
+//! flow, dan isi daftar panah serta alur.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use dim::model::{Dir, Node};
+use serde::Serialize;
 
-use crate::geometry::{Geometry, Pt, geometry};
+use crate::geometry::Geometry;
 use crate::layout::{MapBox, layout};
+use crate::projection::{Badge, project_map};
 use crate::tree::{LiftedEdge, Tree};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
 pub enum BoxKind {
     /// Elemen tertutup. `opens`: punya isi, jadi bisa dibuka.
     Place { opens: bool },
@@ -21,7 +24,8 @@ pub enum BoxKind {
     Member,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SceneBox {
     pub rect: MapBox,
     pub kind: BoxKind,
@@ -33,6 +37,7 @@ pub struct SceneBox {
     pub detail: Option<String>,
     /// Simbol visibilitas UML untuk baris kartu (`+`, `−`, `#`, `~`).
     pub visibility: Option<&'static str>,
+    pub member_title: Option<String>,
     pub is_static: bool,
     pub is_abstract: bool,
 }
@@ -48,14 +53,6 @@ pub struct SceneEdge {
     pub to: String,
     /// Operasi, data, dan jumlah relasi yang tergabung.
     pub meta: String,
-}
-
-/// Nomor langkah flow di tengah panahnya.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Badge {
-    pub at: Pt,
-    pub width: f32,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -140,6 +137,29 @@ fn visibility(n: &Node) -> Option<&'static str> {
     }
 }
 
+fn member_title(n: &Node, text: &str) -> String {
+    let mut parts = vec![text.to_owned()];
+    if let Some(code) = &n.code {
+        let flags = [
+            ("async", code.is_async),
+            ("static", code.is_static),
+            ("abstract", code.is_abstract),
+        ]
+        .into_iter()
+        .filter_map(|(name, active)| active.then_some(name))
+        .collect::<Vec<_>>();
+        if !flags.is_empty() {
+            parts.push(flags.join(", "));
+        }
+        if !code.throws.is_empty() {
+            let types = code.throws.iter().map(|t| t.ty.as_str()).collect::<Vec<_>>();
+            parts.push(format!("throws {}", types.join(", ")));
+        }
+    }
+    parts.extend(n.description.iter().filter(|s| !s.is_empty()).cloned());
+    parts.join("\n")
+}
+
 fn data_text(e: &LiftedEdge) -> String {
     let part = |dir: Dir, verb: &str| {
         let d = e.data.iter().find(|d| d.dir == dir)?;
@@ -188,6 +208,7 @@ fn scene_box(tree: &Tree, rect: MapBox) -> Option<SceneBox> {
     Some(SceneBox {
         rect,
         kind,
+        member_title: (kind == BoxKind::Member).then(|| member_title(n, &text)),
         text,
         kind_label,
         detail,
@@ -197,33 +218,30 @@ fn scene_box(tree: &Tree, rect: MapBox) -> Option<SceneBox> {
     })
 }
 
+/// Peta menggambar wilayah dan kartu dahulu, lalu tempat dan baris kartu.
+pub fn scene_boxes(tree: &Tree, boxes: Vec<MapBox>) -> Vec<SceneBox> {
+    let mut boxes: Vec<SceneBox> = boxes.into_iter().filter_map(|b| scene_box(tree, b)).collect();
+    boxes.sort_by_key(|b| (!matches!(b.kind, BoxKind::Region | BoxKind::Card), b.rect.depth));
+    boxes
+}
+
 /// Susun peta untuk elemen yang sedang terbuka dan flow yang dipilih (kalau ada).
 pub fn scene(tree: &Tree, expanded: &HashSet<String>, flow: Option<&str>) -> Scene {
-    let lay = layout(tree, expanded);
-    let by_id: HashMap<&str, &MapBox> = lay.boxes.iter().map(|b| (b.id.as_str(), b)).collect();
-    let lifted = tree.lift_edges(expanded);
+    let projected = project_map(tree, layout(tree, expanded), expanded, flow);
     let flow = flow.and_then(|id| tree.flow(id));
-    let flow_steps = flow.map(|f| tree.lift_flow(f, &lifted)).unwrap_or_default();
-
-    // Hanya kotak solid yang dihindari; garis memang boleh melintasi batas wilayah.
-    let obstacles: Vec<&MapBox> = lay
-        .boxes
-        .iter()
-        .filter(|b| !b.region && !b.card && b.member.is_none())
-        .collect();
     let name = |id: &str| tree.node(id).map_or_else(|| id.to_string(), |n| n.name.clone());
-    let edges: Vec<SceneEdge> = lifted
+    let edges: Vec<SceneEdge> = projected
+        .routes
         .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let ends = by_id.get(e.from.as_str()).zip(by_id.get(e.to.as_str()));
+        .map(|route| {
+            let e = &route.edge;
             let relations = (e.sources.len() > 1).then(|| format!("{} relasi", e.sources.len()));
             let recursive = (e.from == e.to).then(|| "rekursif".to_string());
             let meta = [recursive, Some(e.ops.join(", ")), Some(data_text(e)), relations];
             SceneEdge {
-                geometry: ends.map(|(a, b)| geometry(a, b, &obstacles)),
+                geometry: route.geometry,
                 structural: e.structural,
-                in_flow: flow_steps.iter().any(|s| s.route == i),
+                in_flow: route.in_flow,
                 from: name(&e.from),
                 to: name(&e.to),
                 meta: meta
@@ -236,34 +254,11 @@ pub fn scene(tree: &Tree, expanded: &HashSet<String>, flow: Option<&str>) -> Sce
         })
         .collect();
 
-    // Nomor langkah flow di tengah panahnya. Satu panah bisa memuat beberapa langkah.
-    let mut numbers: Vec<(usize, Vec<usize>)> = Vec::new();
-    for (i, s) in flow_steps.iter().enumerate() {
-        match numbers.iter_mut().find(|(route, _)| *route == s.route) {
-            Some((_, list)) => list.push(i + 1),
-            None => numbers.push((s.route, vec![i + 1])),
-        }
-    }
-    let mut badges: Vec<Badge> = Vec::new();
-    for (route, list) in numbers {
-        let Some(g) = edges[route].geometry else { continue };
-        let text = list.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
-        let width = 12.0 + text.len() as f32 * 7.0;
-        // Geser ke bawah kalau menumpuk penanda lain, supaya kedua nomor tetap terbaca.
-        let mut at = g.mid;
-        while badges
-            .iter()
-            .any(|p| (p.at.x - at.x).abs() < (p.width + width) / 2.0 + 2.0 && (p.at.y - at.y).abs() < 22.0)
-        {
-            at.y += 22.0;
-        }
-        badges.push(Badge { at, width, text });
-    }
-
     let detail = flow.map(|f| FlowDetail {
         description: f.description.clone(),
-        hidden: f.steps.len() - flow_steps.iter().map(|s| s.steps.len()).sum::<usize>(),
-        steps: flow_steps
+        hidden: projected.hidden_steps,
+        steps: projected
+            .flow_steps
             .iter()
             .map(|s| {
                 let (first, last) = (s.steps[0], s.steps[s.steps.len() - 1]);
@@ -281,16 +276,12 @@ pub fn scene(tree: &Tree, expanded: &HashSet<String>, flow: Option<&str>) -> Sce
             .collect(),
     });
 
-    // Wilayah dan kartu di bawah; tempat dan baris kartu di atasnya.
-    let mut boxes: Vec<SceneBox> = lay.boxes.into_iter().filter_map(|b| scene_box(tree, b)).collect();
-    boxes.sort_by_key(|b| (!matches!(b.kind, BoxKind::Region | BoxKind::Card), b.rect.depth));
-
     Scene {
-        width: lay.width,
-        height: lay.height,
-        boxes,
+        width: projected.layout.width,
+        height: projected.layout.height,
+        boxes: scene_boxes(tree, projected.layout.boxes),
         edges,
-        badges,
+        badges: projected.badges,
         flows: tree
             .model
             .flows

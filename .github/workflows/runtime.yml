@@ -1,0 +1,64 @@
+name: Verify Rust and build runtime
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: moonrepo/setup-toolchain@v0
+        with:
+          auto-install: true
+      - run: cargo test --workspace --locked
+      - run: moon run dim-cli:smoke
+
+  runtime:
+    if: github.ref == 'refs/heads/main'
+    needs: rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect runtime changes
+        id: runtime
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "$BEFORE" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml .prototools crates/dim crates/dim-map crates/dim-web scripts/build-runtime.mjs .github/workflows/runtime.yml; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: moonrepo/setup-toolchain@v0
+        if: steps.runtime.outputs.build == 'true'
+        with:
+          auto-install: true
+      - name: Install WASM generator
+        if: steps.runtime.outputs.build == 'true'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build SDK runtime
+        if: steps.runtime.outputs.build == 'true'
+        run: bun scripts/build-runtime.mjs
+      - uses: actions/upload-artifact@v4
+        if: steps.runtime.outputs.build == 'true'
+        with:
+          name: dim-runtime
+          path: target/dim-runtime/
+          if-no-files-found: error

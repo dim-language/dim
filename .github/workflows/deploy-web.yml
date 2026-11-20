@@ -1,0 +1,56 @@
+name: Deploy DIM editor
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dim-editor
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Check out Exact
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: expo/exact
+          ref: 87e54bef26a99e068ccb04cc82c9d2965fa39651
+          path: .exact-source
+          persist-credentials: false
+      - uses: moonrepo/setup-toolchain@v0
+        with:
+          auto-install: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile
+      - name: Prepare Exact
+        working-directory: .exact-source
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bun install --frozen-lockfile
+      - name: Build editor
+        env:
+          EXACT: ${{ github.workspace }}/.exact-source
+        run: moon run editor:build
+      - name: Exclude build metadata
+        run: printf '\n.exact-build.json\n' >> apps/editor/dist/.assetsignore
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v4
+        with:
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: apps/editor
+          wranglerVersion: '4.165.0'

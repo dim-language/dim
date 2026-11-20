@@ -1,11 +1,11 @@
-//! Test integrasi v0.4: endpoint HTTP (spesifikasi §13) dan bilangan bulat (§3.9).
+//! Test integrasi endpoint HTTP (spesifikasi §13) dan bilangan bulat (§3.9).
 
 use dim::load::MemLoader;
 use dim::model::{Dir, Model};
 use dim::{Output, compile, compile_with};
 use serde_json::json;
 
-const SPEC: &str = include_str!("../../../apps/docs/src/content/docs/referensi/spesifikasi.md");
+const SPEC: &str = include_str!("../../../public/apps/docs/src/content/docs/referensi/spesifikasi/endpoint-http.md");
 
 /// Contoh §13.1, diambil langsung dari spesifikasi supaya keduanya tidak bisa berbeda.
 fn spec_example() -> &'static str {
@@ -128,7 +128,7 @@ fn spec_example_relation_is_filled_from_endpoint() {
 fn spec_example_json_shape() {
     let m = model(spec_example());
     let v = serde_json::to_value(&m).unwrap();
-    assert_eq!(v["version"], "0.4");
+    assert_eq!(v["version"], "0.5");
     let node = |id: &str| {
         v["nodes"]
             .as_array()
@@ -153,7 +153,7 @@ fn spec_example_json_shape() {
             "query": [],
             "headers": [],
             "cookies": [],
-            "body": { "type": "LoginRequest", "description": "identifier dan password" },
+            "body": { "type": "LoginRequest", "description": "identifier dan password", "refs": [] },
             "sets": [
                 { "kind": "cookie", "name": "refreshToken", "description": "httpOnly, hanya dikirim ke /v1/auth/refresh" }
             ]
@@ -179,22 +179,22 @@ fn spec_example_json_shape() {
     assert_eq!(
         node("app.api.auth.login")["code"]["throws"],
         json!([
-            { "type": "401", "description": "Identifier atau password salah" },
-            { "type": "403", "description": "Sudah login" }
+            { "type": "401", "description": "Identifier atau password salah", "refs": [] },
+            { "type": "403", "description": "Sudah login", "refs": [] }
         ])
     );
     let refresh = node("app.api.auth.refresh");
     assert_eq!(
         refresh["code"]["http"]["headers"],
-        json!([{ "name": "X-Refresh-Request-Id", "type": "UUID", "description": "Mencegah dua tab me-refresh bersamaan" }])
+        json!([{ "name": "X-Refresh-Request-Id", "type": "UUID", "description": "Mencegah dua tab me-refresh bersamaan", "refs": [] }])
     );
     assert_eq!(
         refresh["code"]["http"]["cookies"],
-        json!([{ "name": "refreshToken", "type": "string", "description": null }])
+        json!([{ "name": "refreshToken", "type": "string", "description": null, "refs": [] }])
     );
     assert_eq!(
         node("app.api.memberships.suspend")["code"]["params"],
-        json!([{ "name": "id", "type": "UUID", "description": "Id membership" }])
+        json!([{ "name": "id", "type": "UUID", "description": "Id membership", "refs": [] }])
     );
 }
 

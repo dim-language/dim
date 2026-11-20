@@ -1,13 +1,13 @@
-//! Peta dari `examples/shop`, model yang sama dengan yang dipakai docs dan editor web.
+//! Peta dari `public/examples/shop`, model yang sama dengan yang dipakai docs dan editor web.
 
 use std::collections::HashSet;
 use std::path::Path;
 
-use dim::model::Model;
-use dim_map::{BoxKind, Curve, MapBox, Tree, geometry, layout, scene};
+use dim::model::{Dir, Model};
+use dim_map::{BoxKind, Curve, MapBox, Tree, ZoomLayout, geometry, layout, project_map, scene};
 
 fn shop(file: &str) -> Model {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/examples/shop");
     let text = std::fs::read_to_string(root.join(file)).expect("contoh terbaca");
     let out = dim::compile_with(file, &text, &dim::load::FsLoader { root });
     assert!(!out.has_errors(), "{}", out.render_diagnostics());
@@ -116,6 +116,96 @@ fn flow_steps_merge_and_hide_when_lifted() {
     let all = tree.expanded_for_level(4);
     let full = tree.lift_flow(flow, &tree.lift_edges(&all));
     assert_eq!(full.iter().map(|s| s.steps.len()).sum::<usize>(), flow.steps.len());
+}
+
+#[test]
+fn indexed_flow_keeps_labels_and_step_numbers() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let mut flow = model.flows[0].clone();
+    let mut step = flow.steps.iter().find(|step| step.edge == "insert_order").unwrap().clone();
+    step.label = None;
+    flow.steps = vec![step; 10];
+    flow.steps[4].label = Some("Custom label".into());
+    flow.steps[5].edge = "missing".into();
+
+    let lifted = tree.lift_edges(&tree.expanded_for_level(2));
+    let steps = tree.lift_flow(&flow, &lifted);
+    let [step] = steps.as_slice() else { panic!("expected one merged step: {steps:?}") };
+    assert_eq!(step.steps, [1, 2, 3, 4, 5, 7, 8, 9, 10]);
+    assert_eq!(step.labels, [
+        "INSERT orders", "INSERT orders", "INSERT orders", "INSERT orders", "Custom label",
+        "INSERT orders", "INSERT orders", "INSERT orders", "INSERT orders",
+    ]);
+}
+
+#[test]
+fn shop_projection_keeps_route_sources_and_original_flow_steps() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let zoom = ZoomLayout::new(&tree);
+    let z2 = tree.expanded_for_level(2);
+    let projected = project_map(&tree, zoom.project(&tree, &z2), &z2, Some("checkout"));
+    let api_to_db = projected
+        .routes
+        .iter()
+        .filter(|r| r.edge.from == "shop.api" && r.edge.to == "shop.db")
+        .collect::<Vec<_>>();
+    let [route] = api_to_db.as_slice() else {
+        panic!("expected one lifted route: {api_to_db:?}");
+    };
+    assert_eq!(
+        route.edge.sources,
+        ["insert_order", "shop.api.orders.repo.find->shop.db#0"]
+    );
+    assert_eq!(route.edge.ops, ["write", "read"]);
+    assert_eq!(
+        route
+            .edge
+            .data
+            .iter()
+            .map(|d| (d.dir, d.payload.as_slice()))
+            .collect::<Vec<_>>(),
+        [
+            (Dir::Push, &["Order".to_string()][..]),
+            (Dir::Pull, &["Order".to_string()][..])
+        ]
+    );
+    assert!(route.in_flow);
+    assert!(route.geometry.is_some());
+    assert_eq!(
+        projected
+            .flow_steps
+            .into_iter()
+            .flat_map(|s| s.steps)
+            .collect::<Vec<_>>(),
+        [1, 2, 5, 7]
+    );
+    assert_eq!(projected.hidden_steps, 3);
+
+    let z4 = tree.expanded_for_level(4);
+    let full = project_map(&tree, zoom.project(&tree, &z4), &z4, Some("checkout"));
+    assert_eq!(
+        full.flow_steps.into_iter().flat_map(|s| s.steps).collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5, 6, 7]
+    );
+    assert_eq!(full.hidden_steps, 0);
+    let shop = |boxes: Vec<MapBox>| boxes.into_iter().find(|b| b.id == "shop").unwrap();
+    assert_eq!(shop(projected.layout.boxes), shop(full.layout.boxes));
+}
+
+#[test]
+fn zoom_keeps_open_elements_at_a_slightly_lower_scale() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let zoom = ZoomLayout::new(&tree);
+    let scale = zoom.opening_scale("shop");
+    let closed = HashSet::new();
+    let open = zoom.expanded(&tree, scale, &closed);
+    assert!(open.contains("shop"));
+    assert!(zoom.expanded(&tree, scale * 0.95, &open).contains("shop"));
+    assert!(!zoom.expanded(&tree, scale * 0.95, &closed).contains("shop"));
+    assert!(!zoom.expanded(&tree, scale * 0.8, &open).contains("shop"));
 }
 
 #[test]

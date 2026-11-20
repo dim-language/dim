@@ -41,81 +41,38 @@ The last relation starts at the `save_order()` function. When the map is zoomed 
 | Flows | a sequence of relations as a user journey, highlighted at every zoom level |
 | File composition | `import` and `extend` to split a model, `amends` and `remove` for derived models (e.g. a *to-be* architecture) |
 
-## Getting started
+## Development
 
-The language documentation lives in [`apps/docs`](apps/docs/src/content/docs) and is written in Indonesian. Run it with `moon run docs:dev`.
+This repository contains the Rust engine, CLI, and Exact editor. The [TypeScript SDK and docs](https://github.com/a-man-called-q/dim-sdk) live in the pinned `public/` submodule. It also supplies the shop fixture used by the editor and Rust tests.
 
-- [What dim is](apps/docs/src/content/docs/mulai/apa-itu-dim.md)
-- [Your first model](apps/docs/src/content/docs/mulai/index.md)
-- [Modeling a system](apps/docs/src/content/docs/menulis/memodelkan.md)
-- [Language specification](apps/docs/src/content/docs/referensi/spesifikasi.md)
-
-The `dim` CLI validates a model and prints it as JSON. It needs [Rust](https://rustup.rs):
-
-```bash
-cargo install --git https://github.com/a-man-called-q/dim dim-cli
-```
-
-```bash
-dim check model.dim
-```
-
-```bash
-dim parse model.dim > model.json
-```
-
-A multi-file example model is in [`examples/shop`](examples/shop).
-
-## Status
-
-- **Language v0.4**: parser, CLI, and documentation.
-- **Specification v0.5**: a draft, not implemented yet. It adds a version declaration, `this`, `source`, type references, `unset`, and a canonical text form.
-- **Editor**: [`apps/editor`](apps/editor) is being built on [Exact](https://github.com/expo/exact), for the web and macOS. Its plan is in [RENCANA.md](apps/editor/RENCANA.md).
-
-## Developing this repo
-
-| Path | Contents |
-|---|---|
-| `crates/dim` | library: lexer, parser, analysis, JSON output |
-| `crates/dim-cli` | the `dim` binary |
-| `crates/dim-wasm` | the dim compiler for WebAssembly, used by the web editor |
-| `crates/dim-map` | the zoom map in Rust: relation lifting, layout, arrow shapes (counterpart of `packages/zoom-map`) |
-| `crates/dim-edit` | edits on the map: rewrites `.dim` text to add, rename, move, and delete elements and relations |
-| `packages/zoom-map` | the zoom map (model, layout, render, controller, CSS), used by the docs and the web editor |
-| `apps/docs` | the language documentation site (Astro + Starlight) |
-| `apps/editor` | the dim editor on Exact, for the web and macOS |
-| `apps/web-editor` | the old web editor (Vite + CodeMirror), to be replaced by `apps/editor` |
-| `examples/shop/` | a multi-file example model: `main.dim` and its derived `to-be.dim` |
-
-### Setup
-
-Tools are pinned with [proto](https://moonrepo.dev/proto) (`.prototools`), and tasks run through [moon](https://moonrepo.dev/moon).
-
-```bash
+```sh
+git submodule update --init
 proto use
-bun install
-moon setup   # wasm32-unknown-unknown target and wasm-bindgen-cli for crates/dim-wasm
+bun install --frozen-lockfile
+cargo test --workspace --locked
 ```
 
-The repo also registers the [Astro Docs](https://docs.astro.build/en/guides/build-with-ai/) MCP server in `.mcp.json`, so AI agents can read current Astro documentation while working on `apps/docs`.
+### CLI
 
-### Tasks
-
-```bash
-moon run :check :lint :test :format   # every project
-moon run dim:test                     # one project
-moon run dim-cli:smoke                # the CLI against examples/shop/
-moon run dim-cli:build                # release binary at target/release/dim
-moon run docs:dev                     # docs site at http://localhost:4321
-moon run docs:build                   # static build to apps/docs/dist
-moon run docs:example-json            # zoom map and diff data for the docs, from examples/shop/
-moon run dim-wasm:build               # wasm compiler to apps/web-editor/src/wasm (gitignored)
-moon run web-editor:dev               # old web editor at http://localhost:5173
-moon run editor:dev                   # Exact editor for the web, rebuilt on every save
-moon run editor:mac                   # Exact editor for macOS
-moon run editor:test-web              # app.test.contract tests on the web (also: editor:test-mac)
+```sh
+cargo install --locked --path crates/dim-cli
+dim check public/examples/shop/main.dim
+dim parse public/examples/shop/main.dim > model.json
+dim fmt public/examples/shop/main.dim --check
 ```
 
-`apps/editor` uses an Exact checkout at `~/src/exact` (override it with `EXACT`). Its web tests need `CHROME` set to the path of Chrome or Edge.
+### Editor
 
-The "Dokumentasi" link in the old web editor only shows when `VITE_DOCS_URL` is set, for example `VITE_DOCS_URL=https://docs.example.com moon run web-editor:build`.
+Set `EXACT` to a checkout of [Exact](https://github.com/expo/exact) at commit `87e54bef26a99e068ccb04cc82c9d2965fa39651`. Run `moon run editor:build` and then `bun run --cwd apps/editor start --loopback`. For web tests, set `CHROME` to the Chrome or Edge executable. Use `moon run editor:test editor:test-web editor:test-mac` on macOS.
+
+The deployment workflow uses the `dim-editor` Cloudflare Worker and the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets.
+
+### SDK runtime release
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+bun scripts/build-runtime.mjs
+```
+
+The runtime workflow also builds and uploads the six files and manifest in `target/dim-runtime/`. When updating the runtime, bump the Rust workspace version and regenerate it. Copy only that directory's contents into `packages/zoom-map/wasm/` in a checkout of the public repository. Run the SDK checks there, commit the runtime files together, and update the private submodule pin after the public change lands.

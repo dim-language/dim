@@ -43,13 +43,15 @@ name = "dim-map"
 version = "0.1.0"
 dependencies = [
  "dim",
+ "serde",
 ]
 
 [[package]]
-name = "dim-wasm"
+name = "dim-web"
 version = "0.1.0"
 dependencies = [
  "dim",
+ "dim-map",
  "serde",
  "serde_json",
  "wasm-bindgen",

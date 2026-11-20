@@ -59,9 +59,9 @@ impl Kind {
 pub const KINDS: [Kind; 5] = [Kind::System, Kind::Person, Kind::Container, Kind::Component, Kind::Code];
 
 /// Keyword pembuka statement selain jenis elemen (SPEC §3.5).
-pub const STATEMENT_KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "flow"];
+pub const STATEMENT_KEYWORDS: &[&str] = &["import", "amends", "extend", "remove", "flow", "dim", "this", "unset"];
 /// Keyword yang dicadangkan untuk versi berikutnya.
-pub const FUTURE_KEYWORDS: &[&str] = &["this"];
+pub const FUTURE_KEYWORDS: &[&str] = &[];
 
 pub fn is_reserved(s: &str) -> bool {
     Kind::from_keyword(s).is_some() || STATEMENT_KEYWORDS.contains(&s) || FUTURE_KEYWORDS.contains(&s)
@@ -81,6 +81,10 @@ pub struct Path {
 }
 
 impl Path {
+    pub fn starts_with_this(&self) -> bool {
+        !self.absolute && self.segments.first().is_some_and(|s| s.name == "this")
+    }
+
     /// Path seperti ditulis di sumber, mis. `::shop.db`.
     pub fn display(&self) -> String {
         let joined = self
@@ -156,6 +160,12 @@ pub struct FileRef {
     pub span: Span,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct VersionDecl {
+    pub version: Option<StrLit>,
+    pub span: Span,
+}
+
 /// `extend <path> { … }`: membuka kembali elemen yang sudah dideklarasikan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Extend {
@@ -185,10 +195,12 @@ pub enum Stmt {
     Element(Element),
     Relation(Relation),
     Attribute(Attribute),
+    Version(VersionDecl),
     Import(FileRef),
     Amends(FileRef),
     Extend(Extend),
     Remove(Remove),
+    Unset(Attribute),
     Flow(Flow),
 }
 
@@ -197,7 +209,8 @@ impl Stmt {
         match self {
             Stmt::Element(e) => e.span,
             Stmt::Relation(r) => r.span,
-            Stmt::Attribute(a) => a.span,
+            Stmt::Attribute(a) | Stmt::Unset(a) => a.span,
+            Stmt::Version(v) => v.span,
             Stmt::Import(f) | Stmt::Amends(f) => f.span,
             Stmt::Extend(x) => x.span,
             Stmt::Remove(x) => x.span,

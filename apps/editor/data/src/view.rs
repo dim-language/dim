@@ -12,17 +12,7 @@ use std::sync::LazyLock;
 use dim::diag::Severity;
 use dim::load::MemLoader;
 use dim::vocab;
-use dim_map::geometry::{geometry, Curve};
-use dim_map::layout::{layout, MapBox};
-use dim_map::Tree;
-
-/// An element opens when each of its children gets this much screen area (px²) and its smallest
-/// child is at least `MIN_CHILD` px wide on screen; it closes again at `HOLD` of both (hysteresis).
-const AREA_PER_CHILD: f32 = 22_400.0;
-const MIN_CHILD: f32 = 72.0;
-const HOLD: f32 = 0.85;
-/// A member row counts as this many times its height wide: a class opens when its rows are ~24 px tall.
-const ROW_AS_WIDTH: f32 = 3.0;
+use dim_map::{project_map, Tree, ZoomLayout};
 
 pub struct ViewBox {
     pub id: String,
@@ -89,6 +79,7 @@ pub struct Span16 {
 
 /// Where an element sits in the everything-open layout, whether or not it shows at this zoom.
 pub struct ViewRect {
+    pub reveal_scale: f64,
     pub id: String,
     pub x: f64,
     pub y: f64,
@@ -103,12 +94,10 @@ pub struct ViewFlow {
 }
 
 pub struct Compiled {
-    pub ok: bool,
     pub width: f64,
     pub height: f64,
     pub boxes: Vec<ViewBox>,
     pub edges: Vec<ViewEdge>,
-    pub diags: Vec<ViewDiag>,
     pub flows: Vec<ViewFlow>,
     pub rects: Vec<ViewRect>,
     /// The deepest kind on screen: "Sistem", "Container", "Komponen" or "Kode".
@@ -121,12 +110,10 @@ impl Compiled {
     /// A project with no files: no map and nothing to say.
     pub fn empty() -> Compiled {
         Compiled {
-            ok: true,
             width: 0.0,
             height: 0.0,
             boxes: vec![],
             edges: vec![],
-            diags: vec![],
             flows: vec![],
             rects: vec![],
             level_label: String::new(),
@@ -170,15 +157,56 @@ pub(crate) fn icon(kind: &str, shape: &str) -> &'static str {
     }
 }
 
-pub(crate) fn kind_name(kind: &str, form: Option<&str>, external: bool) -> String {
-    let name = match kind {
-        "person" => "Orang",
-        "system" => "Sistem",
-        "container" => "Container",
-        "component" => "Komponen",
-        _ => form.unwrap_or("kode"),
+pub(crate) fn kind_name(kind: &str, form: Option<&str>, external: bool, language: &str) -> String {
+    let name = match (kind, language) {
+        ("person", "id") => "Orang",
+        ("system", "id") => "Sistem",
+        ("component", "id") => "Komponen",
+        ("person", _) => "Person",
+        ("system", _) => "System",
+        ("container", _) => "Container",
+        ("component", _) => "Component",
+        (_, "id") => form.unwrap_or("Kode"),
+        _ => form.unwrap_or("Code"),
     };
-    format!("{name}{}", if external { " eksternal" } else { "" })
+    match (external, language) {
+        (true, "id") => format!("{name} eksternal"),
+        (true, _) => format!("External {name}"),
+        (false, _) => name.to_string(),
+    }
+}
+
+pub(crate) fn child_summary(tree: &Tree, id: &str, language: &str) -> String {
+    let mut counts = HashMap::new();
+    for child in tree.children(Some(id)).iter().filter_map(|id| tree.node(id)) {
+        *counts.entry(child.kind).or_insert(0usize) += 1;
+    }
+    vocab::KINDS
+        .iter()
+        .filter_map(|kind| {
+            let kind = kind.as_str();
+            let &count = counts.get(kind)?;
+            let label = match (kind, language, count) {
+                ("person", "id", _) => "orang",
+                ("system", "id", _) => "sistem",
+                ("component", "id", _) => "komponen",
+                ("container", "id", _) => "container",
+                (_, "id", _) => "kode",
+                ("person", _, 1) => "person",
+                ("person", _, _) => "people",
+                ("system", _, 1) => "system",
+                ("system", _, _) => "systems",
+                ("container", _, 1) => "container",
+                ("container", _, _) => "containers",
+                ("component", _, 1) => "component",
+                ("component", _, _) => "components",
+                (_, _, 1) => "code element",
+                _ => "code elements",
+            };
+            Some(format!("{count} {label}"))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn rank(kind: &str) -> u8 {
@@ -190,91 +218,21 @@ fn rank(kind: &str) -> u8 {
     }
 }
 
-fn n(v: f32) -> String {
-    let r = (v * 10.0).round() / 10.0;
-    if r.fract() == 0.0 {
-        format!("{}", r as i64)
-    } else {
-        format!("{r}")
-    }
-}
-
-fn path_of(c: &Curve) -> String {
-    match *c {
-        Curve::Line(p, q) => format!("M{} {} L{} {}", n(p.x), n(p.y), n(q.x), n(q.y)),
-        Curve::Quad(p, k, q) => format!("M{} {} Q{} {} {} {}", n(p.x), n(p.y), n(k.x), n(k.y), n(q.x), n(q.y)),
-        Curve::Cubic(p, a, b, q) => format!(
-            "M{} {} C{} {} {} {} {} {}",
-            n(p.x),
-            n(p.y),
-            n(a.x),
-            n(a.y),
-            n(b.x),
-            n(b.y),
-            n(q.x),
-            n(q.y)
-        ),
-    }
-}
-
-/// The arrowhead, sized in screen pixels: `scale` is map units per screen pixel.
-fn head_of(c: &Curve, scale: f32) -> String {
-    let q = c.end();
-    let (dx, dy) = c.end_direction();
-    let (len, half) = (8.0 * scale, 4.0 * scale);
-    let (bx, by) = (q.x - dx * len, q.y - dy * len);
-    let (px, py) = (-dy * half, dx * half);
-    format!(
-        "M{} {} L{} {} L{} {} Z",
-        n(q.x),
-        n(q.y),
-        n(bx + px),
-        n(by + py),
-        n(bx - px),
-        n(by - py)
-    )
-}
-
-/// Open `id` when its children get enough room on screen at `zoom`, then decide its children.
-fn decide<'a>(
-    tree: &Tree<'a>,
-    id: &'a str,
-    by_id: &HashMap<&str, &MapBox>,
-    zoom: f32,
-    prev: &HashSet<String>,
-    open: &mut HashSet<String>,
-) {
-    if !tree.has_children(id) {
-        return;
-    }
-    let (Some(me), kids) = (by_id.get(id), tree.children(Some(id))) else {
-        return;
-    };
-    let smallest = kids
-        .iter()
-        .filter_map(|k| by_id.get(k))
-        .map(|b| if b.member.is_some() { b.h * ROW_AS_WIDTH } else { b.w })
-        .fold(f32::MAX, f32::min);
-    if smallest == f32::MAX {
-        return;
-    }
-    let hold = if prev.contains(id) { HOLD } else { 1.0 };
-    let area = me.w * me.h * zoom * zoom / kids.len() as f32;
-    if area >= AREA_PER_CHILD * hold && smallest * zoom >= MIN_CHILD * hold {
-        open.insert(id.to_string());
-        for k in kids {
-            decide(tree, k, by_id, zoom, prev, open);
-        }
-    }
-}
-
 /// The files the compiler reads starting from `entry`: the entry and everything it imports or amends.
 pub fn used_files(entry: &str, files: &HashMap<String, String>) -> Vec<String> {
-    let Some(entry_text) = files.get(entry) else {
+    if !files.contains_key(entry) {
         return vec![];
-    };
-    let out = dim::compile_with(entry, entry_text, &MemLoader { files: files.clone() });
-    out.files.iter().map(|f| f.name.clone()).collect()
+    }
+    parse(entry, files).files.into_iter().map(|f| f.name).collect()
+}
+
+pub fn parse(entry: &str, files: &HashMap<String, String>) -> dim::Output {
+    let entry_text = files.get(entry).map_or("", String::as_str);
+    dim::compile_with(entry, entry_text, &MemLoader { files: files.clone() })
+}
+
+pub fn full_layout(model: &dim::model::Model) -> ZoomLayout {
+    ZoomLayout::new(&Tree::new(model))
 }
 
 /// Compile the project's `files` from `entry`, and lay the map out for `zoom` (screen pixels per map unit)
@@ -286,12 +244,15 @@ pub fn compile(
     flow: &str,
     prev: &HashSet<String>,
 ) -> Compiled {
-    let entry_text = files.get(entry).cloned().unwrap_or_default();
-    let out = dim::compile_with(entry, &entry_text, &MemLoader { files: files.clone() });
-    let zoom = zoom.clamp(0.02, 16.0);
+    let out = parse(entry, files);
+    let Some(model) = &out.model else {
+        return Compiled::empty();
+    };
+    render(&out, &full_layout(model), zoom, flow, prev, "en")
+}
 
-    let diags = out
-        .diagnostics
+pub fn diagnostics(out: &dim::Output) -> Vec<ViewDiag> {
+    out.diagnostics
         .iter()
         .map(|d| {
             let file = &out.files[d.span.file as usize];
@@ -310,43 +271,28 @@ pub fn compile(
                 end: utf16_at(&file.text, d.span.end.max(d.span.start + 1)),
             }
         })
-        .collect();
+        .collect()
+}
 
-    let Some(model) = out.model else {
-        return Compiled {
-            ok: false,
-            width: 0.0,
-            height: 0.0,
-            boxes: vec![],
-            edges: vec![],
-            diags,
-            flows: vec![],
-            rects: vec![],
-            level_label: String::new(),
-            open: prev.clone(),
-        };
+pub fn render(
+    out: &dim::Output,
+    camera: &ZoomLayout,
+    zoom: f32,
+    flow: &str,
+    prev: &HashSet<String>,
+    language: &str,
+) -> Compiled {
+    let Some(model) = &out.model else {
+        return Compiled::empty();
     };
-    let tree = Tree::new(&model);
-
-    // One layout, everything open: the map's fixed geography.
-    let all = tree.expanded_for_level(4);
-    let full = layout(&tree, &all);
-    let by_id: HashMap<&str, &MapBox> = full.boxes.iter().map(|b| (b.id.as_str(), b)).collect();
-
-    let mut open = HashSet::new();
-    for top in tree.children(None) {
-        decide(&tree, top, &by_id, zoom, prev, &mut open);
-    }
-
-    // What shows at this zoom: every box whose ancestors are all open.
+    let zoom = zoom.clamp(0.02, 16.0);
+    let tree = Tree::new(model);
+    let open = camera.expanded(&tree, zoom, prev);
+    let projection = project_map(&tree, camera.project(&tree, &open), &open, Some(flow));
     let mut boxes = Vec::new();
     let mut deepest = 1;
-    let mut shown: Vec<&MapBox> = Vec::new();
-    for b in &full.boxes {
+    for b in &projection.layout.boxes {
         let Some(node) = tree.node(&b.id) else { continue };
-        if tree.visible(&open, node.id.as_str()) != node.id.as_str() {
-            continue;
-        }
         let kind = if b.member.is_some() {
             "member"
         } else if open.contains(&node.id) {
@@ -361,21 +307,10 @@ pub fn compile(
         if kind != "member" {
             deepest = deepest.max(rank(node.kind));
         }
-        if kind == "place" || kind == "member" {
-            shown.push(b);
-        }
-        let kids = tree.children(Some(node.id.as_str()));
-        let summary = node.description.clone().unwrap_or_else(|| {
-            if kids.is_empty() {
-                String::new()
-            } else {
-                let kind = tree
-                    .node(kids[0])
-                    .map(|k| kind_name(k.kind, None, false))
-                    .unwrap_or_default();
-                format!("{} {}", kids.len(), kind.to_lowercase())
-            }
-        });
+        let summary = node
+            .description
+            .clone()
+            .unwrap_or_else(|| child_summary(&tree, &node.id, language));
         let s = &node.span;
         let ftext = out
             .files
@@ -392,7 +327,7 @@ pub fn compile(
             h: b.h as f64,
             kind,
             name: node.name.clone(),
-            kind_label: kind_name(node.kind, code.and_then(|c| c.form.as_deref()), node.external),
+            kind_label: kind_name(node.kind, code.and_then(|c| c.form.as_deref()), node.external, language),
             detail: node
                 .tech
                 .clone()
@@ -410,32 +345,21 @@ pub fn compile(
         });
     }
 
-    // Arrows between what shows: the relations lifted to it, routed around the closed boxes.
-    let lifted = tree.lift_edges(&open);
-    let steps: HashMap<usize, Vec<usize>> = match (!flow.is_empty()).then(|| tree.flow(flow)).flatten() {
-        Some(f) => {
-            let mut m: HashMap<usize, Vec<usize>> = HashMap::new();
-            for (i, s) in tree.lift_flow(f, &lifted).iter().enumerate() {
-                m.entry(s.route).or_default().push(i + 1);
-            }
-            m
-        }
-        None => HashMap::new(),
-    };
-    let scale = 1.0 / zoom;
-    let edges = lifted
+    let badges: HashMap<_, _> = projection.badges.iter().map(|badge| (badge.route, badge)).collect();
+    let edges = projection
+        .routes
         .iter()
         .enumerate()
-        .filter_map(|(i, e)| {
-            let (a, b) = (by_id.get(e.from.as_str())?, by_id.get(e.to.as_str())?);
-            let g = geometry(a, b, &shown);
+        .filter_map(|(i, route)| {
+            let e = &route.edge;
+            let g = route.geometry?;
             let mut labels: Vec<String> = Vec::new();
             for l in &e.labels {
                 if !labels.contains(l) {
                     labels.push(l.clone());
                 }
             }
-            let step = steps.get(&i);
+            let badge = badges.get(&i);
             let name = |id: &str| tree.node(id).map(|n| n.name.clone()).unwrap_or_default();
             Some(ViewEdge {
                 id: format!("{}>{}", e.from, e.to),
@@ -444,16 +368,14 @@ pub fn compile(
                 from_name: name(&e.from),
                 to_name: name(&e.to),
                 sources: e.sources.join("\n"),
-                d: path_of(&g.curve),
-                head: head_of(&g.curve, scale),
-                in_flow: step.is_some(),
+                d: g.curve.svg_path(),
+                head: g.curve.svg_head(zoom),
+                in_flow: route.in_flow,
                 structural: e.structural,
                 label: labels.join(" · "),
-                step: step
-                    .map(|v| v.iter().map(usize::to_string).collect::<Vec<_>>().join(","))
-                    .unwrap_or_default(),
-                lx: g.mid.x as f64,
-                ly: g.mid.y as f64,
+                step: badge.map(|b| b.text.clone()).unwrap_or_default(),
+                lx: badge.map_or(g.mid.x, |b| b.at.x) as f64,
+                ly: badge.map_or(g.mid.y, |b| b.at.y) as f64,
             })
         })
         .collect();
@@ -468,11 +390,12 @@ pub fn compile(
         })
         .collect();
 
+    let full = camera.full();
     let rects = full
         .boxes
         .iter()
-        .filter(|b| b.member.is_none())
         .map(|b| ViewRect {
+            reveal_scale: camera.reveal_scale(&tree, &b.id) as f64,
             id: b.id.clone(),
             x: b.x as f64,
             y: b.y as f64,
@@ -482,15 +405,18 @@ pub fn compile(
         .collect();
 
     Compiled {
-        ok: true,
         width: full.width as f64,
         height: full.height as f64,
         boxes,
         edges,
-        diags,
         flows,
         rects,
-        level_label: ["Sistem", "Container", "Komponen", "Kode"][(deepest as usize).clamp(1, 4) - 1].to_string(),
+        level_label: kind_name(
+            ["system", "container", "component", "code"][(deepest as usize).clamp(1, 4) - 1],
+            None,
+            false,
+            language,
+        ),
         open,
     }
 }
@@ -522,8 +448,8 @@ fn is_constant(word: &str) -> bool {
     VALUES.contains(&word) && word != "none" && word != "cookie"
 }
 
-/// Colour runs for the code field, the same categories as the web editor's CodeMirror mode and the docs'
-/// grammar (`apps/docs/src/code/dim.tmLanguage.json`).
+/// Colour runs for the code field, using the same categories as the docs' grammar
+/// (`public/apps/docs/src/code/dim.tmLanguage.json`).
 pub fn highlight(text: &str) -> Vec<Span16> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut u16_at = Vec::with_capacity(chars.len() + 1);
@@ -603,7 +529,7 @@ pub fn highlight(text: &str) -> Vec<Span16> {
         }
         if c.is_alphanumeric() || c == '_' {
             let s = i;
-            while i < chars.len() && (at(i).is_alphanumeric() || at(i) == '_' || at(i) == '-') {
+            while i < chars.len() && (at(i).is_alphanumeric() || at(i) == '_') {
                 i += 1;
             }
             let word: String = chars[s..i].iter().map(|&(_, c)| c).collect();
@@ -620,7 +546,7 @@ pub fn highlight(text: &str) -> Vec<Span16> {
                 defining = true;
             } else if after.starts_with(':') && !after.starts_with("::") && !prev_dot {
                 push("label", s, i, &u16_at);
-            } else if !path && !prev_dot && is_keyword(&word) {
+            } else if !prev_dot && (word == "this" || (!path && is_keyword(&word))) {
                 push("keyword", s, i, &u16_at);
             } else if !path && !prev_dot && is_attribute(&word) {
                 push("attr", s, i, &u16_at);
@@ -794,6 +720,25 @@ mod tests {
         ] {
             assert!(got.contains(&(want.0, want.1.to_string())), "{want:?} in {got:?}");
         }
+    }
+
+    #[test]
+    fn version_source_unset_and_scope_paths_are_coloured() {
+        let got = spans(r#"dim "0.5"; extend shop { unset source; this->this.db; }"#);
+        for (mark, text) in [
+            ("keyword", "dim"),
+            ("keyword", "unset"),
+            ("attr", "source"),
+            ("route", "->"),
+        ] {
+            assert!(got.contains(&(mark, text.to_string())), "{got:?}");
+        }
+        assert_eq!(
+            got.iter()
+                .filter(|(mark, word)| *mark == "keyword" && word == "this")
+                .count(),
+            2
+        );
     }
 
     #[test]

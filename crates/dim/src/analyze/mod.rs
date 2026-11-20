@@ -16,34 +16,49 @@ mod flows;
 mod http_rules;
 mod relations;
 mod resolve;
+mod source;
+mod type_refs;
+mod unset;
 mod values;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{self, Kind, Relation};
-use crate::code::{CodeAttrSpans, CodeDetail};
+use crate::TypeReference;
+use crate::ast::{self, Attribute, Kind, Relation, StrLit};
+use crate::code::CodeDetail;
 use crate::diag::{Diagnostic, SourceFile, Span};
 use crate::load::Unit;
-use crate::model::{DataFlow, Dir, Edge, Flow, Model, Node, Step, VERSION, span_out};
+use crate::model::{DataFlow, Dir, Edge, Flow, Model, Node, SourceLocation, Step, VERSION, span_out};
 use crate::vocab::{INTERACTION_OPS, KNOWN_SHAPES, STRUCTURAL_OPS};
 use http_rules::HttpAttrs;
 
 /// Bangun model dari AST. Mengembalikan `None` kalau ada error (warning tidak menggagalkan).
 /// `units` sudah berurutan: file dasar dan file yang di-import sebelum file yang memakainya.
 pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>) -> Option<Model> {
+    analyze_with_references(units, files, diags).0
+}
+
+pub(crate) fn analyze_with_references(
+    units: &[Unit],
+    files: &[SourceFile],
+    diags: &mut Vec<Diagnostic>,
+) -> (Option<Model>, Vec<TypeReference>) {
     let mut a = Analyzer {
         nodes: Vec::new(),
         roots: HashMap::new(),
+        files,
         diags,
         seq: 0,
         amends: false,
         rels: Vec::new(),
         flows: Vec::new(),
+        type_literals: Vec::new(),
         removed_ids: HashMap::new(),
     };
     for unit in units {
         a.amends = unit.amends;
-        a.walk(&unit.stmts, None);
+        a.check_unset_placement(&unit.stmts, false);
+        a.walk(&unit.stmts, None, false);
     }
     for idx in 0..a.nodes.len() {
         if a.nodes[idx].kind == Kind::Code && a.nodes[idx].removed.is_none() {
@@ -51,12 +66,14 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
         }
     }
     a.resolve_endpoints();
-    let edges = a.relations();
+    let mut edges = a.relations();
     let flows = a.flows(&edges);
+    let types = a.collect_types();
 
     if a.diags.iter().any(Diagnostic::is_error) {
-        return None;
+        return (None, Vec::new());
     }
+    let type_references = a.resolve_types(&types, &mut edges);
 
     let nodes = a
         .nodes
@@ -74,6 +91,7 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
             tags: n.tags.clone(),
             external: n.external,
             ui: n.ui,
+            source: n.source.clone(),
             http_defaults: a.http_defaults(i),
             code: (n.kind == Kind::Code).then(|| n.code.clone()),
             span: span_out(files, n.span),
@@ -113,29 +131,32 @@ pub fn analyze(units: &[Unit], files: &[SourceFile], diags: &mut Vec<Diagnostic>
         })
         .collect();
 
-    Some(Model {
-        version: VERSION,
-        nodes,
-        edges,
-        flows,
-    })
+    (
+        Some(Model {
+            version: VERSION,
+            nodes,
+            edges,
+            flows,
+        }),
+        type_references,
+    )
 }
 
-struct NodeData {
+struct NodeData<'a> {
     path: String,
     kind: Kind,
     name: String,
     parent: Option<usize>,
     children: HashMap<String, usize>,
-    seen_attrs: HashSet<String>,
+    attrs: Vec<&'a Attribute>,
     description: Option<String>,
     tech: Option<String>,
     shape: String,
     tags: Vec<String>,
     external: bool,
     ui: bool,
+    source: Option<SourceLocation>,
     code: CodeDetail,
-    code_attrs: CodeAttrSpans,
     http: HttpAttrs,
     span: Span,
     /// Span id di deklarasi, untuk warning yang menunjuk elemennya.
@@ -219,8 +240,9 @@ struct RelAttrs {
 }
 
 struct Analyzer<'a, 'd> {
-    nodes: Vec<NodeData>,
+    nodes: Vec<NodeData<'a>>,
     roots: HashMap<String, usize>,
+    files: &'a [SourceFile],
     diags: &'d mut Vec<Diagnostic>,
     /// Nomor urut statement di seluruh file. Dipakai untuk tahu apakah sesuatu
     /// ditulis sebelum atau sesudah `remove` yang mengenainya.
@@ -229,6 +251,7 @@ struct Analyzer<'a, 'd> {
     amends: bool,
     rels: Vec<RelEntry<'a>>,
     flows: Vec<FlowEntry<'a>>,
+    type_literals: Vec<(Option<usize>, &'a StrLit)>,
     /// Id relasi dan flow yang dihapus, dengan nomor urut `remove`-nya.
     removed_ids: HashMap<String, usize>,
 }

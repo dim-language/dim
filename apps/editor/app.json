@@ -35,24 +35,6 @@
       "purpose": "any"
     }
   ],
-  "file_handlers": [
-    {
-      "action": "/",
-      "name": "Model dim",
-      "accept": {
-        "text/x-dim": [
-          ".dim"
-        ]
-      }
-    },
-    {
-      "action": "/",
-      "name": "Folder",
-      "accept": {
-        "inode/directory": []
-      }
-    }
-  ],
   "app": {
     "id": "dev.dim.editor",
     "name": "dim"

@@ -1,7 +1,7 @@
 //! Endpoint HTTP (spesifikasi §13): bentuk output `code.http` dan `httpDefaults`, serta
 //! pembaca nilai yang tidak bergantung ke analyzer (path, placeholder, format `rate`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::code::TypeDoc;
 
@@ -16,7 +16,7 @@ pub const ENDPOINT_ATTRS: &[&str] = &["http", "query", "header", "cookie", "body
 pub const SCOPE_ATTRS: &[&str] = &["auth", "rate", "prefix"];
 
 /// Kontrak endpoint setelah pewarisan (§13.6).
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct HttpDetail {
     pub method: String,
     /// Path lengkap: semua `prefix` leluhur lalu path `http`.
@@ -32,20 +32,20 @@ pub struct HttpDetail {
 }
 
 /// Nilai warisan beserta id elemen yang menulisnya.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Inherited<T> {
     #[serde(flatten)]
     pub value: T,
     pub from: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Auth {
     pub scheme: String,
     pub requires: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct Rate {
     pub key: String,
     pub limit: u32,
@@ -54,16 +54,18 @@ pub struct Rate {
 }
 
 /// Satu parameter `query`, `header`, atau `cookie`.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct NamedType {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: String,
     pub description: Option<String>,
+    #[serde(default)]
+    pub refs: Vec<String>,
 }
 
 /// Cookie atau header yang di-set di respons.
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub struct SetItem {
     pub kind: String,
     pub name: String,
@@ -71,7 +73,7 @@ pub struct SetItem {
 }
 
 /// `prefix`, `auth`, dan `rate` yang ditulis di satu elemen non-endpoint, tanpa warisan.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct HttpDefaults {
     pub prefix: Option<String>,
     pub auth: Option<Auth>,

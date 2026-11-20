@@ -4,9 +4,11 @@
 
 use std::collections::HashSet;
 
+use serde::Serialize;
+
 use crate::tree::Tree;
 
-// Semua ukuran kelipatan 8, supaya setiap kotak jatuh di grid 8px. Harus sama dengan packages/zoom-map/src/layout.ts.
+// Ukuran layout mengikuti grid 8px.
 const PLACE_W: f32 = 168.0;
 const PLACE_H: f32 = 64.0;
 const GAP: f32 = 24.0;
@@ -23,7 +25,7 @@ pub const CARD_HEAD: f32 = 64.0;
 const ROW: f32 = 24.0;
 const CARD_FOOT: f32 = 8.0;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MapBox {
     pub id: String,
     pub x: f32,
@@ -41,7 +43,7 @@ pub struct MapBox {
     pub divider: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Layout {
     pub width: f32,
     pub height: f32,

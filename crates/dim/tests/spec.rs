@@ -1,4 +1,4 @@
-//! Test integrasi terhadap spesifikasi (apps/docs/src/content/docs/referensi/spesifikasi.md): setiap aturan normatif dan setiap kode diagnostik.
+//! Test integrasi terhadap spesifikasi (public/apps/docs/src/content/docs/referensi/spesifikasi.md): setiap aturan normatif dan setiap kode diagnostik.
 
 use dim::compile;
 use dim::model::{Dir, Model};
@@ -186,7 +186,7 @@ fn json_shape_matches_spec() {
     assert!(node["code"].is_null(), "`code` bernilai null untuk elemen non-code");
     assert_eq!(
         edge["data"],
-        serde_json::json!([{ "dir": "pull", "payload": ["Order"] }])
+        serde_json::json!([{ "dir": "pull", "payload": ["Order"], "refs": [] }])
     );
 }
 
@@ -541,6 +541,7 @@ fn lexer_and_parser_errors_surface() {
     // Posisi sama: diagnostik parser (E003) tetap sebelum analisis (E010).
     assert_codes("container flow;", &["E003", "E010"]);
     assert_codes("person a person b", &["E001"]);
+    assert_codes("person user\nsystem shop;\nuser -> shop;", &["E001"]);
 }
 
 #[test]

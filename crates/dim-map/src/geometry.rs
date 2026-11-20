@@ -1,9 +1,11 @@
 //! Bentuk garis panah di peta: lurus, melengkung menghindari kotak, loop rekursi,
 //! atau masuk dari samping ke baris kartu class diagram.
 
+use serde::Serialize;
+
 use crate::layout::MapBox;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Pt {
     pub x: f32,
     pub y: f32,
@@ -53,6 +55,33 @@ impl Curve {
         let (dx, dy) = (to.x - from.x, to.y - from.y);
         let len = dx.hypot(dy);
         if len == 0.0 { (1.0, 0.0) } else { (dx / len, dy / len) }
+    }
+
+    pub fn svg_path(&self) -> String {
+        let point = |p: Pt| format!("{:.1} {:.1}", p.x, p.y);
+        match *self {
+            Curve::Line(p, q) => format!("M{} L{}", point(p), point(q)),
+            Curve::Quad(p, c, q) => format!("M{} Q{} {}", point(p), point(c), point(q)),
+            Curve::Cubic(p, a, b, q) => format!("M{} C{} {} {}", point(p), point(a), point(b), point(q)),
+        }
+    }
+
+    /// An arrowhead sized in screen pixels, given screen pixels per map unit.
+    pub fn svg_head(&self, zoom: f32) -> String {
+        let q = self.end();
+        let (dx, dy) = self.end_direction();
+        let (len, half) = (8.0 / zoom, 4.0 / zoom);
+        let (bx, by) = (q.x - dx * len, q.y - dy * len);
+        let (px, py) = (-dy * half, dx * half);
+        format!(
+            "M{:.1} {:.1} L{:.1} {:.1} L{:.1} {:.1} Z",
+            q.x,
+            q.y,
+            bx + px,
+            by + py,
+            bx - px,
+            by - py
+        )
     }
 }
 

@@ -92,7 +92,8 @@ fn code_detail_json_shape() {
             "abstract": false,
             "async": false,
             "type": null,
-            "params": [{ "name": "a", "type": "A", "description": null }],
+            "typeRefs": [],
+            "params": [{ "name": "a", "type": "A", "description": null, "refs": [] }],
             "returns": null,
             "throws": [],
             "http": null

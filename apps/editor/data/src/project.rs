@@ -12,15 +12,17 @@
 
 use std::collections::BTreeMap;
 
+use dim_edit::Localized;
+
 /// Where the local project lives in the app's storage.
 pub const LOCAL_ROOT: &str = "app:/data/proyek";
 
 /// The shop example: what a new local project starts with.
 pub const EXAMPLE: [(&str, &str); 4] = [
-    ("main.dim", include_str!("../../../../examples/shop/main.dim")),
-    ("shop.dim", include_str!("../../../../examples/shop/shop.dim")),
-    ("payment.dim", include_str!("../../../../examples/shop/payment.dim")),
-    ("to-be.dim", include_str!("../../../../examples/shop/to-be.dim")),
+    ("main.dim", include_str!("../../../../public/examples/shop/main.dim")),
+    ("shop.dim", include_str!("../../../../public/examples/shop/shop.dim")),
+    ("payment.dim", include_str!("../../../../public/examples/shop/payment.dim")),
+    ("to-be.dim", include_str!("../../../../public/examples/shop/to-be.dim")),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +91,7 @@ impl File {
 /// file it touched, before and after (`None`: the file did not exist), and the entry before and after.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Undo {
-    pub label: String,
+    pub label: Localized,
     pub before: Vec<(String, Option<String>)>,
     pub after: Vec<(String, Option<String>)>,
     pub entry_before: String,
@@ -116,7 +118,7 @@ pub struct Project {
     /// The file the compiler starts from.
     pub entry: String,
     /// Shown above the files: why a folder did not open, why a save failed.
-    pub message: String,
+    pub message: Localized,
     /// Changes to undo (the last one last) and to redo.
     pub undo: Vec<Undo>,
     pub redo: Vec<Undo>,
@@ -141,7 +143,7 @@ impl Project {
             kind,
             files: BTreeMap::new(),
             entry: String::new(),
-            message: String::new(),
+            message: Localized::default(),
             undo: vec![],
             redo: vec![],
             notice: false,
@@ -209,7 +211,7 @@ impl Project {
     }
 
     /// Keep a change for undo: `before` is how `names` were, and the entry was `entry_before`.
-    fn record(&mut self, label: String, before: Vec<(String, Option<String>)>, entry_before: String, disk: bool) {
+    fn record(&mut self, label: Localized, before: Vec<(String, Option<String>)>, entry_before: String, disk: bool) {
         let names: Vec<String> = before.iter().map(|(n, _)| n.clone()).collect();
         self.undo.push(Undo {
             label,
@@ -224,23 +226,23 @@ impl Project {
     }
 
     /// An edit made on the map: new texts for some files, as if typed (not saved yet), and undoable.
-    pub fn rewrite(&mut self, label: &str, changes: Vec<(String, String)>) {
+    pub fn rewrite(&mut self, label: Localized, changes: Vec<(String, String)>) {
         let names: Vec<String> = changes.iter().map(|(n, _)| n.clone()).collect();
         let before = self.snapshot(&names);
         for (name, text) in changes {
             self.set_text(&name, text);
         }
         let entry = self.entry.clone();
-        self.record(label.to_string(), before, entry, false);
+        self.record(label, before, entry, false);
     }
 
     /// The label of the change undo would put back, and of the one redo would.
-    pub fn undo_label(&self) -> Option<&str> {
-        self.undo.last().map(|u| u.label.as_str())
+    pub fn undo_label(&self, language: &str) -> Option<&str> {
+        self.undo.last().map(|u| u.label.for_language(language))
     }
 
-    pub fn redo_label(&self) -> Option<&str> {
-        self.redo.last().map(|u| u.label.as_str())
+    pub fn redo_label(&self, language: &str) -> Option<&str> {
+        self.redo.last().map(|u| u.label.for_language(language))
     }
 
     /// Replace a file's text from outside the editor (disk, a rewrite), so the view takes it.
@@ -265,16 +267,19 @@ impl Project {
     }
 
     /// `raw` as a file name (`.dim` added), or why it cannot be one. `current` is the file being renamed.
-    pub fn check_name(&self, raw: &str, current: &str) -> Result<String, String> {
+    pub fn check_name(&self, raw: &str, current: &str) -> Result<String, Localized> {
         let name = raw.trim();
         if name.is_empty() {
-            return Err("Nama file tidak boleh kosong.".to_string());
+            return Err(Localized::new("Enter a file name.", "Nama file tidak boleh kosong."));
         }
         let ok = name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'));
         if !ok || name.starts_with('.') {
-            return Err("Nama file hanya boleh berisi huruf, angka, titik, strip, dan garis bawah.".to_string());
+            return Err(Localized::new(
+                "Use letters, numbers, periods, hyphens, or underscores. The name cannot start with a period.",
+                "Gunakan huruf, angka, titik, tanda hubung, atau garis bawah. Nama file tidak boleh diawali titik.",
+            ));
         }
         let name = if name.to_ascii_lowercase().ends_with(".dim") {
             name.to_string()
@@ -282,7 +287,10 @@ impl Project {
             format!("{name}.dim")
         };
         if name != current && self.files.contains_key(&name) {
-            return Err(format!("Sudah ada file bernama {name}."));
+            return Err(Localized::new(
+                format!("{name} already exists."),
+                format!("Sudah ada file bernama {name}."),
+            ));
         }
         Ok(name)
     }
@@ -292,8 +300,12 @@ impl Project {
         let name = self.fresh_name();
         self.files.insert(name.clone(), File::new(""));
         let entry = self.entry.clone();
-        if let Some(text) = self.files.get(&entry).map(|f| f.text.clone()) {
-            self.set_text(&entry, add_import(&text, &name));
+        if let Some(next) = self
+            .files
+            .get(&entry)
+            .and_then(|f| dim_edit::text::add_import(&entry, &f.text, &name))
+        {
+            self.set_text(&entry, next);
         }
         name
     }
@@ -314,8 +326,7 @@ impl Project {
         let mut changed = vec![new.to_string()];
         for name in self.files.keys().cloned().collect::<Vec<_>>() {
             let text = self.files[&name].text.clone();
-            let next = rewrite_refs(&text, old, Some(new));
-            if next != text {
+            if let Some(next) = dim_edit::text::retarget_imports(&name, &text, old, new) {
                 if name != new {
                     before.push((name.clone(), Some(text)));
                 }
@@ -329,7 +340,15 @@ impl Project {
         if self.entry == old {
             self.entry = new.to_string();
         }
-        self.record(format!("{old} diganti nama jadi {new}."), before, entry_before, true);
+        self.record(
+            Localized::new(
+                format!("Renamed {old} to {new}."),
+                format!("{old} diganti nama jadi {new}."),
+            ),
+            before,
+            entry_before,
+            true,
+        );
         changed
     }
 
@@ -342,8 +361,7 @@ impl Project {
         let mut changed = vec![];
         for other in self.files.keys().cloned().collect::<Vec<_>>() {
             let text = self.files[&other].text.clone();
-            let next = rewrite_refs(&text, name, None);
-            if next != text {
+            if let Some(next) = dim_edit::text::drop_plain_imports(&other, &text, name) {
                 before.push((other.clone(), Some(text)));
                 self.set_text(&other, next);
                 changed.push(other);
@@ -351,14 +369,22 @@ impl Project {
         }
         let entry_before = self.entry.clone();
         self.settle_entry();
-        self.record(format!("{name} dihapus."), before, entry_before, true);
+        self.record(
+            Localized::new(format!("Deleted {name}."), format!("{name} dihapus.")),
+            before,
+            entry_before,
+            true,
+        );
         changed
     }
 
     /// Put the files back as they were before the last change. Refused when one of them was changed since
     /// (typed in, say), since putting it back would lose that.
-    pub fn undo(&mut self) -> Result<Restored, String> {
-        let u = self.undo.pop().ok_or("Tidak ada yang bisa diurungkan.")?;
+    pub fn undo(&mut self) -> Result<Restored, Localized> {
+        let u = self
+            .undo
+            .pop()
+            .ok_or_else(|| Localized::new("Nothing to undo.", "Tidak ada yang bisa diurungkan."))?;
         let restored = self.restore(&u, true);
         if restored.is_err() {
             self.undo.push(u);
@@ -369,8 +395,11 @@ impl Project {
     }
 
     /// Make the last undone change again.
-    pub fn redo(&mut self) -> Result<Restored, String> {
-        let u = self.redo.pop().ok_or("Tidak ada yang bisa diulangi.")?;
+    pub fn redo(&mut self) -> Result<Restored, Localized> {
+        let u = self
+            .redo
+            .pop()
+            .ok_or_else(|| Localized::new("Nothing to redo.", "Tidak ada yang bisa diulangi."))?;
         let restored = self.restore(&u, false);
         if restored.is_err() {
             self.redo.push(u);
@@ -380,7 +409,7 @@ impl Project {
         restored
     }
 
-    fn restore(&mut self, u: &Undo, back: bool) -> Result<Restored, String> {
+    fn restore(&mut self, u: &Undo, back: bool) -> Result<Restored, Localized> {
         let (from, to, entry) = match back {
             true => (&u.after, &u.before, &u.entry_before),
             false => (&u.before, &u.after, &u.entry_after),
@@ -392,10 +421,15 @@ impl Project {
                 .filter(|(n, t)| self.files.get(n).map(|f| &f.text) != t.as_ref())
                 .map(|(n, _)| n.as_str())
                 .collect();
-            return Err(format!(
-                "{} sudah diubah sejak itu, jadi tidak bisa {}.",
-                changed.join(", "),
-                if back { "diurungkan" } else { "diulangi" }
+            let files = changed.join(", ");
+            let (en, id) = if back {
+                ("undo", "diurungkan")
+            } else {
+                ("redo", "diulangi")
+            };
+            return Err(Localized::new(
+                format!("Cannot {en} this change because these files have since changed: {files}."),
+                format!("{files} sudah diubah sejak itu, jadi tidak bisa {id}."),
             ));
         }
         let (mut write, mut gone) = (vec![], vec![]);
@@ -528,66 +562,6 @@ pub fn name_of(path: &str) -> String {
         .to_string()
 }
 
-/// The path an `import "…"` or `amends "…"` line names, if it is one.
-fn referenced(line: &str) -> Option<(&str, &str)> {
-    let t = line.trim_start();
-    let keyword = ["import", "amends"].into_iter().find(|k| t.starts_with(k))?;
-    let rest = t[keyword.len()..].trim_start();
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.find('"')?;
-    Some((keyword, rest[..end].trim_start_matches("./")))
-}
-
-/// `text` with `import "<name>";` added after its last import (or before everything else).
-pub fn add_import(text: &str, name: &str) -> String {
-    let line = format!("import \"{name}\";");
-    if text.trim().is_empty() {
-        return format!("{line}\n");
-    }
-    let lines: Vec<&str> = text.split('\n').collect();
-    let last = lines.iter().rposition(|l| matches!(referenced(l), Some(("import", _))));
-    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-    match last {
-        Some(i) => out.insert(i + 1, line),
-        None => {
-            // After the header comments, so the file still opens with what it says about itself.
-            let at = lines
-                .iter()
-                .position(|l| !l.trim_start().starts_with("//") && !l.trim().is_empty())
-                .unwrap_or(lines.len());
-            out.insert(at, line);
-            if at < lines.len() && !lines[at].trim().is_empty() {
-                out.insert(at + 1, String::new());
-            }
-        }
-    }
-    out.join("\n")
-}
-
-/// `text` with every `import`/`amends` of `old` pointed at `new`, or removed when `new` is `None`
-/// (an `amends` of a removed file stays, so the compiler says what is missing).
-pub fn rewrite_refs(text: &str, old: &str, new: Option<&str>) -> String {
-    let mut out = Vec::new();
-    for line in text.split('\n') {
-        match referenced(line) {
-            Some((keyword, path)) if path == old => match new {
-                Some(new) => out.push(line.replacen(&format!("\"{}", path_as_written(line)), &format!("\"{new}"), 1)),
-                None if keyword == "import" => {}
-                None => out.push(line.to_string()),
-            },
-            _ => out.push(line.to_string()),
-        }
-    }
-    out.join("\n")
-}
-
-/// The quoted path exactly as the line writes it (with any `./`).
-fn path_as_written(line: &str) -> &str {
-    let start = line.find('"').map(|i| i + 1).unwrap_or(0);
-    let end = line[start..].find('"').map(|i| start + i).unwrap_or(line.len());
-    &line[start..end]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,10 +598,30 @@ mod tests {
     #[test]
     fn a_new_file_without_imports_goes_after_the_header() {
         assert_eq!(
-            add_import("// a\n// b\nperson x;", "n.dim"),
+            dim_edit::text::add_import("main.dim", "// a\n// b\nperson x;", "n.dim").unwrap(),
             "// a\n// b\nimport \"n.dim\";\n\nperson x;"
         );
-        assert_eq!(add_import("", "n.dim"), "import \"n.dim\";\n");
+        assert_eq!(
+            dim_edit::text::add_import("main.dim", "", "n.dim").unwrap(),
+            "import \"n.dim\";\n"
+        );
+    }
+
+    #[test]
+    fn new_file_respects_a_derived_model_header() {
+        let mut p = folder(&[
+            ("main.dim", "dim \"0.5\"; amends \"base.dim\";"),
+            ("base.dim", "system shop;"),
+        ]);
+        let name = p.add_file();
+        let texts = p.texts();
+        let out = dim::compile_with(
+            "main.dim",
+            &texts["main.dim"],
+            &dim::load::MemLoader { files: texts.clone() },
+        );
+        assert!(!out.has_errors(), "{}", out.render_diagnostics());
+        assert!(out.files.iter().any(|file| file.name == name));
     }
 
     #[test]
@@ -639,7 +633,7 @@ mod tests {
         ]);
         let changed = p.rename("main.dim", "utama.dim");
         assert_eq!(p.entry, "utama.dim");
-        assert_eq!(p.files["to-be.dim"].text, "amends \"utama.dim\";");
+        assert_eq!(p.files["to-be.dim"].text, "amends \"utama.dim\";\n");
         assert!(changed.contains(&"utama.dim".to_string()) && changed.contains(&"to-be.dim".to_string()));
         p.rename("shop.dim", "toko.dim");
         assert_eq!(p.files["utama.dim"].text, "import \"toko.dim\";\nperson x;");
@@ -672,10 +666,10 @@ mod tests {
     fn a_map_edit_undoes_unless_typed_over() {
         let mut p = folder(&[("main.dim", "person a;"), ("x.dim", "system x;")]);
         p.rewrite(
-            "b ditambahkan.",
+            Localized::new("Added b.", "b ditambahkan."),
             vec![("main.dim".into(), "person a;\nperson b;".into())],
         );
-        assert_eq!((p.undo_label(), p.notice), (Some("b ditambahkan."), true));
+        assert_eq!((p.undo_label("id"), p.notice), (Some("b ditambahkan."), true));
         assert!(p.files["main.dim"].dirty());
         // Typing in another file keeps it undoable; the note goes.
         p.put_text("x.dim", "system y;");
@@ -687,7 +681,7 @@ mod tests {
         assert_eq!(p.files["main.dim"].text, "person a;\nperson b;");
         // Typing in the file it changed refuses the undo, and keeps it.
         p.put_text("main.dim", "person a;\nperson c;");
-        assert!(p.undo().unwrap_err().contains("main.dim"));
+        assert!(p.undo().unwrap_err().en.contains("main.dim"));
         assert_eq!(p.undo.len(), 1);
     }
 

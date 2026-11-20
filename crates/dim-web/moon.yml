@@ -1,0 +1,17 @@
+$schema: '../../.moon/cache/schemas/project.json'
+language: 'rust'
+layer: 'library'
+dependsOn:
+  - 'dim'
+  - 'dim-map'
+tasks:
+  build:
+    script: 'bun ../../scripts/build-runtime.mjs'
+    inputs:
+      - '@group(sources)'
+      - '/crates/dim/**/*'
+      - '/crates/dim-map/**/*'
+      - '/rust-toolchain.toml'
+      - '/scripts/build-runtime.mjs'
+    outputs:
+      - '/target/dim-runtime'

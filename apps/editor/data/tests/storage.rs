@@ -1,7 +1,7 @@
 //! The project's reads and writes against a fake disk that answers the storage requests a host would.
 use std::collections::{BTreeMap, BTreeSet};
 
-use dim_editor_data::{project_for_tests, Conflict, DimEditor, Kind, LOCAL_ROOT};
+use dim_editor_data::{project_for_tests, DimEditor, Kind, LOCAL_ROOT};
 use exact_runner::{Answer, DataSource, Outcome, Store, Value};
 use serde_json::{json, Value as Json};
 
@@ -108,20 +108,27 @@ fn reply(v: &Value) -> (bool, String) {
     }
 }
 
-fn folder() -> Disk {
+fn local_fixture() -> Disk {
     let mut disk = Disk::default();
-    disk.dirs.insert("doc:/1/kecil".into());
-    disk.put("doc:/1/kecil/main.dim", "import \"lain.dim\";\nperson a \"A\";\n");
-    disk.put("doc:/1/kecil/lain.dim", "system b \"B\";\n");
-    disk.put("doc:/1/kecil/catatan.txt", "bukan dim");
+    disk.dirs.insert("app:/data/proyek".into());
+    disk.put("app:/data/proyek/main.dim", "import \"lain.dim\";\nperson a \"A\";\n");
+    disk.put("app:/data/proyek/lain.dim", "system b \"B\";\n");
+    disk.put("app:/data/proyek/catatan.txt", "bukan dim");
     disk
+}
+
+#[test]
+fn load_cannot_accept_an_external_path() {
+    let mut src = DimEditor::default();
+    assert!(src.answer(&mut Store::default(), "load", &[s("doc:/1/kecil")]).is_err());
+    assert!(!src.grants().contains("doc:/"));
 }
 
 #[test]
 fn a_new_local_project_starts_with_the_example() {
     let (mut src, mut disk) = (DimEditor::default(), Disk::default());
     disk.dirs.insert("app:/data".into());
-    ask(&mut src, &mut disk, "load", &[s(LOCAL_ROOT)]);
+    ask(&mut src, &mut disk, "load", &[]);
     let p = project_for_tests(&src);
     assert_eq!(p.kind, Kind::Local);
     assert_eq!(p.entry, "main.dim");
@@ -140,7 +147,7 @@ fn a_new_local_project_starts_with_the_example() {
 
     // A second launch reads what is there.
     let mut again = DimEditor::default();
-    ask(&mut again, &mut disk, "load", &[s(LOCAL_ROOT)]);
+    ask(&mut again, &mut disk, "load", &[]);
     assert_eq!(
         project_for_tests(&again).files["shop.dim"].text,
         "system shop \"Toko\";"
@@ -148,148 +155,49 @@ fn a_new_local_project_starts_with_the_example() {
 }
 
 #[test]
-fn a_folder_saves_on_request_and_only_its_dim_files() {
-    let (mut src, mut disk) = (DimEditor::default(), folder());
-    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
-    let p = project_for_tests(&src);
-    assert_eq!(p.kind, Kind::Folder);
-    assert_eq!(p.files.keys().collect::<Vec<_>>(), ["lain.dim", "main.dim"]);
-    assert_eq!(p.name(), "kecil");
-
-    ask(
-        &mut src,
-        &mut disk,
-        "putText",
-        &[s("lain.dim"), s("system b \"Baru\";\n")],
-    );
-    assert!(project_for_tests(&src).unsaved());
-    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"B\";\n");
-    let (ok, message) = reply(&ask(&mut src, &mut disk, "saveAll", &[]));
-    assert!(ok, "{message}");
-    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"Baru\";\n");
-    assert!(!project_for_tests(&src).unsaved());
-}
-
-#[test]
-fn a_change_on_disk_is_taken_or_kept_as_a_conflict() {
-    let (mut src, mut disk) = (DimEditor::default(), folder());
-    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
-
-    // Without edits here, the disk's text is taken.
-    disk.put("doc:/1/kecil/lain.dim", "system b \"Dari luar\";\n");
-    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
-    assert_eq!(
-        project_for_tests(&src).files["lain.dim"].text,
-        "system b \"Dari luar\";\n"
-    );
-
-    // With edits here, a save is refused and the disk's text waits as a conflict.
-    ask(
-        &mut src,
-        &mut disk,
-        "putText",
-        &[s("lain.dim"), s("system b \"Punyaku\";\n")],
-    );
-    disk.put("doc:/1/kecil/lain.dim", "system b \"Lagi dari luar\";\n");
-    let (ok, message) = reply(&ask(&mut src, &mut disk, "saveAll", &[]));
-    assert!(!ok);
-    assert!(message.contains("lain.dim"), "{message}");
-    let f = &project_for_tests(&src).files["lain.dim"];
-    assert_eq!(f.text, "system b \"Punyaku\";\n");
-    assert_eq!(
-        f.conflict,
-        Some(Conflict::Changed("system b \"Lagi dari luar\";\n".into()))
-    );
-
-    // Keeping mine, the next save writes it over the disk's.
-    ask(
-        &mut src,
-        &mut disk,
-        "resolveConflict",
-        &[s("lain.dim"), Value::Bool(true)],
-    );
-    let (ok, message) = reply(&ask(&mut src, &mut disk, "saveAll", &[]));
-    assert!(ok, "{message}");
-    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"Punyaku\";\n");
-}
-
-#[test]
 fn rename_delete_and_undo_reach_the_disk() {
-    let (mut src, mut disk) = (DimEditor::default(), folder());
-    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
+    let (mut src, mut disk) = (DimEditor::default(), local_fixture());
+    ask(&mut src, &mut disk, "load", &[]);
 
     let (ok, message) = reply(&ask(&mut src, &mut disk, "renameFile", &[s("lain.dim"), s("toko")]));
     assert!(ok, "{message}");
-    assert!(!disk.files.contains_key("doc:/1/kecil/lain.dim"));
-    assert_eq!(disk.files["doc:/1/kecil/toko.dim"].0, "system b \"B\";\n");
-    assert!(disk.files["doc:/1/kecil/main.dim"]
+    assert!(!disk.files.contains_key("app:/data/proyek/lain.dim"));
+    assert_eq!(disk.files["app:/data/proyek/toko.dim"].0, "system b \"B\";\n");
+    assert!(disk.files["app:/data/proyek/main.dim"]
         .0
         .starts_with("import \"toko.dim\";"));
 
     let (ok, _) = reply(&ask(&mut src, &mut disk, "deleteFile", &[s("toko.dim")]));
     assert!(ok);
-    assert!(!disk.files.contains_key("doc:/1/kecil/toko.dim"));
-    assert_eq!(disk.files["doc:/1/kecil/main.dim"].0, "person a \"A\";\n");
+    assert!(!disk.files.contains_key("app:/data/proyek/toko.dim"));
+    assert_eq!(disk.files["app:/data/proyek/main.dim"].0, "person a \"A\";\n");
 
     let (ok, _) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
     assert!(ok);
-    assert_eq!(disk.files["doc:/1/kecil/toko.dim"].0, "system b \"B\";\n");
-    assert!(disk.files["doc:/1/kecil/main.dim"]
+    assert_eq!(disk.files["app:/data/proyek/toko.dim"].0, "system b \"B\";\n");
+    assert!(disk.files["app:/data/proyek/main.dim"]
         .0
         .starts_with("import \"toko.dim\";"));
 
     let (ok, message) = reply(&ask(&mut src, &mut disk, "deleteFile", &[s("main.dim")]));
-    assert!(!ok && message.contains("utama"), "{message}");
+    assert!(!ok && message.contains("main file"), "{message}");
 }
 
 #[test]
-fn a_new_file_in_a_folder_waits_for_save() {
-    let (mut src, mut disk) = (DimEditor::default(), folder());
-    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
-    ask(&mut src, &mut disk, "addFile", &[]);
-    assert!(!disk.files.contains_key("doc:/1/kecil/baru.dim"));
-    assert!(project_for_tests(&src).files["main.dim"]
-        .text
-        .contains("import \"baru.dim\";"));
-    reply(&ask(&mut src, &mut disk, "saveAll", &[]));
-    assert_eq!(disk.files["doc:/1/kecil/baru.dim"].0, "");
-    assert!(disk.files["doc:/1/kecil/main.dim"].0.contains("import \"baru.dim\";"));
-}
-
-#[test]
-fn a_file_alone_and_a_root_that_will_not_open() {
-    let (mut src, mut disk) = (DimEditor::default(), folder());
-    disk.put("doc:/2/main.dim", "person a \"A\";\n");
-    ask(&mut src, &mut disk, "load", &[s("doc:/2/main.dim")]);
-    let p = project_for_tests(&src);
-    assert_eq!((p.kind, p.entry.as_str()), (Kind::Single, "main.dim"));
-    ask(&mut src, &mut disk, "putText", &[s("main.dim"), s("person b \"B\";\n")]);
-    reply(&ask(&mut src, &mut disk, "saveAll", &[]));
-    assert_eq!(disk.files["doc:/2/main.dim"].0, "person b \"B\";\n");
-
-    disk.dirs.insert("app:/data".into());
-    ask(&mut src, &mut disk, "load", &[s("doc:/9/hilang")]);
-    let p = project_for_tests(&src);
-    assert_eq!(p.kind, Kind::Local);
-    assert!(p.message.contains("hilang"), "{}", p.message);
-}
-
-#[test]
-fn a_map_edit_is_typing_saved_with_the_rest_and_undoable() {
-    let (mut src, mut disk) = (DimEditor::default(), folder());
-    ask(&mut src, &mut disk, "load", &[s("doc:/1/kecil")]);
+fn a_map_edit_preserves_invalid_typing_and_is_undoable() {
+    let (mut src, mut disk) = (DimEditor::default(), local_fixture());
+    ask(&mut src, &mut disk, "load", &[]);
     let edit = |src: &mut DimEditor, disk: &mut Disk, op: &str, a: &str, b: &str, c: &str| {
         reply(&ask(src, disk, "editMap", &[s(op), s(a), s(b), s(c)]))
     };
 
-    // In a folder, an edit waits for ⌘S like typing.
+    // An edit writes through to local storage.
     let (ok, focus) = edit(&mut src, &mut disk, "add", "b", "container", "Gudang");
     assert!(ok, "{focus}");
     assert_eq!(focus, "b.gudang");
     let p = project_for_tests(&src);
     assert!(p.files["lain.dim"].text.contains("container gudang \"Gudang\";"));
-    assert!(p.files["lain.dim"].dirty());
-    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"B\";\n");
+    assert_eq!(disk.files["app:/data/proyek/lain.dim"].0, p.files["lain.dim"].text);
 
     // A wrong edit is refused, and says why.
     let (ok, message) = edit(&mut src, &mut disk, "add", "b", "person", "X");
@@ -312,7 +220,7 @@ fn a_map_edit_is_typing_saved_with_the_rest_and_undoable() {
     assert!(p.files["lain.dim"].text.starts_with("system b \"Toko\""));
     assert!(p.files["main.dim"].text.ends_with("system rusak {\n"));
 
-    // Undo goes back one edit at a time, in memory; ⌘S then writes what is there.
+    // Undo and redo both write through to local storage.
     let (ok, message) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
     assert!(ok, "{message}");
     assert!(project_for_tests(&src).files["lain.dim"]
@@ -323,13 +231,16 @@ fn a_map_edit_is_typing_saved_with_the_rest_and_undoable() {
     assert!(project_for_tests(&src).files["lain.dim"]
         .text
         .starts_with("system b \"Toko\""));
-    assert_eq!(disk.files["doc:/1/kecil/lain.dim"].0, "system b \"B\";\n");
+    assert_eq!(
+        disk.files["app:/data/proyek/lain.dim"].0,
+        project_for_tests(&src).files["lain.dim"].text
+    );
 }
 
 #[test]
 fn a_map_edit_in_the_local_project_is_written_at_once() {
     let (mut src, mut disk) = (DimEditor::default(), Disk::default());
-    ask(&mut src, &mut disk, "load", &[s(LOCAL_ROOT)]);
+    ask(&mut src, &mut disk, "load", &[]);
     let (ok, focus) = reply(&ask(
         &mut src,
         &mut disk,
@@ -344,4 +255,32 @@ fn a_map_edit_in_the_local_project_is_written_at_once() {
     assert!(disk.files[&format!("{LOCAL_ROOT}/shop.dim")]
         .0
         .contains("Laporan Harian"));
+}
+
+#[test]
+fn a_type_rename_updates_two_files_and_one_undo_restores_both() {
+    let main =
+        "dim \"0.5\";\nimport \"types.dim\";\nextend shop.api.orders { code find { returns \"Option<Order>\"; } }\n";
+    let types = "system shop { container api { component orders { code order \"Order\" { form struct } } } }\n";
+    let (mut src, mut disk) = (DimEditor::default(), Disk::default());
+    disk.dirs.insert(LOCAL_ROOT.into());
+    let main_path = format!("{LOCAL_ROOT}/main.dim");
+    let type_path = format!("{LOCAL_ROOT}/types.dim");
+    disk.put(&main_path, main);
+    disk.put(&type_path, types);
+    ask(&mut src, &mut disk, "load", &[]);
+    let (ok, reason) = reply(&ask(
+        &mut src,
+        &mut disk,
+        "editMap",
+        &[s("rename"), s("shop.api.orders.order"), s("Purchase"), s("")],
+    ));
+    assert!(ok, "{reason}");
+    assert!(disk.files[&type_path].0.contains("\"Purchase\""));
+    assert!(disk.files[&main_path].0.contains("Option<Purchase>"));
+
+    let (ok, reason) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
+    assert!(ok, "{reason}");
+    assert_eq!(disk.files[&main_path].0, main);
+    assert_eq!(disk.files[&type_path].0, types);
 }

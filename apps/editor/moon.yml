@@ -16,8 +16,12 @@ fileGroups:
     - 'app.test.contract'
     - 'app.json'
     - 'app.forma'
+    - 'strings/*.json'
     - 'assets/**/*'
     - 'Cargo.lock'
+    - 'package.json'
+    - 'exact.mjs'
+    - 'scripts/run-exact.mjs'
     - 'data/Cargo.toml'
     - 'data/build.rs'
     - 'data/src/**/*'
@@ -25,18 +29,24 @@ fileGroups:
     - '/crates/dim/src/**/*'
     - '/crates/dim-map/src/**/*'
     - '/crates/dim-edit/src/**/*'
-    - '/examples/shop/**/*'
-# Semua task memanggil `exact.mjs`, yang memakai checkout Exact di `~/src/exact` (`EXACT` menggantinya).
+    - '/public/examples/shop/**/*'
+# Task Exact memakai launcher yang mendahulukan shim Rustup. `EXACT` bisa menunjuk checkout lain.
 # Tes web butuh `CHROME`, path ke Chrome atau Edge.
 tasks:
+  build:
+    command: 'bun run build'
+    outputs:
+      - 'dist'
+    options:
+      cache: false
   dev:
-    command: 'bun exact.mjs web'
+    command: 'bun run dev'
     preset: 'server'
   mac:
-    command: 'bun exact.mjs mac --run'
+    command: 'bun run exact mac --run'
     preset: 'server'
   check:
-    command: 'bun exact.mjs contract build app.contract'
+    command: 'bun run exact contract build app.contract'
     inputs:
       - '@group(app)'
   # Task Rust untuk crate `data`. Butuh `.exact/shells/`, yang ditulis verb mana pun (`bun exact.mjs lock`).
@@ -53,10 +63,10 @@ tasks:
     inputs:
       - '@group(app)'
   test-web:
-    command: 'bun exact.mjs test web'
+    command: 'bun run exact test web'
     inputs:
       - '@group(app)'
   test-mac:
-    command: 'bun exact.mjs test macos'
+    command: 'bun run exact test macos'
     inputs:
       - '@group(app)'

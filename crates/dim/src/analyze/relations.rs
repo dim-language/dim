@@ -23,6 +23,11 @@ impl Analyzer<'_, '_> {
             if let Some(id) = &r.id
                 && self.id_removed(&id.name, entry.seq)
             {
+                let valid_from = self.check_this(&r.from, scope);
+                let valid_to = self.check_this(&r.to, scope);
+                if !valid_from || !valid_to {
+                    continue;
+                }
                 if let (Ok(from), Ok(to)) = (self.lookup(&r.from, scope), self.lookup(&r.to, scope)) {
                     edges.push(EdgeData::removed(from.node, to.node));
                 }
@@ -162,6 +167,7 @@ impl Analyzer<'_, '_> {
         for stmt in &r.body {
             let a = match stmt {
                 Stmt::Attribute(a) => a,
+                Stmt::Version(_) | Stmt::Unset(_) => continue,
                 Stmt::Element(e) => {
                     self.error("E034", e.span, "elemen tidak boleh dideklarasikan di dalam blok relasi");
                     continue;
@@ -291,6 +297,7 @@ impl Analyzer<'_, '_> {
                     vec![DataFlow {
                         dir,
                         payload: Vec::new(),
+                        refs: Vec::new(),
                     }]
                 })
                 .unwrap_or_default();
@@ -333,6 +340,7 @@ impl Analyzer<'_, '_> {
             out.push(DataFlow {
                 dir,
                 payload: payload.clone(),
+                refs: Vec::new(),
             });
         }
         out

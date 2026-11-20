@@ -1,6 +1,6 @@
 # Rencana: editor dim di Exact
 
-`apps/editor` adalah satu app Exact untuk web dan macOS. App ini sudah menggantikan app Mac lama (gpui-ce, sudah dihapus), dan akan menggantikan `apps/web-editor` (Vite + CodeMirror). Editor web lama dihapus setelah semua yang ia bisa sudah ada di sini. Tampilannya mengikuti [mockup](https://claude.ai/artifact/8ejh7dFzPrtjwtjUmp7deu): panel kiri berlabuh (`Kode | Struktur`), kanvas berkisi titik, kartu dua lapis, dan inspector putih di kanan. Hasil dan temuan spike ada di [SPIKE.md](SPIKE.md).
+`apps/editor` adalah app Exact untuk web dan macOS. App ini menggantikan editor gpui-ce dan Vite. Tampilannya mengikuti [mockup](https://claude.ai/artifact/8ejh7dFzPrtjwtjUmp7deu), dengan panel kiri berlabuh (`Kode | Struktur`), kanvas berkisi titik, kartu dua lapis, dan inspector putih di kanan. Hasil dan temuan spike ada di [SPIKE.md](SPIKE.md).
 
 ## Sudah ada (dari spike)
 
@@ -12,17 +12,10 @@
 
 ## Tahap 1: proyek dan file (selesai)
 
-Proyek adalah satu folder berisi file `.dim`. Ada tiga jenis (`data/src/project.rs`):
-
-- **Proyek lokal**: folder `app:/data/proyek` di storage app. Isinya contoh shop saat pertama kali dibuka, dan setiap ketikan langsung ditulis, jadi tidak ada tombol Simpan. Web memakai ini.
-- **Folder**: folder yang dipilih pengguna (`doc:`). Ketikan disimpan dengan ⌘S.
-- **Satu file**: file yang dibuka sendirian, misalnya dari Finder. Handle-nya tidak menjangkau file di sebelahnya, jadi app menawarkan "Buka folder…".
+Proyek lokal berisi file `.dim` di penyimpanan app (`app:/data/proyek`). App memuat contoh shop pada peluncuran pertama, lalu menyimpan edit secara otomatis.
 
 Yang sudah jalan:
 
-- [x] Buka folder dengan ⌘O (picker folder Exact). Di web, picker ini hanya ada di Chromium. Folder terakhir dibuka lagi saat app dijalankan (`persist` + `doc.keep`).
-- [x] ⌘S menyimpan dengan `expect` (ditolak kalau file berubah di disk sejak dibaca). Tab yang belum disimpan diberi "•", dan tombol tutup jendela diberi titik (`head edited`). Menutup jendela, keluar, atau membuka proyek lain menanyakan dulu lewat NSAlert asli di Mac.
-- [x] Perubahan dari program lain muncul sekitar 2 detik kemudian (dicek dengan tangan di Mac). Kalau file itu punya ketikan yang belum disimpan, app menawarkan "Pakai versi disk" atau "Pertahankan ketikanku".
 - [x] Tab file: `+` untuk file baru (otomatis di-import dari file utama), dan `⋯` untuk Ganti nama… (memperbaiki `import`/`amends` di file lain), Jadikan utama, Unduh, dan Hapus… (baris import-nya ikut dibuang). Ganti nama dan hapus bisa diurungkan.
 - [x] File yang tidak di-import dicoret, dan file utama diberi titik merah. `to-be.dim` ikut dimuat.
 
@@ -30,12 +23,10 @@ Yang belum:
 
 - [ ] Hapus memakai `fs.rm`, bukan Tong Sampah, karena Exact belum punya Tong Sampah. Urungkan hanya bisa selama app masih terbuka.
 - [ ] File utama yang dipilih belum diingat setelah app ditutup; defaultnya `main.dim`.
-- [ ] Hanya file `.dim` langsung di dalam folder yang terbaca; subfolder belum.
-- [ ] Dicek lewat tes dan agent, belum dengan tangan: membuka file dari Finder atau Open Recent, membuka ulang folder terakhir setelah relaunch, dan izin akses di web yang ditolak setelah reload (sekarang jatuh ke proyek lokal dengan pesan).
 
 ## Tahap 2: tampilan baru (selesai)
 
-Tampilannya mengikuti mockup. Satu bilah di atas selebar jendela: logo di atas panel kiri, lalu letak yang sedang dilihat (`Proyek › Online Shop › API`), Simpan, dan menu `⋯` (Buka folder…, Buka proyek lokal). Rincian panel samping dihitung di `data/src/inspect.rs`.
+Logo ada di atas panel kiri. Bilah atas menampilkan lokasi yang sedang dilihat, misalnya `Proyek › Online Shop › API`. Rincian panel samping dihitung di `data/src/inspect.rs`.
 
 - [x] Panel kiri berlabuh dengan `Kode | Struktur` (segmented control asli di Mac). Struktur berisi pohon elemen, terbuka sampai level container, dengan kolom cari dan daftar alur. Memilih elemen di pohon menggeser peta ke elemen itu, dan memperbesar peta kalau elemennya masih tertutup.
 - [x] Rincian di kanan menampilkan yang dipilih, seperti di mockup (bukan tab):
@@ -57,7 +48,7 @@ Yang belum:
 
 ## Tahap 3: edit lewat peta (selesai)
 
-Logika edit lewat peta ada di `crates/dim-edit`, diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu ditulis ke teks seperti ketikan biasa. Di proyek lokal langsung tersimpan; di folder menunggu ⌘S.
+Logika edit lewat peta ada di `crates/dim-edit`, diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
 
 - [x] Klik kanan kotak (atau `⋯` di Rincian): Tampilkan di kode, Tambah isi…, Ganti nama…, Pindahkan…, Tarik panah…, Hapus…. Tombol "+ Elemen" di peta menambah sistem atau orang di tingkat teratas.
 - [x] Pindahkan dan Tarik panah menunggu tujuan, yang dipilih di peta atau di pohon Struktur. Ada bannernya di atas peta, dan bisa dibatalkan dengan Esc.
@@ -77,7 +68,7 @@ Yang belum:
 - [x] Kurung di samping kursor dan pasangannya ditandai. Kurung di dalam string dan komentar tidak dihitung (`view::caret`).
 - [x] Tab menyisipkan dua spasi. Shift-Tab tetap pindah ke kontrol sebelumnya, dan Esc keluar dari editor tanpa memindahkan kursor. Memilih sesuatu di peta juga melepas fokus dari editor, supaya ⌘Z kembali milik peta (di Mac, klik tidak memindahkan fokus).
 - [x] Warna untuk sintaks HTTP v0.4: atribut endpoint dan scope, `endpoint`, method HTTP, skema auth, dan angka. Daftarnya diambil dari `dim::http`.
-- [x] Panel kode satu scroller untuk dua arah: textarea setinggi semua barisnya dan selebar baris terpanjang, jadi tidak pernah membungkus baris. Di web, mengetik di ujung baris panjang ikut menggeser panel.
+- Panel kode membungkus baris sesuai lebar panel. Di tampilan desktop, geser pembatas panel atau fokuskan pembatas dan pakai tombol panah kiri dan kanan.
 
 Yang belum, karena Exact:
 
@@ -94,5 +85,5 @@ Yang belum, karena Exact:
 
 - [ ] Bundle `dim.app` dan build web statis dari app ini.
 - [x] Hapus app Mac lama (`apps/mac`).
-- [ ] Hapus `apps/web-editor` dan `crates/dim-wasm` (docs tidak memakainya). `packages/zoom-map` tetap ada karena dipakai docs.
+- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `packages/zoom-map`.
 - [ ] Perbarui README dan tautan dari docs.

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use dim::model::{DataFlow, Edge, Flow, Model, Node};
+use serde::Serialize;
 
 pub struct Tree<'a> {
     pub model: &'a Model,
@@ -42,7 +43,7 @@ pub const LEVELS: [Level; 4] = [
 ];
 
 /// Panah di peta: satu atau lebih relasi yang jatuh ke pasangan elemen terlihat yang sama.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LiftedEdge {
     pub from: String,
     pub to: String,
@@ -56,7 +57,7 @@ pub struct LiftedEdge {
 }
 
 /// Satu langkah flow setelah di-lift ke level yang sedang tampil.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FlowStep {
     /// Indeks panah di hasil [`Tree::lift_edges`].
     pub route: usize,
@@ -128,7 +129,19 @@ impl<'a> Tree<'a> {
             .find(|&l| &self.expanded_for_level(l) == expanded)
     }
 
-    fn ancestry(&self, id: &'a str) -> Vec<&'a str> {
+    /// Open an element or close it and forget expansion of its descendants.
+    pub fn toggle(&self, expanded: &mut HashSet<String>, id: &str) {
+        if expanded.remove(id) {
+            expanded.retain(|other| !self.ancestry(other).contains(&id));
+        } else if self.has_children(id) {
+            expanded.insert(id.to_string());
+        }
+    }
+
+    fn ancestry<'id>(&self, id: &'id str) -> Vec<&'id str>
+    where
+        'a: 'id,
+    {
         let mut chain = vec![id];
         let mut cur = id;
         while let Some(parent) = self.node(cur).and_then(|n| n.parent.as_deref()) {
@@ -140,7 +153,10 @@ impl<'a> Tree<'a> {
     }
 
     /// vis(x): leluhur-atau-diri-sendiri x yang berada di frontier (§10.2).
-    pub fn visible(&self, expanded: &HashSet<String>, id: &'a str) -> &'a str {
+    pub fn visible<'id>(&self, expanded: &HashSet<String>, id: &'id str) -> &'id str
+    where
+        'a: 'id,
+    {
         for step in self.ancestry(id) {
             if !expanded.contains(step) || !self.has_children(step) {
                 return step;
@@ -191,6 +207,7 @@ impl<'a> Tree<'a> {
                         g.data.push(DataFlow {
                             dir: d.dir,
                             payload: Vec::new(),
+                            refs: Vec::new(),
                         });
                         g.data.last_mut().expect("baru saja diisi")
                     }
@@ -198,6 +215,11 @@ impl<'a> Tree<'a> {
                 for p in &d.payload {
                     if !entry.payload.contains(p) {
                         entry.payload.push(p.clone());
+                    }
+                }
+                for id in &d.refs {
+                    if !entry.refs.contains(id) {
+                        entry.refs.push(id.clone());
                     }
                 }
             }
@@ -208,15 +230,36 @@ impl<'a> Tree<'a> {
     /// Lifting flow (§12): step yang relasinya menjadi internal disembunyikan, dan step
     /// berurutan yang jatuh ke panah yang sama digabung jadi satu langkah.
     pub fn lift_flow(&self, flow: &Flow, lifted: &[LiftedEdge]) -> Vec<FlowStep> {
+        // For short flows, scanning costs less than allocating and populating both indexes.
+        let indexes = (flow.steps.len() > 8).then(|| {
+            let mut routes = HashMap::new();
+            for (route, edge) in lifted.iter().enumerate() {
+                for source in &edge.sources {
+                    routes.entry(source.as_str()).or_insert(route);
+                }
+            }
+            let mut labels = HashMap::with_capacity(self.model.edges.len());
+            for edge in &self.model.edges {
+                labels.entry(edge.id.as_str()).or_insert(edge.label.as_ref());
+            }
+            (routes, labels)
+        });
+
         let mut out: Vec<FlowStep> = Vec::new();
         for (i, step) in flow.steps.iter().enumerate() {
-            let Some(route) = lifted.iter().position(|l| l.sources.contains(&step.edge)) else {
-                continue;
+            let route = match &indexes {
+                Some((routes, _)) => routes.get(step.edge.as_str()).copied(),
+                None => lifted.iter().position(|edge| edge.sources.contains(&step.edge)),
             };
+            let Some(route) = route else { continue };
             let label = step
                 .label
-                .clone()
-                .or_else(|| self.edge(&step.edge).and_then(|e| e.label.clone()));
+                .as_ref()
+                .or_else(|| match &indexes {
+                    Some((_, labels)) => labels.get(step.edge.as_str()).copied().flatten(),
+                    None => self.edge(&step.edge).and_then(|edge| edge.label.as_ref()),
+                })
+                .cloned();
             match out.last_mut() {
                 Some(last) if last.route == route => {
                     last.steps.push(i + 1);

@@ -6,14 +6,13 @@ use super::Analyzer;
 use crate::ast::{Attribute, Value};
 use crate::code::{self, DOCUMENTED_FORMS, KNOWN_FORMS, REPEATABLE, TYPE_FORMS, TypeDoc, VISIBILITIES};
 
-impl Analyzer<'_, '_> {
+impl<'a> Analyzer<'a, '_> {
     /// Atribut detail kode (spesifikasi §6.4). Kecocokan dengan `form` dicek di `finish_code`.
-    pub(super) fn code_attr(&mut self, node: usize, a: &Attribute, block_seen: &mut HashSet<String>) {
+    pub(super) fn code_attr(&mut self, node: usize, a: &'a Attribute, block_seen: &mut HashSet<String>) {
         let key = a.key.name.as_str();
         if !REPEATABLE.contains(&key) && !self.first_write(node, a, block_seen) {
             return;
         }
-        self.nodes[node].code_attrs.push(key, a.key.span);
         match key {
             "form" => {
                 if let Some(v) = self.one_ident(a) {
@@ -62,17 +61,8 @@ impl Analyzer<'_, '_> {
             }
             "param" => match code::parse_param(a) {
                 Ok(p) => {
-                    self.nodes[node].http.params.push((p.name.clone(), a.span));
-                    let params = &mut self.nodes[node].code.params;
-                    match params.iter().position(|x| x.name == p.name) {
-                        // Di file amends, param dengan nama sama menggantikan yang lama.
-                        Some(i) if self.amends => params[i] = p,
-                        Some(_) => self.error(
-                            "E036",
-                            a.span,
-                            format!("parameter `{}` ditulis lebih dari sekali", p.name),
-                        ),
-                        None => params.push(p),
+                    if let Some(write) = self.repeat_write(node, a) {
+                        write.apply(&mut self.nodes[node].code.params, p);
                     }
                 }
                 Err(d) => self.diags.push(d),
@@ -84,20 +74,20 @@ impl Analyzer<'_, '_> {
             "throws" => {
                 // Bentuk `throws <status>` hanya sah untuk endpoint; dicek di `finish_code`
                 // karena `form` boleh ditulis setelahnya.
-                let (t, status) = match a.values.as_slice() {
+                let t = match a.values.as_slice() {
                     [Value::Int(n), rest @ ..] if matches!(rest, [] | [Value::Str(_)]) => {
                         let description = match rest {
                             [Value::Str(d)] => Some(d.value.clone()),
                             _ => None,
                         };
-                        let t = TypeDoc {
+                        TypeDoc {
                             ty: n.value.to_string(),
                             description,
-                        };
-                        (t, Some((n.value, n.span)))
+                            refs: Vec::new(),
+                        }
                     }
                     _ => match code::parse_type_doc(a) {
-                        Ok(t) => (t, None),
+                        Ok(t) => t,
                         Err(_) => {
                             return self.error(
                                 "E032",
@@ -107,11 +97,8 @@ impl Analyzer<'_, '_> {
                         }
                     },
                 };
-                self.nodes[node].http.throws.push((a.span, status));
-                let throws = &mut self.nodes[node].code.throws;
-                match throws.iter().position(|x| x.ty == t.ty) {
-                    Some(i) if self.amends => throws[i] = t,
-                    _ => throws.push(t),
+                if let Some(write) = self.repeat_write(node, a) {
+                    write.apply(&mut self.nodes[node].code.throws, t);
                 }
             }
             _ => unreachable!(),
@@ -121,18 +108,18 @@ impl Analyzer<'_, '_> {
     /// Pengecekan yang butuh seluruh isi elemen `code` sudah dibaca.
     pub(super) fn finish_code(&mut self, idx: usize) {
         let form = self.nodes[idx].code.form.clone();
-        let used = std::mem::take(&mut self.nodes[idx].code_attrs.used);
 
         // E031: atribut yang tidak cocok dengan form.
         if let Some(form) = &form {
-            for (key, span) in &used {
+            for a in self.nodes[idx].attrs.clone() {
+                let key = a.key.name.as_str();
                 if let Some(allowed) = code::allowed_forms(key)
                     && KNOWN_FORMS.contains(&form.as_str())
                     && !allowed.contains(&form.as_str())
                 {
                     self.error(
                         "E031",
-                        *span,
+                        a.key.span,
                         format!(
                             "atribut `{key}` tidak berlaku untuk `form {form}` (berlaku untuk: {})",
                             allowed.join(", ")
