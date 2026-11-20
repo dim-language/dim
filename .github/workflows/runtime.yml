@@ -15,44 +15,38 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           submodules: true
           persist-credentials: false
-      - uses: moonrepo/setup-toolchain@v0
+      - uses: oven-sh/setup-bun@v2
         with:
-          auto-install: true
-      - run: cargo test --workspace --locked
-      - run: moon run dim-cli:smoke
-
-  runtime:
-    if: github.ref == 'refs/heads/main'
-    needs: rust
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+          bun-version: '1.4.3'
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --component cargo
+      - run: cargo +1.99.1 test --workspace --locked
+      - name: Check the shop examples with the CLI
+        run: |
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check public/examples/shop/main.dim
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check public/examples/shop/to-be.dim
       - name: Detect runtime changes
+        if: github.ref == 'refs/heads/main'
         id: runtime
         env:
           BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
         run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+          if [ "$EVENT" = workflow_dispatch ]; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           elif ! git diff --quiet "$BEFORE" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml .prototools crates/dim crates/dim-map crates/dim-web scripts/build-runtime.mjs .github/workflows/runtime.yml; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           fi
-      - uses: moonrepo/setup-toolchain@v0
-        if: steps.runtime.outputs.build == 'true'
-        with:
-          auto-install: true
       - name: Install WASM generator
         if: steps.runtime.outputs.build == 'true'
         run: |
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          rustup target add --toolchain 1.99.1 wasm32-unknown-unknown
+          cargo +1.99.1 install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build SDK runtime
         if: steps.runtime.outputs.build == 'true'
         run: bun scripts/build-runtime.mjs
