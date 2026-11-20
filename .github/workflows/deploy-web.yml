@@ -40,7 +40,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Prepare Exact
         working-directory: .exact-source
-        run: bun install --frozen-lockfile
+        run: |
+          bun install --frozen-lockfile
+          cargo +1.99.1 fetch --locked
+      - name: Fetch editor dependencies
+        env:
+          EXACT: ${{ github.workspace }}/.exact-source
+        run: |
+          bun run --cwd apps/editor exact lock
+          cargo +1.99.1 fetch --locked --manifest-path apps/editor/.exact/shells/Cargo.toml
       - name: Build editor
         env:
           EXACT: ${{ github.workspace }}/.exact-source
