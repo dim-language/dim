@@ -41,6 +41,7 @@ export default defineConfig({
 			head: [{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } }],
 			locales: {
 				root: { label: 'Bahasa Indonesia', lang: 'id' },
+				en: { label: 'English' },
 			},
 			customCss: [
 				'@fontsource/source-sans-3/400.css',
