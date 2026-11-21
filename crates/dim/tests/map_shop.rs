@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use dim::map::{BoxKind, Curve, MapBox, Tree, ZoomLayout, geometry, layout, project_map, scene};
+use dim::i18n::Lang;
+use dim::map::{BoxKind, Curve, MapBox, MapView, Tree, ZoomLayout, geometry, layout, project_map, view};
 use dim::model::{Dir, Model};
 
 fn shop(file: &str) -> Model {
@@ -258,36 +259,53 @@ fn arrows_run_straight_bend_around_boxes_and_loop() {
 }
 
 #[test]
-fn scene_carries_text_flow_numbers_and_paint_order() {
+fn view_carries_text_flow_numbers_and_paint_order() {
     let model = shop("main.dim");
     let tree = Tree::new(&model);
+    let zoom = ZoomLayout::new(&tree);
     let flow = model.flows.first().expect("contoh punya flow");
-    let s = scene(&tree, &tree.expanded_for_level(4), Some(&flow.id));
+    let state = MapView {
+        expanded: tree.expanded_for_level(4).into_iter().collect(),
+        flow: Some(flow.id.clone()),
+        pinned: None,
+    };
+    let s = view(&tree, &zoom, &state, Lang::Id);
 
     // Wilayah dan kartu digambar sebelum tempat dan baris kartu.
-    let under = |b: &dim::map::SceneBox| matches!(b.kind, BoxKind::Region | BoxKind::Card);
+    let under = |b: &dim::map::view::ViewBox| matches!(b.scene.kind, BoxKind::Region | BoxKind::Card);
     let first_top = s.boxes.iter().position(|b| !under(b)).unwrap();
     assert!(s.boxes[first_top..].iter().all(|b| !under(b)));
 
     let member = s
         .boxes
         .iter()
-        .find(|b| b.kind == BoxKind::Member && b.text.contains('('))
+        .find(|b| b.scene.kind == BoxKind::Member && b.scene.text.contains('('))
         .expect("ada method");
-    assert!(!member.text.contains("()("), "{}", member.text);
-    assert!(s.boxes.iter().any(|b| b.kind_label.ends_with("· eksternal")));
+    assert!(!member.scene.text.contains("()("), "{}", member.scene.text);
+    assert!(s.boxes.iter().any(|b| b.scene.kind_label.ends_with(" eksternal")));
 
-    assert!(s.edges.iter().all(|e| e.geometry.is_some() && !e.meta.is_empty()));
+    assert!(s.edges.iter().all(|e| e.path.is_some()));
+    assert!(s.routes.iter().all(|r| !r.meta.is_empty()));
     let detail = s.flow.as_ref().expect("flow dipilih");
-    assert_eq!(detail.hidden, 0);
+    assert_eq!(detail.hidden, None);
     assert_eq!(detail.steps.len(), flow.steps.len());
-    assert!(detail.steps.iter().all(|st| s.edges[st.route].in_flow));
+    assert!(
+        detail
+            .steps
+            .iter()
+            .all(|st| s.edges[st.route].in_flow && s.edges[st.route].hot)
+    );
     let numbered: usize = s.badges.iter().map(|b| b.text.split(',').count()).sum();
     assert_eq!(numbered, detail.steps.len());
     assert_eq!(s.flows.iter().filter(|f| f.selected).count(), 1);
 
     // Tanpa flow: tidak ada nomor langkah, tidak ada panah yang disorot.
-    let plain = scene(&tree, &tree.expanded_for_level(1), None);
-    assert!(plain.badges.is_empty() && plain.flow.is_none() && plain.edges.iter().all(|e| !e.in_flow));
-    assert!(plain.boxes.iter().any(|b| b.kind == BoxKind::Place { opens: true }));
+    let plain = view(&tree, &zoom, &MapView::default(), Lang::Id);
+    assert!(plain.badges.is_empty() && plain.flow.is_none() && plain.edges.iter().all(|e| !e.in_flow && !e.hot));
+    assert!(
+        plain
+            .boxes
+            .iter()
+            .any(|b| b.scene.kind == BoxKind::Place { opens: true })
+    );
 }

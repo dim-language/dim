@@ -1,11 +1,12 @@
-//! JSON transport for the compiler and shared map engine.
+//! WASM binding for the dim SDK (the `dim` crate): the compiler, the formatter, and the map's state and
+//! view model. Every function here only moves JSON across; the rules and the text live in `dim`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use dim::diag::{Diagnostic, Severity, SourceFile};
+use dim::i18n::Lang;
 use dim::load::MemLoader;
-use dim::map::scene::{SceneBox, scene_boxes};
-use dim::map::{Badge, FlowStep, LiftedEdge, Tree, ZoomLayout, layout, project_map};
+use dim::map::{MapView, Tree, ZoomLayout, view};
 use dim::model::Model;
 use serde::Serialize;
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -62,7 +63,7 @@ struct Compiled<'a> {
 pub fn compile_project(entry: &str, files: &str) -> Result<String, JsError> {
     let files: HashMap<String, String> = from_json(files)?;
     let Some(text) = files.get(entry).cloned() else {
-        let message = format!("file tidak ditemukan: {entry}");
+        let message = format!("File not found: {entry}");
         return json(Compiled {
             model: None,
             diagnostics: vec![WebDiagnostic {
@@ -114,26 +115,13 @@ pub fn format_file(name: &str, text: &str) -> Result<String, JsError> {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WebRoute {
-    #[serde(flatten)]
-    edge: LiftedEdge,
-    path: Option<String>,
-    in_flow: bool,
+struct Zoomed {
+    changed: bool,
+    state: MapView,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WebProjection {
-    width: f32,
-    height: f32,
-    boxes: Vec<SceneBox>,
-    routes: Vec<WebRoute>,
-    flow_steps: Vec<FlowStep>,
-    hidden_steps: usize,
-    badges: Vec<Badge>,
-}
-
+/// One compiled model with its full layout. The map's state ([`MapView`]) goes in and out as JSON, so the
+/// page keeps it and can render the first frame on the server with the same calls.
 #[wasm_bindgen]
 pub struct WebMap {
     model: Model,
@@ -149,25 +137,44 @@ impl WebMap {
         Ok(Self { model, zoom })
     }
 
-    #[wasm_bindgen(js_name = expandedForLevel)]
-    pub fn expanded_for_level(&self, level: u8) -> Result<String, JsError> {
-        json_ids(Tree::new(&self.model).expanded_for_level(level))
+    /// Everything drawn for `state`, with its text in `language` ("id" or "en").
+    pub fn view(&self, state: &str, language: &str) -> Result<String, JsError> {
+        let state: MapView = from_json(state)?;
+        json(view(&Tree::new(&self.model), &self.zoom, &state, Lang::parse(language)))
     }
 
-    pub fn expanded(&self, scale: f32, previous: &str) -> Result<String, JsError> {
-        let tree = Tree::new(&self.model);
-        json_ids(self.zoom.expanded(&tree, scale, &from_json(previous)?))
+    /// Open and close elements for `scale`: `{ changed, state }`.
+    #[wasm_bindgen(js_name = atZoom)]
+    pub fn at_zoom(&self, state: &str, scale: f32) -> Result<String, JsError> {
+        let mut state: MapView = from_json(state)?;
+        let changed = state.at_zoom(&self.zoom, &Tree::new(&self.model), scale);
+        json(Zoomed { changed, state })
     }
 
-    pub fn toggle(&self, id: &str, expanded: &str) -> Result<String, JsError> {
-        let mut expanded = from_json(expanded)?;
-        Tree::new(&self.model).toggle(&mut expanded, id);
-        json_ids(expanded)
+    #[wasm_bindgen(js_name = selectFlow)]
+    pub fn select_flow(&self, state: &str, id: &str) -> Result<String, JsError> {
+        let mut state: MapView = from_json(state)?;
+        state.select_flow(id);
+        json(state)
     }
 
-    pub fn visible(&self, id: &str, expanded: &str) -> Result<String, JsError> {
-        let tree = Tree::new(&self.model);
-        Ok(tree.visible(&from_json(expanded)?, id).to_owned())
+    pub fn pin(&self, state: &str, route: usize) -> Result<String, JsError> {
+        let mut state: MapView = from_json(state)?;
+        state.pin(route);
+        json(state)
+    }
+
+    /// Carry a state made for another model over to this one.
+    pub fn carry(&self, state: &str) -> Result<String, JsError> {
+        let mut state: MapView = from_json(state)?;
+        state.carry(&Tree::new(&self.model));
+        json(state)
+    }
+
+    /// The element that shows `id` in `state`: itself, or its closed ancestor.
+    pub fn visible(&self, state: &str, id: &str) -> Result<String, JsError> {
+        let state: MapView = from_json(state)?;
+        Ok(Tree::new(&self.model).visible(&state.expanded_set(), id).to_owned())
     }
 
     #[wasm_bindgen(js_name = boxOf)]
@@ -179,43 +186,4 @@ impl WebMap {
     pub fn opening_scale(&self, id: &str) -> f32 {
         self.zoom.opening_scale(id)
     }
-
-    #[wasm_bindgen(js_name = hasChildren)]
-    pub fn has_children(&self, id: &str) -> bool {
-        Tree::new(&self.model).has_children(id)
-    }
-
-    pub fn project(&self, expanded: &str, flow: Option<String>, fixed: bool) -> Result<String, JsError> {
-        let tree = Tree::new(&self.model);
-        let expanded = from_json(expanded)?;
-        let lay = if fixed {
-            self.zoom.project(&tree, &expanded)
-        } else {
-            layout(&tree, &expanded)
-        };
-        let out = project_map(&tree, lay, &expanded, flow.as_deref());
-        json(WebProjection {
-            width: out.layout.width,
-            height: out.layout.height,
-            boxes: scene_boxes(&tree, out.layout.boxes),
-            routes: out
-                .routes
-                .into_iter()
-                .map(|route| WebRoute {
-                    edge: route.edge,
-                    path: route.geometry.map(|g| g.curve.svg_path()),
-                    in_flow: route.in_flow,
-                })
-                .collect(),
-            flow_steps: out.flow_steps,
-            hidden_steps: out.hidden_steps,
-            badges: out.badges,
-        })
-    }
-}
-
-fn json_ids(ids: HashSet<String>) -> Result<String, JsError> {
-    let mut ids: Vec<_> = ids.into_iter().collect();
-    ids.sort_unstable();
-    json(ids)
 }

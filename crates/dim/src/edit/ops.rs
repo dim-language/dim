@@ -9,17 +9,11 @@ use crate::Output;
 use crate::ast::{KINDS, Kind};
 use crate::code::TYPE_FORMS;
 use crate::load::MemLoader;
-use crate::map::Tree;
+use crate::map::{Tree, within};
 use crate::model::{Edge, Model, SpanOut};
 
 use crate::edit::text;
 use crate::i18n::Localized;
-
-/// `id` adalah `root` atau berada di dalamnya.
-pub fn within(id: &str, root: &str) -> bool {
-    id.strip_prefix(root)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-}
 
 fn is_type_word(name: &str) -> bool {
     let mut bytes = name.bytes();

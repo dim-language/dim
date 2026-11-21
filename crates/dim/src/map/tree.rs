@@ -15,29 +15,21 @@ pub struct Tree<'a> {
 /// Level zoom Z1–Z4. Z1 hanya top-level; tiap level membuka satu jenis elemen lagi.
 pub struct Level {
     pub level: u8,
-    pub label: &'static str,
     opens: &'static [&'static str],
 }
 
 pub const LEVELS: [Level; 4] = [
-    Level {
-        level: 1,
-        label: "Sistem",
-        opens: &[],
-    },
+    Level { level: 1, opens: &[] },
     Level {
         level: 2,
-        label: "Container",
         opens: &["system"],
     },
     Level {
         level: 3,
-        label: "Komponen",
         opens: &["system", "container"],
     },
     Level {
         level: 4,
-        label: "Kode",
         opens: &["system", "container", "component", "code"],
     },
 ];
@@ -274,4 +266,10 @@ impl<'a> Tree<'a> {
         }
         out
     }
+}
+
+/// `id` adalah `root` atau berada di dalamnya.
+pub fn within(id: &str, root: &str) -> bool {
+    id.strip_prefix(root)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
