@@ -1,15 +1,13 @@
-//! Peta siap gambar untuk satu keadaan tampilan: kotak dengan teksnya, panah, nomor langkah
-//! flow, dan isi daftar panah serta alur.
+//! Kotak peta beserta teksnya: nama, jenis, teknologi atau signature, dan baris kartu class diagram.
+//! Isi peta lengkap untuk satu keadaan disusun di [`crate::map::view`].
 
-use std::collections::HashSet;
-
-use crate::model::{Dir, Node};
 use serde::Serialize;
 
-use crate::map::geometry::Geometry;
-use crate::map::layout::{MapBox, layout};
-use crate::map::projection::{Badge, project_map};
-use crate::map::tree::{LiftedEdge, Tree};
+use crate::i18n::Lang;
+use crate::map::layout::MapBox;
+use crate::map::text;
+use crate::map::tree::Tree;
+use crate::model::Node;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -31,63 +29,19 @@ pub struct SceneBox {
     pub kind: BoxKind,
     /// Nama elemen; untuk baris kartu: signature gaya UML.
     pub text: String,
-    /// Jenis elemen (`container`, `class`, ...), ditambah keterangan eksternal.
+    /// Jenis elemen dalam bahasa yang diminta ("Sistem", "class", "External System").
     pub kind_label: String,
+    /// Deskripsi elemen, untuk tooltip.
+    pub description: Option<String>,
     /// Teknologi atau ringkasan kontrak.
     pub detail: Option<String>,
     /// Simbol visibilitas UML untuk baris kartu (`+`, `−`, `#`, `~`).
     pub visibility: Option<&'static str>,
+    /// Visibilitas yang ditulis (`public`, `private`, ...), untuk pembaca layar.
+    pub visibility_name: Option<String>,
     pub member_title: Option<String>,
     pub is_static: bool,
     pub is_abstract: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SceneEdge {
-    /// `None` kalau salah satu ujungnya tidak punya kotak.
-    pub geometry: Option<Geometry>,
-    pub structural: bool,
-    /// Bagian dari flow yang sedang dipilih.
-    pub in_flow: bool,
-    pub from: String,
-    pub to: String,
-    /// Operasi, data, dan jumlah relasi yang tergabung.
-    pub meta: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FlowItem {
-    pub id: String,
-    pub name: String,
-    pub steps: usize,
-    pub selected: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FlowStepItem {
-    /// Indeks panah di [`Scene::edges`].
-    pub route: usize,
-    pub meta: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FlowDetail {
-    pub description: Option<String>,
-    pub steps: Vec<FlowStepItem>,
-    /// Step yang tidak tampil karena relasinya berada di dalam satu elemen di level ini.
-    pub hidden: usize,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Scene {
-    pub width: f32,
-    pub height: f32,
-    /// Urutan gambar: wilayah dan kartu dulu, lalu tempat dan baris kartu.
-    pub boxes: Vec<SceneBox>,
-    pub edges: Vec<SceneEdge>,
-    pub badges: Vec<Badge>,
-    pub flows: Vec<FlowItem>,
-    pub flow: Option<FlowDetail>,
 }
 
 /// Ringkasan kontrak di kotak kode yang tertutup: `(id: OrderId) → Option<Order>`.
@@ -160,32 +114,11 @@ fn member_title(n: &Node, text: &str) -> String {
     parts.join("\n")
 }
 
-fn data_text(e: &LiftedEdge) -> String {
-    let part = |dir: Dir, verb: &str| {
-        let d = e.data.iter().find(|d| d.dir == dir)?;
-        let what = if d.payload.is_empty() {
-            "data".to_string()
-        } else {
-            d.payload.join(", ")
-        };
-        Some(format!("{verb} {what}"))
-    };
-    [part(Dir::Push, "kirim"), part(Dir::Pull, "ambil")]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
-}
-
-fn scene_box(tree: &Tree, rect: MapBox) -> Option<SceneBox> {
+fn scene_box(tree: &Tree, rect: MapBox, lang: Lang) -> Option<SceneBox> {
     let n = tree.node(&rect.id)?;
     let code = n.code.as_ref();
     let form = code.and_then(|c| c.form.as_deref());
-    let kind_label = format!(
-        "{}{}",
-        form.unwrap_or(n.kind),
-        if n.external { " · eksternal" } else { "" }
-    );
+    let kind_label = text::kind_name(n.kind, form, n.external, lang);
     let (kind, text, detail) = if rect.member.is_some() {
         (BoxKind::Member, member_line(n), None)
     } else if rect.card {
@@ -211,88 +144,18 @@ fn scene_box(tree: &Tree, rect: MapBox) -> Option<SceneBox> {
         member_title: (kind == BoxKind::Member).then(|| member_title(n, &text)),
         text,
         kind_label,
+        description: n.description.clone().filter(|d| !d.is_empty()),
         detail,
         visibility: visibility(n),
+        visibility_name: code.and_then(|c| c.visibility.clone()),
         is_static: code.is_some_and(|c| c.is_static),
         is_abstract: code.is_some_and(|c| c.is_abstract),
     })
 }
 
 /// Peta menggambar wilayah dan kartu dahulu, lalu tempat dan baris kartu.
-pub fn scene_boxes(tree: &Tree, boxes: Vec<MapBox>) -> Vec<SceneBox> {
-    let mut boxes: Vec<SceneBox> = boxes.into_iter().filter_map(|b| scene_box(tree, b)).collect();
+pub fn scene_boxes(tree: &Tree, boxes: Vec<MapBox>, lang: Lang) -> Vec<SceneBox> {
+    let mut boxes: Vec<SceneBox> = boxes.into_iter().filter_map(|b| scene_box(tree, b, lang)).collect();
     boxes.sort_by_key(|b| (!matches!(b.kind, BoxKind::Region | BoxKind::Card), b.rect.depth));
     boxes
-}
-
-/// Susun peta untuk elemen yang sedang terbuka dan flow yang dipilih (kalau ada).
-pub fn scene(tree: &Tree, expanded: &HashSet<String>, flow: Option<&str>) -> Scene {
-    let projected = project_map(tree, layout(tree, expanded), expanded, flow);
-    let flow = flow.and_then(|id| tree.flow(id));
-    let name = |id: &str| tree.node(id).map_or_else(|| id.to_string(), |n| n.name.clone());
-    let edges: Vec<SceneEdge> = projected
-        .routes
-        .iter()
-        .map(|route| {
-            let e = &route.edge;
-            let relations = (e.sources.len() > 1).then(|| format!("{} relasi", e.sources.len()));
-            let recursive = (e.from == e.to).then(|| "rekursif".to_string());
-            let meta = [recursive, Some(e.ops.join(", ")), Some(data_text(e)), relations];
-            SceneEdge {
-                geometry: route.geometry,
-                structural: e.structural,
-                in_flow: route.in_flow,
-                from: name(&e.from),
-                to: name(&e.to),
-                meta: meta
-                    .into_iter()
-                    .flatten()
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-            }
-        })
-        .collect();
-
-    let detail = flow.map(|f| FlowDetail {
-        description: f.description.clone(),
-        hidden: projected.hidden_steps,
-        steps: projected
-            .flow_steps
-            .iter()
-            .map(|s| {
-                let (first, last) = (s.steps[0], s.steps[s.steps.len() - 1]);
-                let merged = if s.steps.len() > 1 {
-                    format!("step {first}–{last} digabung")
-                } else {
-                    format!("step {first}")
-                };
-                let meta = std::iter::once(merged).chain(s.labels.iter().cloned());
-                FlowStepItem {
-                    route: s.route,
-                    meta: meta.collect::<Vec<_>>().join(" · "),
-                }
-            })
-            .collect(),
-    });
-
-    Scene {
-        width: projected.layout.width,
-        height: projected.layout.height,
-        boxes: scene_boxes(tree, projected.layout.boxes),
-        edges,
-        badges: projected.badges,
-        flows: tree
-            .model
-            .flows
-            .iter()
-            .map(|f| FlowItem {
-                id: f.id.clone(),
-                name: f.name.clone(),
-                steps: f.steps.len(),
-                selected: flow.is_some_and(|x| x.id == f.id),
-            })
-            .collect(),
-        flow: detail,
-    }
 }
