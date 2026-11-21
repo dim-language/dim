@@ -1,6 +1,6 @@
 [package]
 name = "dim"
-description = "Parser dan analyzer bahasa diagram dim"
+description = "SDK dim: bahasa diagram, peta zoom, dan edit lewat peta"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,3 +9,10 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+default = ["map", "edit"]
+# Peta zoom: lifting relasi, layout, garis, state tampilan, dan teks peta.
+map = []
+# Edit lewat peta: menulis ulang teks sumber. Butuh `map`.
+edit = ["map"]

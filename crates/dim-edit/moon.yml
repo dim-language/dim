@@ -1,6 +1,0 @@
-$schema: '../../.moon/cache/schemas/project.json'
-language: 'rust'
-layer: 'library'
-dependsOn:
-  - 'dim'
-  - 'dim-map'

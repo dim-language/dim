@@ -6,7 +6,8 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use crate::tree::Tree;
+use crate::code::TYPE_FORMS;
+use crate::map::tree::Tree;
 
 // Ukuran layout mengikuti grid 8px.
 const PLACE_W: f32 = 168.0;
@@ -18,7 +19,6 @@ const PAD: f32 = 16.0;
 pub const HEADER: f32 = 48.0;
 
 // Kartu tipe: kepala (nama, jenis, parameter konstruktor), lalu baris field dan method.
-const TYPE_FORMS: [&str; 5] = ["class", "interface", "struct", "enum", "trait"];
 const CARD_W: f32 = 304.0;
 /// Tinggi kepala kartu tipe.
 pub const CARD_HEAD: f32 = 64.0;

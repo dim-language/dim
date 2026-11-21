@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use dim_edit::Localized;
+use dim::i18n::Localized;
 
 /// Where the local project lives in the app's storage.
 pub const LOCAL_ROOT: &str = "app:/data/proyek";
@@ -303,7 +303,7 @@ impl Project {
         if let Some(next) = self
             .files
             .get(&entry)
-            .and_then(|f| dim_edit::text::add_import(&entry, &f.text, &name))
+            .and_then(|f| dim::edit::text::add_import(&entry, &f.text, &name))
         {
             self.set_text(&entry, next);
         }
@@ -326,7 +326,7 @@ impl Project {
         let mut changed = vec![new.to_string()];
         for name in self.files.keys().cloned().collect::<Vec<_>>() {
             let text = self.files[&name].text.clone();
-            if let Some(next) = dim_edit::text::retarget_imports(&name, &text, old, new) {
+            if let Some(next) = dim::edit::text::retarget_imports(&name, &text, old, new) {
                 if name != new {
                     before.push((name.clone(), Some(text)));
                 }
@@ -361,7 +361,7 @@ impl Project {
         let mut changed = vec![];
         for other in self.files.keys().cloned().collect::<Vec<_>>() {
             let text = self.files[&other].text.clone();
-            if let Some(next) = dim_edit::text::drop_plain_imports(&other, &text, name) {
+            if let Some(next) = dim::edit::text::drop_plain_imports(&other, &text, name) {
                 before.push((other.clone(), Some(text)));
                 self.set_text(&other, next);
                 changed.push(other);
@@ -598,11 +598,11 @@ mod tests {
     #[test]
     fn a_new_file_without_imports_goes_after_the_header() {
         assert_eq!(
-            dim_edit::text::add_import("main.dim", "// a\n// b\nperson x;", "n.dim").unwrap(),
+            dim::edit::text::add_import("main.dim", "// a\n// b\nperson x;", "n.dim").unwrap(),
             "// a\n// b\nimport \"n.dim\";\n\nperson x;"
         );
         assert_eq!(
-            dim_edit::text::add_import("main.dim", "", "n.dim").unwrap(),
+            dim::edit::text::add_import("main.dim", "", "n.dim").unwrap(),
             "import \"n.dim\";\n"
         );
     }

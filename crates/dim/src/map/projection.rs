@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::{FlowStep, Geometry, Layout, LiftedEdge, MapBox, Pt, Tree, geometry};
+use crate::map::{FlowStep, Geometry, Layout, LiftedEdge, MapBox, Pt, Tree, geometry};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectedRoute {

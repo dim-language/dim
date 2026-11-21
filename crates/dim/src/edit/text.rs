@@ -4,10 +4,10 @@
 
 use std::ops::Range;
 
-use dim::ast::{Stmt, Value};
-use dim::lexer::{Tok, Token, lex};
-use dim::load::join_path;
-use dim::parser::parse;
+use crate::ast::{Stmt, Value};
+use crate::lexer::{Tok, Token, lex};
+use crate::load::join_path;
+use crate::parser::parse;
 
 /// Offset byte untuk baris dan kolom compiler (mulai dari 1, kolom dihitung per karakter).
 pub fn offset_at(text: &str, line: usize, col: usize) -> usize {
@@ -138,7 +138,7 @@ pub fn insert_child(text: &str, parent: Range<usize>, statement: &str, _statemen
         let end = with_semicolon(text, parent.start..end).end;
         out.push_str(&text[end..]);
     }
-    dim::format::format_touched(&out, std::slice::from_ref(&touched)).ok()
+    crate::format::format_touched(&out, std::slice::from_ref(&touched)).ok()
 }
 
 /// Relasi baru di akhir file. `label` boleh kosong.
@@ -209,7 +209,7 @@ pub fn apply_canonical(text: &str, mut edits: Vec<(Range<usize>, String)>) -> St
         .collect::<Vec<_>>();
     let edited = apply(text, edits, &mut []);
     // Project file operations also work on text with unfinished edits.
-    dim::format::format_touched(&edited, &touched).unwrap_or(edited)
+    crate::format::format_touched(&edited, &touched).unwrap_or(edited)
 }
 
 /// Rentang di `ranges` tanpa yang berada di dalam rentang lain.
@@ -546,7 +546,7 @@ fn statements(text: &str) -> Vec<Stmt> {
     parse(tokens, &mut diagnostics)
 }
 
-fn imports(text: &str) -> Vec<(dim::ast::FileRef, bool)> {
+fn imports(text: &str) -> Vec<(crate::ast::FileRef, bool)> {
     statements(text)
         .into_iter()
         .filter_map(|stmt| match stmt {
@@ -728,13 +728,13 @@ mod tests {
 
     /// Rentang statement elemen `id`, dari span yang dilaporkan compiler.
     fn span_of(text: &str, id: &str) -> Range<usize> {
-        let model = dim::compile("main.dim", text).model.expect("teks valid");
+        let model = crate::compile("main.dim", text).model.expect("teks valid");
         let node = model.nodes.iter().find(|n| n.id == id).expect("elemen ada");
         offset_at(text, node.span.line, node.span.col)..offset_at(text, node.span.end_line, node.span.end_col)
     }
 
     fn ids(text: &str) -> Vec<String> {
-        let out = dim::compile("main.dim", text);
+        let out = crate::compile("main.dim", text);
         assert!(!out.has_errors(), "{}\n{text}", out.render_diagnostics());
         out.model.unwrap().nodes.into_iter().map(|n| n.id).collect()
     }
@@ -800,7 +800,7 @@ mod tests {
         let out = add_top_level(text, "person", "pembeli", "Pembeli");
         let out = add_relation(&out, "pembeli", "toko.web", " belanja ");
         assert!(out.ends_with("}\nperson pembeli \"Pembeli\";\npembeli -> toko.web \"belanja\";\n"));
-        let model = dim::compile("main.dim", &out).model.expect("valid");
+        let model = crate::compile("main.dim", &out).model.expect("valid");
         assert_eq!(model.edges.len(), 1);
         assert!(add_relation("", "a", "b", "").starts_with("a -> b;"));
     }

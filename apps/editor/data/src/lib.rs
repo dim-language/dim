@@ -11,8 +11,8 @@ mod view;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use dim_edit::Localized;
-use dim_map::{Tree, ZoomLayout};
+use dim::i18n::Localized;
+use dim::map::{Tree, ZoomLayout};
 
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
 use serde_json::{json, Value as Json};
@@ -282,7 +282,7 @@ impl DimEditor {
         let no_map = || Localized::new("There is no map to edit yet.", "Belum ada peta untuk diedit.");
         let valid = self.valid.as_ref().ok_or_else(no_map)?;
         let model = valid.output.model.as_ref().ok_or_else(no_map)?;
-        let base = dim_edit::Base {
+        let base = dim::edit::Base {
             entry: &entry,
             valid: &valid.texts,
             model,
@@ -306,7 +306,7 @@ impl DimEditor {
         if plan.files.is_empty() {
             return Ok((false, focus));
         }
-        let changes = dim_edit::carry(&plan.what, &valid.texts, &self.project.texts(), plan.files)?;
+        let changes = dim::edit::carry(&plan.what, &valid.texts, &self.project.texts(), plan.files)?;
         self.project.rewrite(plan.label, changes);
         Ok((true, focus))
     }
@@ -699,7 +699,7 @@ fn kind_rules() -> Vec<KindRule> {
         .chain(dim::ast::KINDS.into_iter().map(|k| Some(k.as_str())))
         .map(|parent| KindRule {
             parent: parent.unwrap_or("").to_string(),
-            kinds: dim_edit::child_kinds(parent).into_iter().map(str::to_string).collect(),
+            kinds: dim::edit::child_kinds(parent).into_iter().map(str::to_string).collect(),
         })
         .collect()
 }

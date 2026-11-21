@@ -21,15 +21,10 @@ serde_json = "1"
 [build-dependencies]
 contract.workspace = true
 
-# The language and the map, from this repo.
+# The dim SDK from this repo: the language, the map (`map`), and map edits (`edit`).
 [dependencies.dim]
 path = "../../../crates/dim"
-
-[dependencies.dim-map]
-path = "../../../crates/dim-map"
-
-[dependencies.dim-edit]
-path = "../../../crates/dim-edit"
+features = ["map", "edit"]
 
 [dev-dependencies]
 serde_json = "1"

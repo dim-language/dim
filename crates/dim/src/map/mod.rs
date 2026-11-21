@@ -1,4 +1,4 @@
-//! Peta zoom: dari [`dim::model::Model`] ke kotak dan garis yang siap digambar.
+//! Peta zoom: dari [`crate::model::Model`] ke kotak dan garis yang siap digambar.
 //!
 //! Lifting dan aggregasi relasi (SPEC §10), lifting flow (§12), layout otomatis,
 //! dan bentuk garis panah dipakai bersama oleh viewer web dan editor.

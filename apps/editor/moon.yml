@@ -3,8 +3,6 @@ layer: 'application'
 stack: 'frontend'
 dependsOn:
   - 'dim'
-  - 'dim-map'
-  - 'dim-edit'
 # Task Rust warisan (`.moon/tasks/rust.yml`) memakai Cargo.toml di root project, sedangkan di sini crate-nya
 # ada di `data/`. Semua task ditulis di bawah.
 workspace:
@@ -27,8 +25,6 @@ fileGroups:
     - 'data/src/**/*'
     - 'data/tests/**/*'
     - '/crates/dim/src/**/*'
-    - '/crates/dim-map/src/**/*'
-    - '/crates/dim-edit/src/**/*'
     - '/docs/examples/shop/**/*'
 # Task Exact memakai launcher yang mendahulukan shim Rustup. `EXACT` bisa menunjuk checkout lain.
 # Tes web butuh `CHROME`, path ke Chrome atau Edge.
