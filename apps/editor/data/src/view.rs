@@ -12,6 +12,9 @@ use std::sync::LazyLock;
 use dim::diag::Severity;
 use dim::load::MemLoader;
 use dim::vocab;
+use dim::i18n::Lang;
+use dim::map::inspect::icon;
+use dim::map::text::{child_summary, kind_name};
 use dim::map::{project_map, Tree, ZoomLayout};
 
 pub struct ViewBox {
@@ -144,71 +147,6 @@ pub(crate) fn utf16_line_col(text: &str, line: usize, col: usize) -> f64 {
     off
 }
 
-pub(crate) fn icon(kind: &str, shape: &str) -> &'static str {
-    if shape == "database" || shape == "cylinder" {
-        return "database";
-    }
-    match kind {
-        "person" => "person",
-        "system" => "system",
-        "container" => "container",
-        "component" => "component",
-        _ => "code",
-    }
-}
-
-pub(crate) fn kind_name(kind: &str, form: Option<&str>, external: bool, language: &str) -> String {
-    let name = match (kind, language) {
-        ("person", "id") => "Orang",
-        ("system", "id") => "Sistem",
-        ("component", "id") => "Komponen",
-        ("person", _) => "Person",
-        ("system", _) => "System",
-        ("container", _) => "Container",
-        ("component", _) => "Component",
-        (_, "id") => form.unwrap_or("Kode"),
-        _ => form.unwrap_or("Code"),
-    };
-    match (external, language) {
-        (true, "id") => format!("{name} eksternal"),
-        (true, _) => format!("External {name}"),
-        (false, _) => name.to_string(),
-    }
-}
-
-pub(crate) fn child_summary(tree: &Tree, id: &str, language: &str) -> String {
-    let mut counts = HashMap::new();
-    for child in tree.children(Some(id)).iter().filter_map(|id| tree.node(id)) {
-        *counts.entry(child.kind).or_insert(0usize) += 1;
-    }
-    vocab::KINDS
-        .iter()
-        .filter_map(|kind| {
-            let kind = kind.as_str();
-            let &count = counts.get(kind)?;
-            let label = match (kind, language, count) {
-                ("person", "id", _) => "orang",
-                ("system", "id", _) => "sistem",
-                ("component", "id", _) => "komponen",
-                ("container", "id", _) => "container",
-                (_, "id", _) => "kode",
-                ("person", _, 1) => "person",
-                ("person", _, _) => "people",
-                ("system", _, 1) => "system",
-                ("system", _, _) => "systems",
-                ("container", _, 1) => "container",
-                ("container", _, _) => "containers",
-                ("component", _, 1) => "component",
-                ("component", _, _) => "components",
-                (_, _, 1) => "code element",
-                _ => "code elements",
-            };
-            Some(format!("{count} {label}"))
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 fn rank(kind: &str) -> u8 {
     match kind {
         "person" | "system" => 1,
@@ -287,6 +225,7 @@ pub fn render(
     };
     let zoom = zoom.clamp(0.02, 16.0);
     let tree = Tree::new(model);
+    let lang = Lang::parse(language);
     let open = camera.expanded(&tree, zoom, prev);
     let projection = project_map(&tree, camera.project(&tree, &open), &open, Some(flow));
     let mut boxes = Vec::new();
@@ -310,7 +249,7 @@ pub fn render(
         let summary = node
             .description
             .clone()
-            .unwrap_or_else(|| child_summary(&tree, &node.id, language));
+            .unwrap_or_else(|| child_summary(&tree, &node.id, lang));
         let s = &node.span;
         let ftext = out
             .files
@@ -327,7 +266,7 @@ pub fn render(
             h: b.h as f64,
             kind,
             name: node.name.clone(),
-            kind_label: kind_name(node.kind, code.and_then(|c| c.form.as_deref()), node.external, language),
+            kind_label: kind_name(node.kind, code.and_then(|c| c.form.as_deref()), node.external, lang),
             detail: node
                 .tech
                 .clone()
@@ -415,7 +354,7 @@ pub fn render(
             ["system", "container", "component", "code"][(deepest as usize).clamp(1, 4) - 1],
             None,
             false,
-            language,
+            lang,
         ),
         open,
     }

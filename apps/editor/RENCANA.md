@@ -4,7 +4,7 @@
 
 ## Sudah ada (dari spike)
 
-- `dim` dan `dim-map` sebagai data Rust: wasm di web, native di Mac.
+- SDK `dim` (dengan modul `map` dan `edit`) sebagai data Rust: wasm di web, native di Mac.
 - Panel kode: textarea dengan warna sintaks dan penanda error lewat `decorations`, plus nomor baris.
 - Peta yang di-zoom seperti peta: posisi kotak tetap, dan detail muncul makin dalam saat di-zoom. Tidak ada Z1–Z4.
 - Sorotan alur, klik kanan "Tampilkan di kode", dobel klik untuk zoom ke kotak, dan panel Rincian sederhana.
@@ -26,7 +26,7 @@ Yang belum:
 
 ## Tahap 2: tampilan baru (selesai)
 
-Logo ada di atas panel kiri. Bilah atas menampilkan lokasi yang sedang dilihat, misalnya `Proyek › Online Shop › API`. Rincian panel samping dihitung di `data/src/inspect.rs`.
+Logo ada di atas panel kiri. Bilah atas menampilkan lokasi yang sedang dilihat, misalnya `Proyek › Online Shop › API`. Rincian panel samping dihitung di `dim::map::inspect`.
 
 - [x] Panel kiri berlabuh dengan `Kode | Struktur` (segmented control asli di Mac). Struktur berisi pohon elemen, terbuka sampai level container, dengan kolom cari dan daftar alur. Memilih elemen di pohon menggeser peta ke elemen itu, dan memperbesar peta kalau elemennya masih tertutup.
 - [x] Rincian di kanan menampilkan yang dipilih, seperti di mockup (bukan tab):
@@ -48,7 +48,7 @@ Yang belum:
 
 ## Tahap 3: edit lewat peta (selesai)
 
-Logika edit lewat peta ada di `crates/dim-edit`, diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
+Logika edit lewat peta ada di `dim::edit` (`crates/dim/src/edit/`), diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
 
 - [x] Klik kanan kotak (atau `⋯` di Rincian): Tampilkan di kode, Tambah isi…, Ganti nama…, Pindahkan…, Tarik panah…, Hapus…. Tombol "+ Elemen" di peta menambah sistem atau orang di tingkat teratas.
 - [x] Pindahkan dan Tarik panah menunggu tujuan, yang dipilih di peta atau di pohon Struktur. Ada bannernya di atas peta, dan bisa dibatalkan dengan Esc.
@@ -77,7 +77,7 @@ Yang belum, karena Exact:
 
 ## Tahap 5: peta
 
-- [ ] Layout `dim-map`: panah siku, dan pill yang tidak bertumpuk.
+- [ ] Layout `dim::map`: panah siku, dan pill yang tidak bertumpuk.
 - [ ] Kotak bisa difokus dan dibuka dengan keyboard, plus label untuk VoiceOver dan pembaca layar.
 - [ ] Cek dengan tangan: menu klik kanan native (NSMenu) di Mac.
 
@@ -85,5 +85,5 @@ Yang belum, karena Exact:
 
 - [ ] Bundle `dim.app` dan build web statis dari app ini.
 - [x] Hapus app Mac lama (`apps/mac`).
-- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `packages/zoom-map`.
+- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `@dim/sdk/map` (`sdk/typescript`).
 - [ ] Perbarui README dan tautan dari docs.

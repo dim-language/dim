@@ -4,7 +4,6 @@
 //! Reading or writing is a job: a queue of steps, one storage request each, kept per source between
 //! `answer` and the `parse` calls that bring each step's reply.
 
-mod inspect;
 mod project;
 mod view;
 
@@ -12,7 +11,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use dim::i18n::Localized;
-use dim::map::{Tree, ZoomLayout};
+use dim::i18n::Lang;
+use dim::map::{inspect, Tree, ZoomLayout};
+use dim::model::SpanOut;
 
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
 use serde_json::{json, Value as Json};
@@ -704,17 +705,29 @@ fn kind_rules() -> Vec<KindRule> {
         .collect()
 }
 
-fn place(p: &inspect::Place) -> Place {
+/// Where the SDK says something is written, as the UTF-16 range the code field selects.
+fn place(out: &dim::Output, span: &SpanOut) -> Place {
+    let text = out
+        .files
+        .iter()
+        .find(|f| f.name == span.file)
+        .map(|f| f.text.as_str())
+        .unwrap_or("");
     Place {
-        file: p.file.clone(),
-        line: p.line,
-        start: p.start,
-        end: p.end,
+        file: span.file.clone(),
+        line: span.line as f64,
+        start: view::utf16_line_col(text, span.line, span.col),
+        end: view::utf16_line_col(text, span.end_line, span.end_col),
     }
 }
 
 fn no_place() -> Place {
-    place(&inspect::Place::default())
+    Place {
+        file: String::new(),
+        line: 0.0,
+        start: 0.0,
+        end: 0.0,
+    }
 }
 
 fn crumbs(items: Vec<inspect::Crumb>) -> Vec<Crumb> {
@@ -731,7 +744,7 @@ fn outline_value(out: Option<&dim::Output>, toggled: &str, query: &str) -> Value
                 .map(|r| TreeRow {
                     id: r.id,
                     name: r.name,
-                    depth: r.depth,
+                    depth: r.depth as f64,
                     icon: r.icon.to_string(),
                     branch: r.branch,
                     open: r.open,
@@ -747,20 +760,20 @@ fn outline_value(out: Option<&dim::Output>, toggled: &str, query: &str) -> Value
 fn element_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
     let found = out.and_then(|o| {
         let tree = Tree::new(o.model.as_ref()?);
-        inspect::element(o, &tree, id, language)
+        Some((o, inspect::element(&tree, id, Lang::parse(language))?))
     });
     match found {
-        Some(e) => Element {
+        Some((o, e)) => Element {
             id: e.id,
             name: e.name,
             icon: e.icon.to_string(),
             node: e.node.to_string(),
-            inside: e.inside,
-            touching: e.touching,
+            inside: e.inside as f64,
+            touching: e.touching as f64,
             kind_label: e.kind_label,
             tech: e.tech,
             description: e.description,
-            place: place(&e.place),
+            place: place(o, &e.place),
             source: e.source,
             types: crumbs(e.types),
             trail: crumbs(e.trail),
@@ -819,19 +832,19 @@ fn element_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
 fn flow_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
     let found = out.and_then(|o| {
         let tree = Tree::new(o.model.as_ref()?);
-        inspect::flow(o, &tree, id, language)
+        Some((o, inspect::flow(&tree, id, Lang::parse(language))?))
     });
     match found {
-        Some(f) => FlowInfo {
+        Some((o, f)) => FlowInfo {
             id: f.id,
             name: f.name,
             description: f.description,
-            place: place(&f.place),
+            place: place(o, &f.place),
             steps: f
                 .steps
                 .into_iter()
                 .map(|s| StepRow {
-                    n: s.n,
+                    n: s.n as f64,
                     label: s.label,
                     route: s.route,
                 })
@@ -850,12 +863,10 @@ fn flow_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
 
 fn edge_value(out: Option<&dim::Output>, sources: &str) -> Value {
     let ids: Vec<&str> = sources.lines().filter(|l| !l.is_empty()).collect();
-    let relations = out
-        .and_then(|o| {
-            let tree = Tree::new(o.model.as_ref()?);
-            Some(inspect::relations(o, &tree, &ids))
-        })
-        .unwrap_or_default()
+    let Some((o, tree)) = out.and_then(|o| Some((o, Tree::new(o.model.as_ref()?)))) else {
+        return EdgeInfo { relations: vec![] }.to_value();
+    };
+    let relations = inspect::relations(&tree, &ids)
         .into_iter()
         .map(|r| Relation {
             id: r.id,
@@ -864,7 +875,7 @@ fn edge_value(out: Option<&dim::Output>, sources: &str) -> Value {
             label: r.label,
             op: r.op,
             tech: r.tech,
-            place: place(&r.place),
+            place: place(o, &r.place),
             types: crumbs(r.types),
         })
         .collect();

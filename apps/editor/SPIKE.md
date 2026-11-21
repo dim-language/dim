@@ -4,7 +4,7 @@ Catatan spike yang dibuat di luar repo (`~/src/dim-exact-spike`) sebelum app ini
 
 ## Isi
 
-- `data/src/view.rs` memanggil `dim::compile_with` dan `dim_map::scene()`. Hasilnya kotak, panah (SVG path dan kepala panah), nomor langkah alur, diagnostik dengan offset UTF-16, dan span warna sintaks (kategorinya sama dengan mode CodeMirror di editor web).
+- `data/src/view.rs` memanggil `dim::compile_with`, lalu `project_map` dan `ZoomLayout` dari `dim::map` (dulu crate `dim-map`). Hasilnya kotak, panah (SVG path dan kepala panah), nomor langkah alur, diagnostik dengan offset UTF-16, dan span warna sintaks (kategorinya sama dengan mode CodeMirror di editor web).
 - `data/src/lib.rs` adalah DataSource Exact dengan source `fileNames`, `fileText`, `putFile`, `compile` dan `highlight`. Selama teks punya error, peta valid terakhir tetap ditampilkan.
 - `app.contract` (±280 baris) memuat panel kode (textarea + `decorations` + kolom nomor baris), peta di dalam `scroll` yang bisa di-zoom (detail ikut zoom, tanpa Z1–Z4), sorotan alur, klik kanan (`contextPopover`) dengan "Tampilkan di kode", dan panel Rincian.
 - `app.test.contract` berisi 4 tes (termasuk zoom out → hanya sistem, zoom in → sampai kode). Keempatnya lolos di web dan macOS dengan file tes yang sama.
@@ -28,7 +28,7 @@ Catatan spike yang dibuat di luar repo (`~/src/dim-exact-spike`) sebelum app ini
 - Compiler memberi 24 peringatan warna: hex tidak ikut mode gelap, dan Exact minta role atau token `app.forma`.
 - Kontrol jadi milik platform. Di Mac, tab file berubah jadi segmented control AppKit dan tombol zoom jadi tombol native. Di web, tombol alur tampil bergaris.
 - Waktu build: build Mac pertama 3 menit, build Mac berikutnya beberapa detik, build web untuk agent sekitar 1 menit.
-- Layout peta masih layout `dim-map` yang sekarang (susun vertikal, panah kurva, pill kadang bertumpuk). Ini pekerjaan `dim-map`, bukan batasan Exact.
+- Layout peta masih layout `dim-map` yang sekarang (susun vertikal, panah kurva, pill kadang bertumpuk). Ini pekerjaan `dim::map`, bukan batasan Exact.
 
 ## Zoom seperti peta (tanpa Z1–Z4)
 
