@@ -4,9 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use dim::diag::{Diagnostic, Severity, SourceFile};
 use dim::load::MemLoader;
+use dim::map::scene::{SceneBox, scene_boxes};
+use dim::map::{Badge, FlowStep, LiftedEdge, Tree, ZoomLayout, layout, project_map};
 use dim::model::Model;
-use dim_map::scene::{SceneBox, scene_boxes};
-use dim_map::{Badge, FlowStep, LiftedEdge, Tree, ZoomLayout, layout, project_map};
 use serde::Serialize;
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 

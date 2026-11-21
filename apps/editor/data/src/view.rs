@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use dim::diag::Severity;
 use dim::load::MemLoader;
 use dim::vocab;
-use dim_map::{project_map, Tree, ZoomLayout};
+use dim::map::{project_map, Tree, ZoomLayout};
 
 pub struct ViewBox {
     pub id: String,

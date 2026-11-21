@@ -3,13 +3,13 @@
 
 use std::collections::HashSet;
 
-use dim::model::{Dir, Node};
+use crate::model::{Dir, Node};
 use serde::Serialize;
 
-use crate::geometry::Geometry;
-use crate::layout::{MapBox, layout};
-use crate::projection::{Badge, project_map};
-use crate::tree::{LiftedEdge, Tree};
+use crate::map::geometry::Geometry;
+use crate::map::layout::{MapBox, layout};
+use crate::map::projection::{Badge, project_map};
+use crate::map::tree::{LiftedEdge, Tree};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]

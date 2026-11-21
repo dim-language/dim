@@ -5,14 +5,15 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use dim::Output;
-use dim::ast::{KINDS, Kind};
-use dim::code::TYPE_FORMS;
-use dim::load::MemLoader;
-use dim::model::{Edge, Model, SpanOut};
-use dim_map::Tree;
+use crate::Output;
+use crate::ast::{KINDS, Kind};
+use crate::code::TYPE_FORMS;
+use crate::load::MemLoader;
+use crate::map::Tree;
+use crate::model::{Edge, Model, SpanOut};
 
-use crate::{Localized, text};
+use crate::edit::text;
+use crate::i18n::Localized;
 
 /// `id` adalah `root` atau berada di dalamnya.
 pub fn within(id: &str, root: &str) -> bool {
@@ -114,7 +115,7 @@ impl Base<'_> {
         let mut texts = self.valid.clone();
         texts.extend(planned.iter().cloned());
         let entry_text = texts.get(self.entry).cloned().unwrap_or_default();
-        let out = dim::compile_with(self.entry, &entry_text, &MemLoader { files: texts });
+        let out = crate::compile_with(self.entry, &entry_text, &MemLoader { files: texts });
         if let Some(d) = out.diagnostics.iter().find(|d| d.is_error()) {
             let file = &out.files[d.span.file as usize];
             let (line, col) = file.line_col(d.span.start);
@@ -862,7 +863,7 @@ extend toko.api.order { description \"Pesanan\"; }
 ";
 
     fn base(texts: &HashMap<String, String>) -> (Model, HashMap<String, String>) {
-        let out = dim::compile_with("main.dim", &texts["main.dim"], &MemLoader { files: texts.clone() });
+        let out = crate::compile_with("main.dim", &texts["main.dim"], &MemLoader { files: texts.clone() });
         assert!(!out.has_errors(), "{}", out.render_diagnostics());
         (out.model.unwrap(), texts.clone())
     }

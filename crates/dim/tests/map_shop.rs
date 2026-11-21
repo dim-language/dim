@@ -1,10 +1,11 @@
 //! Peta dari `docs/examples/shop`, model yang sama dengan yang dipakai docs dan editor web.
+#![cfg(feature = "map")]
 
 use std::collections::HashSet;
 use std::path::Path;
 
+use dim::map::{BoxKind, Curve, MapBox, Tree, ZoomLayout, geometry, layout, project_map, scene};
 use dim::model::{Dir, Model};
-use dim_map::{BoxKind, Curve, MapBox, Tree, ZoomLayout, geometry, layout, project_map, scene};
 
 fn shop(file: &str) -> Model {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/shop");
@@ -264,7 +265,7 @@ fn scene_carries_text_flow_numbers_and_paint_order() {
     let s = scene(&tree, &tree.expanded_for_level(4), Some(&flow.id));
 
     // Wilayah dan kartu digambar sebelum tempat dan baris kartu.
-    let under = |b: &dim_map::SceneBox| matches!(b.kind, BoxKind::Region | BoxKind::Card);
+    let under = |b: &dim::map::SceneBox| matches!(b.kind, BoxKind::Region | BoxKind::Card);
     let first_top = s.boxes.iter().position(|b| !under(b)).unwrap();
     assert!(s.boxes[first_top..].iter().all(|b| !under(b)));
 

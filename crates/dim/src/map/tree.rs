@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dim::model::{DataFlow, Edge, Flow, Model, Node};
+use crate::model::{DataFlow, Edge, Flow, Model, Node};
 use serde::Serialize;
 
 pub struct Tree<'a> {

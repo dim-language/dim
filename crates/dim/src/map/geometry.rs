@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::layout::MapBox;
+use crate::map::layout::MapBox;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Pt {

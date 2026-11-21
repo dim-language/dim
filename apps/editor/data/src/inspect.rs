@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use dim::code::CodeDetail;
 use dim::model::{Edge, Model, SpanOut};
 use dim::Output;
-use dim_map::Tree;
+use dim::map::Tree;
 
 use crate::view::{child_summary, icon, kind_name, utf16_line_col};
 
@@ -329,12 +329,12 @@ pub fn element(out: &Output, tree: &Tree, id: &str, language: &str) -> Option<El
     let inside = model
         .nodes
         .iter()
-        .filter(|x| x.id != id && dim_edit::within(&x.id, id))
+        .filter(|x| x.id != id && dim::edit::within(&x.id, id))
         .count();
     let touching = model
         .edges
         .iter()
-        .filter(|e| dim_edit::within(&e.from, id) || dim_edit::within(&e.to, id))
+        .filter(|e| dim::edit::within(&e.from, id) || dim::edit::within(&e.to, id))
         .count();
     Some(Element {
         id: n.id.clone(),

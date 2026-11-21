@@ -1,13 +1,22 @@
-//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `docs/src/content/docs/referensi/spesifikasi.md`.
+//! SDK Rust untuk `dim`: parser dan analyzer bahasa, plus peta zoom (`map`) dan edit lewat peta (`edit`).
+//! Spesifikasi: `docs/src/content/docs/referensi/spesifikasi.md`.
+//!
+//! Semua logika dan teks untuk pengguna ada di sini. Binding lain (WASM di `dim-web`, `@dim/sdk` untuk
+//! TypeScript) hanya membungkus crate ini.
 
 pub mod analyze;
 pub mod ast;
 pub mod code;
 pub mod diag;
+#[cfg(feature = "edit")]
+pub mod edit;
 pub mod format;
 pub mod http;
+pub mod i18n;
 pub mod lexer;
 pub mod load;
+#[cfg(feature = "map")]
+pub mod map;
 pub mod model;
 pub mod parser;
 pub mod vocab;

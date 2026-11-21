@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::{Layout, MapBox, Tree, layout};
+use crate::map::{Layout, MapBox, Tree, layout};
 
 const AREA_PER_CHILD: f32 = 22_400.0;
 const MIN_CHILD: f32 = 72.0;
