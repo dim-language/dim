@@ -1,4 +1,4 @@
-//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `public/apps/docs/src/content/docs/referensi/spesifikasi.md`.
+//! Parser dan analyzer untuk bahasa `dim`. Spesifikasi: `docs/src/content/docs/referensi/spesifikasi.md`.
 
 pub mod analyze;
 pub mod ast;

@@ -43,7 +43,16 @@ The last relation starts at the `save_order()` function. When the map is zoomed 
 
 ## Development
 
-This repository contains the Rust engine, CLI, and Exact editor. The [TypeScript SDK and docs](https://github.com/a-man-called-q/dim-sdk) live in the pinned `public/` submodule. It also supplies the shop fixture used by the editor and Rust tests.
+This private repository contains the Exact editor, the Rust SDK and CLI, and internal project documents. The two public projects are pinned as independent Git submodules.
+
+| Path | Project |
+|---|---|
+| `docs/` | [DIM documentation and examples](https://github.com/dim-language/docs) |
+| `sdk/typescript/` | [TypeScript SDK](https://github.com/dim-language/dim-sdk), which wraps the Rust SDK compiled to WebAssembly |
+| `apps/editor/` | Exact editor |
+| `crates/` | Rust SDK, CLI, and WebAssembly bindings |
+
+The documentation submodule supplies the shop fixture used by the editor and Rust tests.
 
 ```sh
 git submodule update --init
@@ -56,9 +65,9 @@ cargo test --workspace --locked
 
 ```sh
 cargo install --locked --path crates/dim-cli
-dim check public/examples/shop/main.dim
-dim parse public/examples/shop/main.dim > model.json
-dim fmt public/examples/shop/main.dim --check
+dim check docs/examples/shop/main.dim
+dim parse docs/examples/shop/main.dim > model.json
+dim fmt docs/examples/shop/main.dim --check
 ```
 
 ### Editor
@@ -75,4 +84,4 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 bun scripts/build-runtime.mjs
 ```
 
-The runtime workflow also builds and uploads the six files and manifest in `target/dim-runtime/`. When updating the runtime, bump the Rust workspace version and regenerate it. Copy only that directory's contents into `packages/zoom-map/wasm/` in a checkout of the public repository. Run the SDK checks there, commit the runtime files together, and update the private submodule pin after the public change lands.
+The runtime workflow also builds and uploads the six files and manifest in `target/dim-runtime/`. When updating the runtime, bump the Rust workspace version and regenerate it. Copy only that directory's contents into `wasm/` in a checkout of the public repository. Run the SDK checks there, commit the runtime files together, and update the private submodule pin after the public change lands.

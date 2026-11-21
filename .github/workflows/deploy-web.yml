@@ -8,7 +8,7 @@ on:
       - 'crates/dim/**'
       - 'crates/dim-edit/**'
       - 'crates/dim-map/**'
-      - 'public'
+      - 'docs'
       - 'Cargo.*'
       - 'bun.lock'
       - 'package.json'

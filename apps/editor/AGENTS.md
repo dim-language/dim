@@ -29,7 +29,7 @@ whether notes are sent and whether to keep a diary; under `never`, skip all of t
 
 ## dim
 
-This is the dim editor for web and macOS. `RENCANA.md` tracks remaining work, and `SPIKE.md` records the prototype's findings. The data crate uses `crates/dim` and `crates/dim-map` from this repo by path, and the shop example from `public/examples/shop/`.
+This is the dim editor for web and macOS. `RENCANA.md` tracks remaining work, and `SPIKE.md` records the prototype's findings. The data crate uses `crates/dim` and `crates/dim-map` from this repo by path, and the shop example from `docs/examples/shop/`.
 
 - Size map labels in map units (`13 * k`, where `k = 1 / zoom`), never with `scale`: on macOS a scaled label is a blurred bitmap.
 - The map's layout is computed once with everything open (`data/src/view.rs`); zoom only decides what shows. Keep box positions independent of zoom.

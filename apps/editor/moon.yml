@@ -29,7 +29,7 @@ fileGroups:
     - '/crates/dim/src/**/*'
     - '/crates/dim-map/src/**/*'
     - '/crates/dim-edit/src/**/*'
-    - '/public/examples/shop/**/*'
+    - '/docs/examples/shop/**/*'
 # Task Exact memakai launcher yang mendahulukan shim Rustup. `EXACT` bisa menunjuk checkout lain.
 # Tes web butuh `CHROME`, path ke Chrome atau Edge.
 tasks:

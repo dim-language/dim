@@ -4,8 +4,8 @@ layer: 'library'
 stack: 'backend'
 tasks:
   test:
-    # tests/composition.rs mengompilasi contoh di public/examples/shop/; tests/http.rs mengompilasi
+    # tests/composition.rs mengompilasi contoh di docs/examples/shop/; tests/http.rs mengompilasi
     # contoh §13.1 langsung dari spesifikasi.
     inputs:
-      - '/public/examples/**/*'
-      - '/public/apps/docs/src/content/docs/referensi/spesifikasi/endpoint-http.md'
+      - '/docs/examples/**/*'
+      - '/docs/src/content/docs/referensi/spesifikasi/endpoint-http.md'

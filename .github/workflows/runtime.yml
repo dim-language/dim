@@ -26,8 +26,8 @@ jobs:
       - run: cargo +1.99.1 test --workspace --locked
       - name: Check the shop examples with the CLI
         run: |
-          cargo +1.99.1 run --locked --quiet -p dim-cli -- check public/examples/shop/main.dim
-          cargo +1.99.1 run --locked --quiet -p dim-cli -- check public/examples/shop/to-be.dim
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check docs/examples/shop/main.dim
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check docs/examples/shop/to-be.dim
       - name: Detect runtime changes
         if: github.ref == 'refs/heads/main'
         id: runtime

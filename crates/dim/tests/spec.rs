@@ -1,4 +1,4 @@
-//! Test integrasi terhadap spesifikasi (public/apps/docs/src/content/docs/referensi/spesifikasi.md): setiap aturan normatif dan setiap kode diagnostik.
+//! Test integrasi terhadap spesifikasi (docs/src/content/docs/referensi/spesifikasi.md): setiap aturan normatif dan setiap kode diagnostik.
 
 use dim::compile;
 use dim::model::{Dir, Model};

@@ -31,10 +31,10 @@ fn compare_project(files: &[(&str, &str)], entries: &[&str]) {
 fn formatting_the_shop_preserves_both_architectures() {
     compare_project(
         &[
-            ("main.dim", include_str!("../../../public/examples/shop/main.dim")),
-            ("shop.dim", include_str!("../../../public/examples/shop/shop.dim")),
-            ("payment.dim", include_str!("../../../public/examples/shop/payment.dim")),
-            ("to-be.dim", include_str!("../../../public/examples/shop/to-be.dim")),
+            ("main.dim", include_str!("../../../docs/examples/shop/main.dim")),
+            ("shop.dim", include_str!("../../../docs/examples/shop/shop.dim")),
+            ("payment.dim", include_str!("../../../docs/examples/shop/payment.dim")),
+            ("to-be.dim", include_str!("../../../docs/examples/shop/to-be.dim")),
         ],
         &["main.dim", "to-be.dim"],
     );

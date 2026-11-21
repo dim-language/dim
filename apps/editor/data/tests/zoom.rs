@@ -4,9 +4,9 @@ use std::collections::HashSet;
 #[test]
 fn levels_by_zoom() {
     let files: std::collections::HashMap<String, String> = [
-        ("main.dim", include_str!("../../../../public/examples/shop/main.dim")),
-        ("shop.dim", include_str!("../../../../public/examples/shop/shop.dim")),
-        ("payment.dim", include_str!("../../../../public/examples/shop/payment.dim")),
+        ("main.dim", include_str!("../../../../docs/examples/shop/main.dim")),
+        ("shop.dim", include_str!("../../../../docs/examples/shop/shop.dim")),
+        ("payment.dim", include_str!("../../../../docs/examples/shop/payment.dim")),
     ]
     .iter()
     .map(|(n, t)| (n.to_string(), t.to_string()))

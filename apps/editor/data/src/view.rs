@@ -449,7 +449,7 @@ fn is_constant(word: &str) -> bool {
 }
 
 /// Colour runs for the code field, using the same categories as the docs' grammar
-/// (`public/apps/docs/src/code/dim.tmLanguage.json`).
+/// (`docs/src/code/dim.tmLanguage.json`).
 pub fn highlight(text: &str) -> Vec<Span16> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut u16_at = Vec::with_capacity(chars.len() + 1);

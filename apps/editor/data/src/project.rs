@@ -19,10 +19,10 @@ pub const LOCAL_ROOT: &str = "app:/data/proyek";
 
 /// The shop example: what a new local project starts with.
 pub const EXAMPLE: [(&str, &str); 4] = [
-    ("main.dim", include_str!("../../../../public/examples/shop/main.dim")),
-    ("shop.dim", include_str!("../../../../public/examples/shop/shop.dim")),
-    ("payment.dim", include_str!("../../../../public/examples/shop/payment.dim")),
-    ("to-be.dim", include_str!("../../../../public/examples/shop/to-be.dim")),
+    ("main.dim", include_str!("../../../../docs/examples/shop/main.dim")),
+    ("shop.dim", include_str!("../../../../docs/examples/shop/shop.dim")),
+    ("payment.dim", include_str!("../../../../docs/examples/shop/payment.dim")),
+    ("to-be.dim", include_str!("../../../../docs/examples/shop/to-be.dim")),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

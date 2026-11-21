@@ -1,4 +1,4 @@
-//! Peta dari `public/examples/shop`, model yang sama dengan yang dipakai docs dan editor web.
+//! Peta dari `docs/examples/shop`, model yang sama dengan yang dipakai docs dan editor web.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -7,7 +7,7 @@ use dim::model::{Dir, Model};
 use dim_map::{BoxKind, Curve, MapBox, Tree, ZoomLayout, geometry, layout, project_map, scene};
 
 fn shop(file: &str) -> Model {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/examples/shop");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/shop");
     let text = std::fs::read_to_string(root.join(file)).expect("contoh terbaca");
     let out = dim::compile_with(file, &text, &dim::load::FsLoader { root });
     assert!(!out.has_errors(), "{}", out.render_diagnostics());

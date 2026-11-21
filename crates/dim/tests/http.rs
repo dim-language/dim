@@ -5,7 +5,7 @@ use dim::model::{Dir, Model};
 use dim::{Output, compile, compile_with};
 use serde_json::json;
 
-const SPEC: &str = include_str!("../../../public/apps/docs/src/content/docs/referensi/spesifikasi/endpoint-http.md");
+const SPEC: &str = include_str!("../../../docs/src/content/docs/referensi/spesifikasi/endpoint-http.md");
 
 /// Contoh §13.1, diambil langsung dari spesifikasi supaya keduanya tidak bisa berbeda.
 fn spec_example() -> &'static str {

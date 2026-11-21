@@ -7,7 +7,7 @@ use exact_runner::{DataSource, Value};
 #[test]
 fn a_keystroke_is_cheap() {
     let mut src = DimEditor::default();
-    let text = include_str!("../../../../public/examples/shop/shop.dim");
+    let text = include_str!("../../../../docs/examples/shop/shop.dim");
     for level in [2.0, 3.0, 4.0] {
         let n = 200;
         let t = Instant::now();

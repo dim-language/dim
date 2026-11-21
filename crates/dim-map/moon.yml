@@ -6,5 +6,5 @@ dependsOn:
 tasks:
   test:
     inputs:
-      - '/public/examples/shop/**/*'
+      - '/docs/examples/shop/**/*'
       - '/crates/dim/src/**/*'
