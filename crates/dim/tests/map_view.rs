@@ -50,7 +50,7 @@ fn flow_steps_are_lifted_per_level_with_original_numbers() {
     assert!(z2.edges[db[0]].in_flow && z2.edges[db[0]].path.as_deref().is_some_and(|p| p.starts_with('M')));
     assert_eq!(
         z2.routes[db[0]].meta,
-        "write, read · kirim Order · ambil Order · 2 relasi"
+        "write, read · kirim Order, RefundId · ambil Order · 3 relasi"
     );
 
     let detail = z2.flow.as_ref().unwrap();

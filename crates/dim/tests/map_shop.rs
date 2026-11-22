@@ -175,7 +175,7 @@ fn shop_projection_keeps_route_sources_and_original_flow_steps() {
     };
     assert_eq!(
         route.edge.sources,
-        ["insert_order", "shop.api.orders.repo.find->shop.db#0"]
+        ["insert_order", "record_refund", "select_order"]
     );
     assert_eq!(route.edge.ops, ["write", "read"]);
     assert_eq!(
@@ -186,7 +186,7 @@ fn shop_projection_keeps_route_sources_and_original_flow_steps() {
             .map(|d| (d.dir, d.payload.as_slice()))
             .collect::<Vec<_>>(),
         [
-            (Dir::Push, &["Order".to_string()][..]),
+            (Dir::Push, &["Order".to_string(), "RefundId".to_string()][..]),
             (Dir::Pull, &["Order".to_string()][..])
         ]
     );
