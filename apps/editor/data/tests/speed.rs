@@ -1,29 +1,50 @@
-//! How long one keystroke costs the data source: compile + map + highlight of the shop example.
-use std::time::Instant;
+//! Measure the data-source work before the host paints, separately for edits and zooms.
+use std::time::{Duration, Instant};
 
 use dim_editor_data::DimEditor;
 use exact_runner::{DataSource, Value};
 
+fn median(samples: &mut [Duration]) -> f64 {
+    samples.sort_unstable();
+    samples[samples.len() / 2].as_secs_f64() * 1000.0
+}
+
 #[test]
-fn a_keystroke_is_cheap() {
-    let mut src = DimEditor::default();
-    let text = include_str!("../../../../docs/examples/shop/shop.dim");
-    for level in [2.0, 3.0, 4.0] {
-        let n = 200;
-        let t = Instant::now();
-        for _ in 0..n {
-            let args = [
-                Value::str("shop.dim"),
-                Value::str(text),
-                Value::Number(level),
-                Value::str("checkout"),
-                Value::Number(0.0),
-                Value::str("en"),
-            ];
-            src.query("compile", &args).unwrap();
-            src.query("highlight", &[Value::str(text)]).unwrap();
+fn editor_query_timings() {
+    let shop = include_str!("../../../../docs/examples/shop/shop.dim");
+    let mut large = shop.to_owned();
+    for i in 0..256 {
+        large.push_str(&format!("\nperson person_{i};"));
+    }
+    for (name, source) in [("shop", shop), ("shop+256", large.as_str())] {
+        let mut editor = DimEditor::default();
+        let edited = format!("{source}\n ");
+        for zoom_only in [false, true] {
+            let mut samples = Vec::new();
+            for i in 0..32 {
+                let text = if zoom_only || i % 2 == 0 { source } else { &edited };
+                let zoom = if zoom_only && i % 2 == 0 { 0.8 } else { 1.0 };
+                let args = [
+                    Value::str("shop.dim"),
+                    Value::str(text),
+                    Value::Number(zoom),
+                    Value::str("checkout"),
+                    Value::Number(0.0),
+                    Value::str("en"),
+                ];
+                let start = Instant::now();
+                let map = editor.query("compile", &args).unwrap();
+                if !zoom_only {
+                    editor.query("highlight", &args[1..2]).unwrap();
+                }
+                let elapsed = start.elapsed();
+                assert!(matches!(map, Value::Record(ref fields) if matches!(fields.first(), Some(Value::Bool(true)))));
+                if i > 0 {
+                    samples.push(elapsed);
+                }
+            }
+            let action = if zoom_only { "zoom" } else { "edit" };
+            println!("{name} {action}: {:.3} ms", median(&mut samples));
         }
-        let per = t.elapsed().as_secs_f64() * 1000.0 / n as f64;
-        println!("Z{level}: {per:.3} ms per keystroke (compile + scene + highlight)");
     }
 }

@@ -147,6 +147,34 @@ pub(crate) fn utf16_line_col(text: &str, line: usize, col: usize) -> f64 {
     off
 }
 
+/// Each visible box needs both ends of its source range in the host's UTF-16 coordinates.
+struct SourceLines<'a> {
+    lines: Vec<(usize, &'a str)>,
+    end: usize,
+}
+
+impl<'a> SourceLines<'a> {
+    fn new(text: &'a str) -> Self {
+        let mut end = 0;
+        let lines = text
+            .split_inclusive('\n')
+            .map(|line| {
+                let start = end;
+                end += line.encode_utf16().count();
+                (start, line)
+            })
+            .collect();
+        Self { lines, end }
+    }
+
+    fn offset(&self, line: usize, col: usize) -> f64 {
+        let Some(&(start, text)) = line.checked_sub(1).and_then(|i| self.lines.get(i)) else {
+            return self.end as f64;
+        };
+        (start + text.chars().take(col.saturating_sub(1)).map(char::len_utf16).sum::<usize>()) as f64
+    }
+}
+
 fn rank(kind: &str) -> u8 {
     match kind {
         "person" | "system" => 1,
@@ -230,6 +258,11 @@ pub fn render(
     let projection = project_map(&tree, camera.project(&tree, &open), &open, Some(flow));
     let mut boxes = Vec::new();
     let mut deepest = 1;
+    let sources: HashMap<_, _> = out
+        .files
+        .iter()
+        .map(|file| (file.name.as_str(), SourceLines::new(&file.text)))
+        .collect();
     for b in &projection.layout.boxes {
         let Some(node) = tree.node(&b.id) else { continue };
         let kind = if b.member.is_some() {
@@ -251,12 +284,7 @@ pub fn render(
             .clone()
             .unwrap_or_else(|| child_summary(&tree, &node.id, lang));
         let s = &node.span;
-        let ftext = out
-            .files
-            .iter()
-            .find(|f| f.name == s.file)
-            .map(|f| f.text.as_str())
-            .unwrap_or("");
+        let source = sources.get(s.file.as_str());
         let code = node.code.as_ref();
         boxes.push(ViewBox {
             id: b.id.clone(),
@@ -276,8 +304,8 @@ pub fn render(
             node: node.kind,
             depth: b.depth as f64,
             file: s.file.clone(),
-            start: utf16_line_col(ftext, s.line, s.col),
-            end: utf16_line_col(ftext, s.end_line, s.end_col),
+            start: source.map_or(0.0, |f| f.offset(s.line, s.col)),
+            end: source.map_or(0.0, |f| f.offset(s.end_line, s.end_col)),
             line: s.line as f64,
             description: node.description.clone().unwrap_or_default(),
             summary,
@@ -630,6 +658,18 @@ pub fn caret(text: &str, pos: f64) -> CaretInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexed_source_ranges_match_host_offsets() {
+        for text in ["", "a", "🥭é\r\n", "\n𐐀x\ny"] {
+            let indexed = SourceLines::new(text);
+            for line in 0..6 {
+                for col in 0..8 {
+                    assert_eq!(indexed.offset(line, col), utf16_line_col(text, line, col));
+                }
+            }
+        }
+    }
 
     fn spans(text: &str) -> Vec<(&'static str, String)> {
         let u: Vec<u16> = text.encode_utf16().collect();
