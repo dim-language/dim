@@ -43,7 +43,7 @@ The last relation starts at the `save_order()` function. When the map is zoomed 
 
 ## Development
 
-This private repository contains the Exact editor, the Rust SDK and CLI, and internal project documents. The two public projects are pinned as independent Git submodules.
+This private repository contains the Exact editor, the Rust SDK, and internal project documents. The three public projects are pinned as independent Git submodules.
 
 | Path | Project |
 |---|---|
@@ -51,7 +51,7 @@ This private repository contains the Exact editor, the Rust SDK and CLI, and int
 | `sdk/typescript/` | [TypeScript SDK](https://github.com/dim-language/dim-sdk), which wraps the Rust SDK compiled to WebAssembly |
 | `apps/editor/` | Exact editor |
 | `crates/dim/` | Rust SDK: the language, plus the zoom map (`map` feature) and map editing (`edit` feature) |
-| `crates/dim-cli/` | `dim` command-line tool |
+| `apps/cli/` | [Dim CLI](https://github.com/dim-language/cli), the `dim` command-line tool |
 | `crates/dim-web/` | WebAssembly bindings for the TypeScript SDK |
 
 The documentation submodule supplies the shop fixture used by the editor and Rust tests.
@@ -74,7 +74,7 @@ cargo test --workspace --locked
 ### CLI
 
 ```sh
-cargo install --locked --path crates/dim-cli
+cargo install --locked --path apps/cli
 dim check docs/examples/shop/main.dim
 dim parse docs/examples/shop/main.dim > model.json
 dim fmt docs/examples/shop/main.dim --check

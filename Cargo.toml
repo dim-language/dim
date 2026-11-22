@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*"]
+members = ["crates/*", "apps/cli"]
 # CI checks Exact out at .exact-source inside this checkout. Without this, Cargo gives Exact's crates this
 # workspace's version and edition (2024) when it builds the editor, and exact-kernel does not compile.
 exclude = [".exact-source"]

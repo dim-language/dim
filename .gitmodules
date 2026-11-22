@@ -4,3 +4,6 @@
 [submodule "typescript-sdk"]
 	path = sdk/typescript
 	url = https://github.com/dim-language/dim-sdk.git
+[submodule "apps/cli"]
+	path = apps/cli
+	url = https://github.com/dim-language/cli.git
