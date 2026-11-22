@@ -3,10 +3,10 @@
 
 `app.contract` is the view, `data/src/lib.rs` the data module (Rust), `app.test.contract` the tests, `app.json`
 the manifest: set `app.name` and `app.id` before building. The app uses Exact at
-`../../../../../../../Users/tsanyqudsi/src/exact` by path (`EXACT` overrides it).
+`../../../../../SDK/exact` by path (`EXACT` overrides it).
 
-This file is already in your instructions. Its data module's guide is ../../../../../../../Users/tsanyqudsi/src/exact/docs/reference.md, "Rust data sources". ../../../../../../../Users/tsanyqudsi/src/exact/docs/start-here-site.md (a site) or
-../../../../../../../Users/tsanyqudsi/src/exact/docs/start-here.md is the only required reading. `bun exact.mjs contract vocab <name>` answers a
+This file is already in your instructions. Its data module's guide is ../../../../../SDK/exact/docs/reference.md, "Rust data sources". ../../../../../SDK/exact/docs/start-here-site.md (a site) or
+../../../../../SDK/exact/docs/start-here.md is the only required reading. `bun exact.mjs contract vocab <name>` answers a
 name (none: the card); `bun exact.mjs docs <heading words>` a guide's
 section. Run `bun exact.mjs verify` when the features work, and `verify ios|android` at the end for a
 phone app. When an iPhone app is ready to try, run `bun exact.mjs share` and send its link;
@@ -15,7 +15,7 @@ app.json's `"commands"`.
 `bun exact.mjs update` refreshes files. Native verbs (`ios`, `mac`, `linux`, `android`, `windows`)
 name their platform in app.json on first use and build in a generated workspace;
 `update --without <platform>` stops shipping it.
-`bun ../../../../../../../Users/tsanyqudsi/src/exact/scripts/exact.mjs setup --check` names what a native build lacks.
+`bun ../../../../../SDK/exact/scripts/exact.mjs setup --check` names what a native build lacks.
 
 Generated, so don't edit: `exact.mjs` and this block.
 

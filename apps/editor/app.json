@@ -15,7 +15,7 @@
       "macos": "0"
     }
   },
-  "$schema": "../../../../../../../Users/tsanyqudsi/src/exact/scripts/app.schema.json",
+  "$schema": "../../../../../SDK/exact/scripts/app.schema.json",
   "name": "dim",
   "short_name": "dim",
   "id": "dev.dim.editor",
