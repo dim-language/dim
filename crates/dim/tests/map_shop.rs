@@ -125,7 +125,12 @@ fn indexed_flow_keeps_labels_and_step_numbers() {
     let model = shop("main.dim");
     let tree = Tree::new(&model);
     let mut flow = model.flows[0].clone();
-    let mut step = flow.steps.iter().find(|step| step.edge == "insert_order").unwrap().clone();
+    let mut step = flow
+        .steps
+        .iter()
+        .find(|step| step.edge == "insert_order")
+        .unwrap()
+        .clone();
     step.label = None;
     flow.steps = vec![step; 10];
     flow.steps[4].label = Some("Custom label".into());
@@ -133,12 +138,24 @@ fn indexed_flow_keeps_labels_and_step_numbers() {
 
     let lifted = tree.lift_edges(&tree.expanded_for_level(2));
     let steps = tree.lift_flow(&flow, &lifted);
-    let [step] = steps.as_slice() else { panic!("expected one merged step: {steps:?}") };
+    let [step] = steps.as_slice() else {
+        panic!("expected one merged step: {steps:?}")
+    };
     assert_eq!(step.steps, [1, 2, 3, 4, 5, 7, 8, 9, 10]);
-    assert_eq!(step.labels, [
-        "INSERT orders", "INSERT orders", "INSERT orders", "INSERT orders", "Custom label",
-        "INSERT orders", "INSERT orders", "INSERT orders", "INSERT orders",
-    ]);
+    assert_eq!(
+        step.labels,
+        [
+            "INSERT orders",
+            "INSERT orders",
+            "INSERT orders",
+            "INSERT orders",
+            "Custom label",
+            "INSERT orders",
+            "INSERT orders",
+            "INSERT orders",
+            "INSERT orders",
+        ]
+    );
 }
 
 #[test]
