@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">dim · Empat level</title>
+  <path fill="#15232B" d="M4 4H28V28H24V8H4Z M4 10H22V28H18V14H4Z M4 16H16V28H12V20H4Z"/>
+  <rect fill="#B23A16" x="4" y="22" width="6" height="6"/>
+</svg>
