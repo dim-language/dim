@@ -50,9 +50,19 @@ This private repository contains the Exact editor, the Rust SDK and CLI, and int
 | `docs/` | [DIM documentation and examples](https://github.com/dim-language/docs) |
 | `sdk/typescript/` | [TypeScript SDK](https://github.com/dim-language/dim-sdk), which wraps the Rust SDK compiled to WebAssembly |
 | `apps/editor/` | Exact editor |
-| `crates/` | Rust SDK, CLI, and WebAssembly bindings |
+| `crates/dim/` | Rust SDK: the language, plus the zoom map (`map` feature) and map editing (`edit` feature) |
+| `crates/dim-cli/` | `dim` command-line tool |
+| `crates/dim-web/` | WebAssembly bindings for the TypeScript SDK |
 
 The documentation submodule supplies the shop fixture used by the editor and Rust tests.
+
+The SDK has three layers, and each one only wraps the one below it:
+
+1. **`dim` (Rust)** holds all of the logic and all user-facing text in Indonesian and English: compiling, the zoom layout, the map state (open elements, selected flow, pinned arrow) and its view model (`dim::map::view`), map text (`dim::map::text`), and the side panels (`dim::map::inspect`).
+2. **`@dim/sdk` (TypeScript)** passes JSON to and from `dim-web`. It has no DOM code and no rules of its own.
+3. **`@dim/sdk/map`** is the web map component. It turns the view model into HTML and handles the camera, tabs, and controls.
+
+The editor uses layer 1 directly; the docs use layers 2 and 3. A new map rule or string goes into `crates/dim`, not into a wrapper.
 
 ```sh
 git submodule update --init

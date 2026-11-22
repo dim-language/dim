@@ -39,7 +39,7 @@ jobs:
             echo 'build=true' >> "$GITHUB_OUTPUT"
           elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet "$BEFORE" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml .prototools crates/dim crates/dim-map crates/dim-web scripts/build-runtime.mjs .github/workflows/runtime.yml; then
+          elif ! git diff --quiet "$BEFORE" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml .prototools crates/dim crates/dim-web scripts/build-runtime.mjs .github/workflows/runtime.yml; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Install WASM generator
