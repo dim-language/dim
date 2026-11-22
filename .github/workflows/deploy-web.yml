@@ -1,4 +1,4 @@
-name: Deploy DIM editor
+name: Deploy DIM web
 
 on:
   push:
@@ -18,10 +18,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-dim-editor
+  group: deploy-dim-web
 
 jobs:
   deploy:
+    name: Deploy editor
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -81,3 +82,30 @@ jobs:
           else
             bunx --bun wrangler@4.165.0 deploy
           fi
+
+  docs:
+    name: Deploy docs
+    defaults:
+      run:
+        working-directory: docs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.3'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bunx --bun wrangler@4.165.0 deploy
