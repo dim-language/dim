@@ -1,18 +1,28 @@
+//! Parser recursive-descent untuk grammar dim v0.6 (SPEC §4). Setiap statement dikenali dari token
+//! pertamanya. Setelah error, parser melompat ke `;` atau `}` berikutnya supaya error lain tetap terdeteksi.
+
 use crate::ast::*;
 use crate::diag::{Diagnostic, Span};
 use crate::lexer::{Tok, Token};
-use crate::model::VERSION;
 
-/// Parse token jadi daftar statement top-level. Error dicatat ke `diags`;
-/// parser melakukan recovery supaya error berikutnya tetap dilaporkan.
 pub fn parse(tokens: Vec<Token>, diags: &mut Vec<Diagnostic>) -> Vec<Stmt> {
     let mut p = Parser { tokens, pos: 0, diags };
-    p.items(false)
+    let mut out = Vec::new();
+    while !p.at(&Tok::Eof) {
+        if p.at(&Tok::RBrace) {
+            let span = p.span();
+            p.error(span, "`}` tanpa pasangan `{`");
+            p.pos += 1;
+            continue;
+        }
+        if let Some(s) = p.stmt(true) {
+            out.push(s);
+        }
+    }
+    out
 }
 
-/// Penanda bahwa error sudah dicatat dan pemanggil perlu melakukan recovery.
 struct Failed;
-
 type PResult<T> = Result<T, Failed>;
 
 struct Parser<'d> {
@@ -26,9 +36,8 @@ impl Parser<'_> {
         &self.tokens[self.pos].tok
     }
 
-    fn peek2(&self) -> &Tok {
-        let i = (self.pos + 1).min(self.tokens.len() - 1);
-        &self.tokens[i].tok
+    fn peek_at(&self, n: usize) -> &Tok {
+        &self.tokens[(self.pos + n).min(self.tokens.len() - 1)].tok
     }
 
     fn span(&self) -> Span {
@@ -39,9 +48,17 @@ impl Parser<'_> {
         self.tokens[self.pos.saturating_sub(1)].span
     }
 
+    fn at(&self, tok: &Tok) -> bool {
+        self.peek() == tok
+    }
+
+    fn at_word(&self, word: &str) -> bool {
+        matches!(self.peek(), Tok::Ident(w) if w == word)
+    }
+
     fn bump(&mut self) -> Token {
         let t = self.tokens[self.pos].clone();
-        if t.tok != Tok::Eof {
+        if !matches!(t.tok, Tok::Eof) {
             self.pos += 1;
         }
         t
@@ -52,134 +69,252 @@ impl Parser<'_> {
     }
 
     fn expected(&mut self, what: &str) -> Failed {
-        let msg = format!("diharapkan {what}, ketemu {}", self.peek());
         let span = self.span();
-        self.error(span, msg);
+        let found = self.peek().to_string();
+        self.error(span, format!("diharapkan {what}, ditemukan {found}"));
         Failed
     }
 
-    /// Lewati token sampai batas statement: setelah `;`, sebelum `}` milik blok luar,
-    /// atau setelah `}` yang menutup blok yang dibuka selama recovery.
+    fn expect(&mut self, tok: Tok, what: &str) -> PResult<Span> {
+        if *self.peek() == tok {
+            Ok(self.bump().span)
+        } else {
+            Err(self.expected(what))
+        }
+    }
+
+    /// Lompat ke akhir statement yang rusak: setelah `;`, atau sebelum `}`.
     fn sync(&mut self) {
         let mut depth = 0usize;
         loop {
             match self.peek() {
                 Tok::Eof => return,
                 Tok::Semi if depth == 0 => {
-                    self.bump();
+                    self.pos += 1;
                     return;
                 }
+                Tok::LBrace => depth += 1,
                 Tok::RBrace if depth == 0 => return,
                 Tok::RBrace => {
                     depth -= 1;
-                    self.bump();
                     if depth == 0 {
+                        self.pos += 1;
                         return;
                     }
                 }
-                Tok::LBrace => {
-                    depth += 1;
-                    self.bump();
-                }
-                _ if depth == 0 && self.starts_statement() => return,
-                _ => {
-                    self.bump();
-                }
-            }
-        }
-    }
-
-    fn items(&mut self, in_block: bool) -> Vec<Stmt> {
-        let mut out = Vec::new();
-        let mut seen_statement = false;
-        loop {
-            while *self.peek() == Tok::Semi {
-                self.bump();
-            }
-            match self.peek() {
-                Tok::Eof => break,
-                Tok::RBrace if in_block => break,
-                Tok::RBrace => {
-                    let span = self.span();
-                    self.error(span, "`}` tanpa `{` pasangannya");
-                    self.bump();
-                    continue;
-                }
                 _ => {}
             }
-            match self.stmt() {
-                Ok((stmt, has_block)) => {
-                    if matches!(stmt, Stmt::Version(_)) && (in_block || seen_statement) {
-                        self.diags.push(Diagnostic::error(
-                            "E005",
-                            stmt.span(),
-                            "`dim` hanya boleh sekali dan harus menjadi statement pertama di top-level",
-                        ));
-                    }
-                    seen_statement = true;
-                    out.push(stmt);
-                    if has_block {
-                        continue;
-                    }
-                    match self.peek() {
-                        Tok::Semi => {
-                            self.bump();
-                        }
-                        Tok::RBrace if in_block => {}
-                        Tok::Eof => {}
-                        _ => {
-                            let msg = format!("diharapkan `;` di akhir statement, ketemu {}", self.peek());
-                            let span = self.span();
-                            self.error(span, msg);
-                            self.sync();
-                        }
-                    }
-                }
-                Err(Failed) => {
-                    seen_statement = true;
-                    self.sync();
-                }
-            }
+            self.pos += 1;
         }
-        out
     }
 
-    /// Mengembalikan statement dan apakah statement itu diakhiri blok.
-    fn stmt(&mut self) -> PResult<(Stmt, bool)> {
-        match self.peek().clone() {
-            Tok::Ident(name) => {
-                if *self.peek2() == Tok::Colon {
-                    return self.relation();
+    fn stmt(&mut self, top: bool) -> Option<Stmt> {
+        let start = self.pos;
+        match self.stmt_inner(top) {
+            Ok(s) => Some(s),
+            Err(Failed) => {
+                if self.pos == start {
+                    self.pos += 1;
                 }
-                if let Some(kind) = Kind::from_keyword(&name) {
-                    return self.element(kind);
-                }
-                match name.as_str() {
-                    "dim" => return Ok((self.version_decl(), false)),
-                    "import" | "amends" => return self.file_ref(name == "amends"),
-                    "extend" => return self.extend(),
-                    "remove" => return self.remove(),
-                    "unset" => return self.unset(),
-                    "flow" => return self.flow(),
-                    "this" => return self.relation(),
-                    _ => {}
-                }
-                if FUTURE_KEYWORDS.contains(&name.as_str()) {
-                    let span = self.span();
-                    self.error(span, format!("`{name}` dicadangkan untuk versi berikutnya"));
+                self.sync();
+                None
+            }
+        }
+    }
+
+    fn stmt_inner(&mut self, top: bool) -> PResult<Stmt> {
+        let word = match self.peek().clone() {
+            Tok::Ident(w) => w,
+            Tok::Semi => {
+                let span = self.bump().span;
+                self.error(span, "`;` berlebih");
+                return Err(Failed);
+            }
+            _ => return Err(self.expected("statement")),
+        };
+        if matches!(self.peek_at(1), Tok::Colon) && !MEMBER_KEYWORDS.contains(&word.as_str()) {
+            return self.relation().map(Stmt::Relation);
+        }
+        if let Some(kind) = Kind::from_keyword(&word) {
+            return self.element(kind).map(Stmt::Element);
+        }
+        if top {
+            let decl = match word.as_str() {
+                "tech" => Some(DeclKind::Tech),
+                "tag" => Some(DeclKind::Tag),
+                "scope" => Some(DeclKind::Scope),
+                "root" => Some(DeclKind::Root),
+                "style" => Some(DeclKind::Style),
+                _ => None,
+            };
+            if let Some(kind) = decl {
+                return self.decl(kind).map(Stmt::Decl);
+            }
+        }
+        match word.as_str() {
+            "dim" | "import" | "amends" => {
+                let kw = self.bump().span;
+                let text = self.text("string")?;
+                let semi = self.semi()?;
+                let span = kw.to(semi);
+                Ok(match word.as_str() {
+                    "dim" => Stmt::Version(text, span),
+                    "import" => Stmt::Import(text, span),
+                    _ => Stmt::Amends(text, span),
+                })
+            }
+            "extend" => {
+                let kw = self.bump().span;
+                let target = self.path()?;
+                let body = self.block()?;
+                Ok(Stmt::Extend { span: kw.to(body.span), target, body })
+            }
+            "remove" | "omit" => {
+                let kw = self.bump().span;
+                let target = self.path()?;
+                let semi = self.semi()?;
+                Ok(if word == "remove" {
+                    Stmt::Remove { target, span: kw.to(semi) }
+                } else {
+                    Stmt::Omit { container: target, span: kw.to(semi) }
+                })
+            }
+            "unset" => {
+                let kw = self.bump().span;
+                let key = self.any_word("nama properti atau member")?;
+                let arg = if self.at(&Tok::Semi) { None } else { Some(self.value()?) };
+                let semi = self.semi()?;
+                Ok(Stmt::Unset { key, arg, span: kw.to(semi) })
+            }
+            "flow" => {
+                let kw = self.bump().span;
+                let id = self.ident()?;
+                let name = self.opt_text();
+                let body = self.block()?;
+                Ok(Stmt::Flow { span: kw.to(body.span), id, name, body })
+            }
+            "step" => {
+                let kw = self.bump().span;
+                let relation = self.ident()?;
+                let note = self.opt_text();
+                let semi = self.semi()?;
+                Ok(Stmt::Step { relation, note, span: kw.to(semi) })
+            }
+            "opt" | "case" | "lane" => {
+                let kw = self.bump().span;
+                let id = if matches!(self.peek(), Tok::Ident(_)) { Some(self.ident()?) } else { None };
+                let label = self.opt_text();
+                let body = self.block()?;
+                let branch = Branch { span: kw.to(body.span), id, label, body };
+                Ok(match word.as_str() {
+                    "opt" => Stmt::Opt(branch),
+                    "case" => Stmt::Case(branch),
+                    _ => Stmt::Lane(branch),
+                })
+            }
+            "alt" | "par" => {
+                let kw = self.bump().span;
+                let body = self.block()?;
+                let span = kw.to(body.span);
+                Ok(if word == "alt" { Stmt::Alt { body, span } } else { Stmt::Par { body, span } })
+            }
+            "deploy" => {
+                let kw = self.bump().span;
+                let id = self.ident()?;
+                let container = self.path()?;
+                let (body, end) = self.block_or_semi()?;
+                Ok(Stmt::Deploy { id, container, body, span: kw.to(end) })
+            }
+            w if MEMBER_KEYWORDS.contains(&w) => self.member().map(Stmt::Member),
+            w if is_reserved(w) => self.prop().map(Stmt::Prop),
+            w => {
+                let span = self.span();
+                self.diags.push(Diagnostic::error(
+                    "E204",
+                    span,
+                    format!("`{w}` bukan properti atau statement yang dikenal; relasi ditulis `<id>: <dari> -> <ke>`"),
+                ));
+                Err(Failed)
+            }
+        }
+    }
+
+    fn semi(&mut self) -> PResult<Span> {
+        if self.at(&Tok::Semi) {
+            let span = self.bump().span;
+            if self.at(&Tok::Semi) {
+                let extra = self.bump().span;
+                self.error(extra, "`;` berlebih");
+            }
+            return Ok(span);
+        }
+        let span = self.prev_span();
+        let found = self.peek().to_string();
+        self.error(Span::new(span.file, span.end, span.end), format!("`;` hilang sebelum {found}"));
+        Err(Failed)
+    }
+
+    fn block(&mut self) -> PResult<Block> {
+        let open = self.expect(Tok::LBrace, "`{`")?;
+        let mut stmts = Vec::new();
+        loop {
+            match self.peek() {
+                Tok::RBrace => break,
+                Tok::Eof => {
+                    self.error(open, "blok tidak ditutup (`}` tidak ditemukan)");
                     return Err(Failed);
                 }
-                match self.peek2() {
-                    Tok::Dot | Tok::Arrow => self.relation(),
-                    _ => Ok((Stmt::Attribute(self.attribute()), false)),
+                _ => {
+                    if let Some(s) = self.stmt(false) {
+                        stmts.push(s);
+                    }
                 }
             }
-            Tok::ColonColon => self.relation(),
-            _ => Err(self.expected("statement (elemen, relasi, atau atribut)")),
+        }
+        let close = self.bump().span;
+        if self.at(&Tok::Semi) {
+            let extra = self.bump().span;
+            self.error(extra, "`;` berlebih setelah `}`");
+        }
+        Ok(Block { stmts, span: open.to(close) })
+    }
+
+    fn block_or_semi(&mut self) -> PResult<(Option<Block>, Span)> {
+        if self.at(&Tok::LBrace) {
+            let b = self.block()?;
+            let end = b.span;
+            Ok((Some(b), end))
+        } else {
+            let semi = self.semi()?;
+            Ok((None, semi))
         }
     }
 
-    fn ident(&mut self, what: &str) -> PResult<Ident> {
+    fn ident(&mut self) -> PResult<Ident> {
+        match self.peek().clone() {
+            Tok::Ident(name) => {
+                let span = self.bump().span;
+                if is_reserved(&name) {
+                    self.diags.push(Diagnostic::error(
+                        "E003",
+                        span,
+                        format!("`{name}` adalah keyword dan tidak bisa dipakai sebagai id"),
+                    ));
+                } else if !is_camel_case(&name) {
+                    self.diags.push(Diagnostic::error(
+                        "E005",
+                        span,
+                        format!("id `{name}` harus ditulis camelCase, mis. `{}`", suggest_camel_case(&name)),
+                    ));
+                }
+                Ok(Ident { name, span })
+            }
+            _ => Err(self.expected("id")),
+        }
+    }
+
+    /// Kata apa pun, termasuk keyword (dipakai di `unset` dan nama properti).
+    fn any_word(&mut self, what: &str) -> PResult<Ident> {
         match self.peek().clone() {
             Tok::Ident(name) => {
                 let span = self.bump().span;
@@ -189,274 +324,169 @@ impl Parser<'_> {
         }
     }
 
-    /// Ident yang dipakai sebagai nama (id elemen / id relasi) tidak boleh keyword reserved.
-    fn check_not_reserved(&mut self, id: &Ident) {
-        if is_reserved(&id.name) {
-            self.diags.push(Diagnostic::error(
-                "E003",
-                id.span,
-                format!(
-                    "`{}` adalah keyword reserved dan tidak boleh dipakai sebagai id",
-                    id.name
-                ),
-            ));
-        }
+    fn text(&mut self, what: &str) -> PResult<Text> {
+        self.opt_text().ok_or_else(|| self.expected(what))
     }
 
-    fn opt_str(&mut self) -> Option<StrLit> {
-        if let Tok::Str(value) = self.peek().clone() {
-            let span = self.bump().span;
-            Some(StrLit { value, span })
-        } else {
-            None
-        }
-    }
-
-    fn element(&mut self, kind: Kind) -> PResult<(Stmt, bool)> {
-        let start = self.bump().span;
-        let id = self.ident(&format!("id untuk `{}`", kind.as_str()))?;
-        self.check_not_reserved(&id);
-        let name = self.opt_str();
-        let (body, has_block) = if *self.peek() == Tok::LBrace {
-            (self.block(), true)
-        } else {
-            (Vec::new(), false)
+    fn opt_text(&mut self) -> Option<Text> {
+        let (value, multiline) = match self.peek().clone() {
+            Tok::Str(v) => (v, false),
+            Tok::MultiStr(v) => (v, true),
+            _ => return None,
         };
-        let span = start.to(self.prev_span());
-        Ok((
-            Stmt::Element(Element {
-                kind,
-                id,
-                name,
-                body,
-                span,
-            }),
-            has_block,
-        ))
+        let span = self.bump().span;
+        Some(Text { value, span, multiline })
     }
 
-    fn relation(&mut self) -> PResult<(Stmt, bool)> {
-        let start = self.span();
-        let id = if matches!(self.peek(), Tok::Ident(_)) && *self.peek2() == Tok::Colon {
-            let id = self.ident("id relasi")?;
-            self.bump(); // :
-            self.check_not_reserved(&id);
-            Some(id)
-        } else {
-            None
-        };
+    fn element(&mut self, kind: Kind) -> PResult<Element> {
+        let kind_span = self.bump().span;
+        let id = self.ident()?;
+        let name = self.opt_text();
+        let (body, end) = self.block_or_semi()?;
+        Ok(Element { kind, kind_span, id, name, body, span: kind_span.to(end) })
+    }
+
+    fn relation(&mut self) -> PResult<Relation> {
+        let id = self.ident()?;
+        self.expect(Tok::Colon, "`:`")?;
         let from = self.path()?;
-        if *self.peek() != Tok::Arrow {
-            return Err(self.expected("`->`"));
-        }
-        self.bump();
+        self.expect(Tok::Arrow, "`->`")?;
         let to = self.path()?;
-        let label = self.opt_str();
-        let (body, has_block) = if *self.peek() == Tok::LBrace {
-            (self.block(), true)
-        } else {
-            (Vec::new(), false)
-        };
-        let span = start.to(self.prev_span());
-        Ok((
-            Stmt::Relation(Relation {
-                id,
-                from,
-                to,
-                label,
-                body,
-                span,
-            }),
-            has_block,
-        ))
+        let label = self.opt_text();
+        let (body, end) = self.block_or_semi()?;
+        Ok(Relation { span: id.span.to(end), id, from, to, label, body })
     }
 
-    fn file_ref(&mut self, amends: bool) -> PResult<(Stmt, bool)> {
-        let start = self.bump().span;
-        let Some(path) = self.opt_str() else {
-            return Err(self.expected("path file dalam string, mis. `\"systems/shop.dim\"`"));
-        };
-        let r = FileRef {
-            span: start.to(path.span),
-            path,
-        };
-        Ok((if amends { Stmt::Amends(r) } else { Stmt::Import(r) }, false))
-    }
-
-    fn version_decl(&mut self) -> Stmt {
-        let start = self.bump().span;
-        let value_span = self.span();
-        let version = self.opt_str();
-        let supported = parse_version(VERSION).expect("VERSION must have the MAJOR.MINOR format");
-        if version
-            .as_ref()
-            .and_then(|v| parse_version(&v.value))
-            .is_none_or(|v| v > supported)
-        {
-            self.diags.push(Diagnostic::error(
-                "E006",
-                value_span,
-                format!(
-                    "`dim` butuh versi dalam bentuk \"MAJOR.MINOR\"; versi tertinggi yang didukung adalah {VERSION}"
-                ),
-            ));
+    fn decl(&mut self, kind: DeclKind) -> PResult<Decl> {
+        let kind_span = self.bump().span;
+        let mut head = Vec::new();
+        while !matches!(self.peek(), Tok::Semi | Tok::LBrace | Tok::RBrace | Tok::Eof) {
+            head.push(self.value()?);
         }
-        if version.is_none() {
-            while !self.starts_statement() && !matches!(self.peek(), Tok::Semi | Tok::RBrace | Tok::Eof) {
+        let (body, end) = self.block_or_semi()?;
+        Ok(Decl { kind, kind_span, head, body, span: kind_span.to(end) })
+    }
+
+    fn prop(&mut self) -> PResult<Prop> {
+        let key = self.any_word("properti")?;
+        if let Tok::Json(text) = self.peek().clone() {
+            let span = self.bump().span;
+            let end = self.semi_after_block(span);
+            return Ok(Prop {
+                span: key.span.to(end),
+                key,
+                values: Vec::new(),
+                block: None,
+                json: Some(Text { value: text, span, multiline: false }),
+            });
+        }
+        let mut values = Vec::new();
+        while !matches!(self.peek(), Tok::Semi | Tok::LBrace | Tok::RBrace | Tok::Eof) {
+            values.push(self.value()?);
+        }
+        if self.at(&Tok::LBrace) {
+            let block = self.block()?;
+            return Ok(Prop { span: key.span.to(block.span), key, values, block: Some(block), json: None });
+        }
+        let semi = self.semi()?;
+        Ok(Prop { span: key.span.to(semi), key, values, block: None, json: None })
+    }
+
+    /// `meta { … }` berakhir di `}`, tanpa `;`.
+    fn semi_after_block(&mut self, end: Span) -> Span {
+        if self.at(&Tok::Semi) {
+            let extra = self.bump().span;
+            self.error(extra, "`;` berlebih setelah `}`");
+        }
+        end
+    }
+
+    fn member(&mut self) -> PResult<Member> {
+        let key = self.any_word("member")?;
+        let mut values = Vec::new();
+        while !matches!(self.peek(), Tok::Semi | Tok::Colon | Tok::LBrace | Tok::RBrace | Tok::Eof) {
+            values.push(self.value()?);
+        }
+        let (ty, note) = if self.at(&Tok::Colon) {
+            self.bump();
+            let ty = self.type_expr()?;
+            (Some(ty), self.opt_text())
+        } else {
+            (None, None)
+        };
+        let semi = self.semi()?;
+        Ok(Member { span: key.span.to(semi), key, values, ty, note })
+    }
+
+    fn value(&mut self) -> PResult<Value> {
+        match self.peek().clone() {
+            Tok::Str(_) | Tok::MultiStr(_) => Ok(Value::Text(self.opt_text().expect("string"))),
+            Tok::Int(n) => Ok(Value::Int(n, self.bump().span)),
+            Tok::Duration(ms) => Ok(Value::Duration(ms, self.bump().span)),
+            Tok::Ident(_) | Tok::ColonColon => Ok(Value::Type(self.type_expr()?)),
+            _ => Err(self.expected("nilai")),
+        }
+    }
+
+    fn type_expr(&mut self) -> PResult<TypeExpr> {
+        let mut ty = match self.peek().clone() {
+            Tok::Ident(w) if w == "map" && matches!(self.peek_at(1), Tok::Lt) => {
+                let start = self.bump().span;
                 self.bump();
+                let key = self.type_expr()?;
+                self.expect(Tok::Comma, "`,`")?;
+                let value = self.type_expr()?;
+                let end = self.expect(Tok::Gt, "`>`")?;
+                TypeExpr::Map { key: Box::new(key), value: Box::new(value), span: start.to(end) }
+            }
+            Tok::Ident(w) if PRIMITIVES.contains(&w.as_str()) && !matches!(self.peek_at(1), Tok::Dot) => {
+                let span = self.bump().span;
+                TypeExpr::Primitive(Ident { name: w, span })
+            }
+            _ => TypeExpr::Named(self.path()?),
+        };
+        loop {
+            match self.peek() {
+                Tok::LBracket => {
+                    self.bump();
+                    let end = self.expect(Tok::RBracket, "`]`")?;
+                    let span = ty.span().to(end);
+                    ty = TypeExpr::List(Box::new(ty), span);
+                }
+                Tok::Question => {
+                    let end = self.bump().span;
+                    if matches!(ty, TypeExpr::Optional(..)) {
+                        self.error(end, "`?` hanya boleh sekali berturut-turut");
+                    }
+                    let span = ty.span().to(end);
+                    ty = TypeExpr::Optional(Box::new(ty), span);
+                }
+                _ => return Ok(ty),
             }
         }
-        Stmt::Version(VersionDecl {
-            span: start.to(self.prev_span()),
-            version,
-        })
-    }
-
-    fn extend(&mut self) -> PResult<(Stmt, bool)> {
-        let start = self.bump().span;
-        let target = self.path()?;
-        if *self.peek() != Tok::LBrace {
-            return Err(self.expected("`{` setelah path `extend`"));
-        }
-        let body = self.block();
-        let span = start.to(self.prev_span());
-        Ok((Stmt::Extend(Extend { target, body, span }), true))
-    }
-
-    fn remove(&mut self) -> PResult<(Stmt, bool)> {
-        let start = self.bump().span;
-        let target = self.path()?;
-        let span = start.to(self.prev_span());
-        Ok((Stmt::Remove(Remove { target, span }), false))
-    }
-
-    fn unset(&mut self) -> PResult<(Stmt, bool)> {
-        let start = self.bump().span;
-        let key = self.ident("nama atribut yang akan dihapus")?;
-        let values = self.values(&key.name, true);
-        let span = start.to(self.prev_span());
-        Ok((Stmt::Unset(Attribute { key, values, span }), false))
-    }
-
-    fn flow(&mut self) -> PResult<(Stmt, bool)> {
-        let start = self.bump().span;
-        let id = self.ident("id untuk `flow`")?;
-        self.check_not_reserved(&id);
-        let name = self.opt_str();
-        if *self.peek() != Tok::LBrace {
-            return Err(self.expected("`{` berisi `step`"));
-        }
-        let body = self.block();
-        let span = start.to(self.prev_span());
-        Ok((Stmt::Flow(Flow { id, name, body, span }), true))
     }
 
     fn path(&mut self) -> PResult<Path> {
-        let start = self.span();
-        let absolute = if *self.peek() == Tok::ColonColon {
-            self.bump();
-            true
-        } else {
-            false
-        };
-        let mut segments = vec![self.ident("nama elemen di path")?];
-        while *self.peek() == Tok::Dot {
-            self.bump();
-            segments.push(self.ident("nama elemen setelah `.`")?);
-        }
-        let span = start.to(self.prev_span());
-        Ok(Path {
-            absolute,
-            segments,
-            span,
-        })
-    }
-
-    fn attribute(&mut self) -> Attribute {
-        let tok = self.bump();
-        let Tok::Ident(name) = tok.tok else {
-            unreachable!("attribute() dipanggil tanpa ident")
-        };
-        let key = Ident { name, span: tok.span };
-        let values = self.values(&key.name, false);
-        let span = key.span.to(self.prev_span());
-        Attribute { key, values, span }
-    }
-
-    fn starts_statement(&self) -> bool {
-        match self.peek() {
-            Tok::ColonColon => true,
-            Tok::Ident(name) => match (name.as_str(), self.peek2()) {
-                (_, Tok::Dot | Tok::Arrow | Tok::Colon) => true,
-                ("dim" | "import" | "amends", Tok::Str(_)) => true,
-                ("extend" | "remove", Tok::Ident(_) | Tok::ColonColon) => true,
-                ("flow" | "unset", Tok::Ident(_)) => true,
-                (_, Tok::Ident(id)) => Kind::from_keyword(name).is_some() && !is_reserved(id),
-                _ => false,
-            },
-            _ => false,
-        }
-    }
-
-    fn values(&mut self, key: &str, unset: bool) -> Vec<Value> {
-        let mut values = Vec::new();
-        loop {
-            // Some reserved words also work as contextual values, for example `shape person`.
-            // A path or explicit relation ID cannot be an attribute value.
-            let first_ident = !unset
-                && values.is_empty()
-                && matches!(self.peek(), Tok::Ident(_))
-                && !matches!(self.peek2(), Tok::Dot | Tok::Arrow | Tok::Colon)
-                && matches!(
-                    key,
-                    "shape" | "form" | "visibility" | "op" | "param" | "auth" | "rate" | "http" | "sets" | "step"
-                );
-            if !first_ident && self.starts_statement() {
-                break;
+        let first = self.span();
+        let (start, mut segments) = match self.peek().clone() {
+            Tok::ColonColon => {
+                self.bump();
+                (PathStart::Absolute, vec![self.any_word("nama setelah `::`")?])
             }
-            match self.peek().clone() {
-                Tok::Str(value) => {
-                    let span = self.bump().span;
-                    values.push(Value::Str(StrLit { value, span }));
-                }
-                Tok::Ident(name) => {
-                    let span = self.bump().span;
-                    values.push(Value::Ident(Ident { name, span }));
-                }
-                Tok::Int(value) => {
-                    let span = self.bump().span;
-                    values.push(Value::Int(IntLit { value, span }));
-                }
-                _ => break,
+            Tok::Ident(w) if w == "this" => {
+                self.bump();
+                (PathStart::This, Vec::new())
             }
-        }
-        values
-    }
-
-    fn block(&mut self) -> Vec<Stmt> {
-        let open = self.bump().span; // {
-        let body = self.items(true);
-        if *self.peek() == Tok::RBrace {
+            Tok::Ident(_) => (PathStart::Relative, vec![self.any_word("nama")?]),
+            _ => return Err(self.expected("path")),
+        };
+        while self.at(&Tok::Dot) {
             self.bump();
-        } else {
-            self.error(open, "blok tidak ditutup (`}` tidak ditemukan)");
+            segments.push(self.any_word("nama setelah `.`")?);
         }
-        body
+        let end = segments.last().map_or(first, |s| s.span);
+        Ok(Path { start, segments, span: first.to(end) })
     }
-}
-
-fn parse_version(value: &str) -> Option<(u32, u32)> {
-    fn part(digits: &str) -> Option<u32> {
-        if digits.is_empty()
-            || (digits.starts_with('0') && digits.len() > 1)
-            || !digits.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-        digits.parse().ok()
-    }
-    let (major, minor) = value.split_once('.')?;
-    Some((part(major)?, part(minor)?))
 }
 
 #[cfg(test)]
@@ -464,147 +494,65 @@ mod tests {
     use super::*;
     use crate::lexer::lex;
 
-    fn parse_src(src: &str) -> (Vec<Stmt>, Vec<Diagnostic>) {
+    fn parse_ok(src: &str) -> Vec<Stmt> {
         let mut diags = Vec::new();
-        let tokens = lex(0, src, &mut diags);
-        let stmts = parse(tokens, &mut diags);
-        (stmts, diags)
-    }
-
-    fn ok(src: &str) -> Vec<Stmt> {
-        let (stmts, diags) = parse_src(src);
-        assert!(diags.is_empty(), "diagnostik tak terduga: {diags:?}");
+        let stmts = parse(lex(0, src, &mut diags), &mut diags);
+        assert!(diags.is_empty(), "{diags:?}");
         stmts
     }
 
     fn codes(src: &str) -> Vec<&'static str> {
-        parse_src(src).1.iter().map(|d| d.code).collect()
+        let mut diags = Vec::new();
+        parse(lex(0, src, &mut diags), &mut diags);
+        diags.iter().map(|d| d.code).collect()
     }
 
     #[test]
-    fn element_with_name_and_block() {
-        let s = ok(r#"system shop "Online Shop" { container api; }"#);
-        let Stmt::Element(e) = &s[0] else { panic!() };
-        assert_eq!(e.kind, Kind::System);
-        assert_eq!(e.id.name, "shop");
-        assert_eq!(e.name.as_ref().unwrap().value, "Online Shop");
-        assert_eq!(e.body.len(), 1);
-    }
-
-    #[test]
-    fn last_semicolon_optional() {
-        ok("container a { tech \"x\" }");
-        ok("container a { op call; tech \"x\" }");
-        ok("person a");
-        ok("person a;;;");
-        ok("system a {};");
-    }
-
-    #[test]
-    fn missing_semicolon_between_statements() {
-        let (stmts, diagnostics) = parse_src(r#"person a person b; system shop { description "Shop" container api }"#);
-        assert_eq!(diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(), ["E001", "E001"]);
-        assert_eq!(stmts.len(), 3);
-        let Stmt::Element(shop) = &stmts[2] else { panic!() };
-        assert!(matches!(&shop.body[..], [Stmt::Attribute(_), Stmt::Element(api)] if api.id.name == "api"));
-    }
-
-    #[test]
-    fn newline_is_not_a_separator() {
-        // tech "x" ui dibaca sebagai satu atribut dengan dua nilai.
-        let s = ok("container a {\n tech \"x\"\n ui\n}");
-        let Stmt::Element(e) = &s[0] else { panic!() };
-        let Stmt::Attribute(a) = &e.body[0] else { panic!() };
-        assert_eq!(a.key.name, "tech");
-        assert_eq!(a.values.len(), 2);
-    }
-
-    #[test]
-    fn statement_disambiguation() {
-        let s = ok("tech \"x\"; tech -> db; tech.a -> b; r1: a -> b; ::a -> b");
-        assert!(matches!(s[0], Stmt::Attribute(_)));
-        assert!(s[1..].iter().all(|s| matches!(s, Stmt::Relation(_))));
-    }
-
-    #[test]
-    fn relation_parts() {
-        let s = ok(r#"c1: a.b -> ::x.y "label" { op read }"#);
-        let Stmt::Relation(r) = &s[0] else { panic!() };
-        assert_eq!(r.id.as_ref().unwrap().name, "c1");
-        assert_eq!(r.from.display(), "a.b");
-        assert!(r.to.absolute);
-        assert_eq!(r.to.display(), "::x.y");
-        assert_eq!(r.label.as_ref().unwrap().value, "label");
-        assert_eq!(r.body.len(), 1);
-    }
-
-    #[test]
-    fn reserved_keyword_as_id() {
-        assert_eq!(codes("container flow;"), vec!["E003"]);
-        assert_eq!(codes("system shop { container system; }"), vec!["E003"]);
-        assert_eq!(codes("this: a -> b;"), vec!["E003"]);
-        assert_eq!(codes("dim: a -> b; unset: a -> b;"), vec!["E003", "E003"]);
-        assert_eq!(
-            codes("person dim; person this; person unset;"),
-            vec!["E003", "E003", "E003"]
+    fn element_relation_and_members() {
+        let s = parse_ok(
+            r#"dim "0.6";
+system shop "Shop" {
+  container api "API" { role service; tech kotlin; }
+  record order "Order" { field items: item[]?; field total: decimal "Total"; }
+  placeOrder: web.checkout -> api.orders.createOrder "Pesan" { op call; data push cart; }
+}"#,
         );
+        assert_eq!(s.len(), 2);
     }
 
     #[test]
-    fn this_without_relation_is_invalid() {
-        assert_eq!(codes("this; person a;"), vec!["E001"]);
+    fn semicolon_is_required() {
+        assert_eq!(codes("system shop \"Shop\" { tech kotlin }"), ["E001"]);
+        assert_eq!(codes("person a \"A\";;"), ["E001"]);
+        assert_eq!(codes("system a \"A\" {};"), ["E001"]);
     }
 
     #[test]
-    fn composition_statements() {
-        let s = ok(r#"amends "base.dim"; import "a/b.dim"; extend shop.api { tech "Go" } remove ::shop.old;"#);
-        assert!(matches!(&s[0], Stmt::Amends(f) if f.path.value == "base.dim"));
-        assert!(matches!(&s[1], Stmt::Import(f) if f.path.value == "a/b.dim"));
-        let Stmt::Extend(x) = &s[2] else { panic!() };
-        assert_eq!(x.target.display(), "shop.api");
-        assert_eq!(x.body.len(), 1);
-        assert!(matches!(&s[3], Stmt::Remove(r) if r.target.display() == "::shop.old"));
+    fn ids_must_be_camel_case() {
+        assert_eq!(codes("person order_repo \"A\";"), ["E005"]);
+        assert_eq!(codes("person system \"A\";"), ["E003"]);
     }
 
     #[test]
-    fn flow_statement() {
-        let s = ok(r#"flow checkout "Checkout" { step a; step b "label" }"#);
-        let Stmt::Flow(f) = &s[0] else { panic!() };
-        assert_eq!(f.id.name, "checkout");
-        assert_eq!(f.body.len(), 2);
+    fn types_and_protocol_lines() {
+        parse_ok(r#"endpoint e "E" { http post "/orders/{id}"; param id: uuid; returns 201 map<string, order[]>; }"#);
+        parse_ok(r#"endpoint e "E" { event "OrderPlaced" on ::shop.events; payload order; }"#);
+        parse_ok(r#"container api "API" { meta { "owner": "x", "n": { "a": [1, 2] } } }"#);
     }
 
     #[test]
-    fn composition_syntax_errors() {
-        assert_eq!(codes("import shop;"), vec!["E001"]);
-        assert_eq!(codes("extend shop;"), vec!["E001"]);
-        assert_eq!(codes("flow f;"), vec!["E001"]);
-        assert_eq!(codes("flow import { }"), vec!["E003"]);
-    }
-
-    #[test]
-    fn recovers_after_error() {
-        let (s, d) = parse_src("person a -> ; person b; system c { container -; container d; }");
-        // 1: `->` setelah `person a`, 2: `-` sendirian (lexer), 3: `container` tanpa id.
-        assert_eq!(d.iter().filter(|d| d.code == "E001").count(), 3);
-        assert_eq!(s.len(), 3);
-    }
-
-    #[test]
-    fn unclosed_block() {
-        assert_eq!(codes("system a { container b;"), vec!["E001"]);
-    }
-
-    #[test]
-    fn stray_close_brace() {
-        assert_eq!(codes("person a; }"), vec!["E001"]);
-    }
-
-    #[test]
-    fn element_span_covers_block() {
-        let src = "system a {\n}";
-        let s = ok(src);
-        assert_eq!(s[0].span().start, 0);
-        assert_eq!(s[0].span().end, src.len());
+    fn flows_and_deployment() {
+        parse_ok(
+            r#"flow checkout "Checkout" {
+  step a;
+  opt coupon "Kupon" { step b; }
+  alt { case paid "Lunas" { step c; } case declined "Ditolak" { step d "Tolak"; } }
+  par { lane x "X" { step e; } lane y "Y" { step f; } }
+}
+environment production "Production" {
+  node aws "AWS" { deploy api shop.api { replicas 3; } }
+  omit shop.reports;
+}"#,
+        );
     }
 }
