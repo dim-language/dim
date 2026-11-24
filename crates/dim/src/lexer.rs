@@ -6,10 +6,22 @@ use crate::diag::{Diagnostic, Span};
 pub enum Tok {
     Ident(String),
     Str(String),
-    /// Bilangan bulat (SPEC §3.9), mis. status HTTP.
+    /// String multi-baris `"""…"""` (SPEC §3.7).
+    MultiStr(String),
+    /// Bilangan bulat (SPEC §3.8), mis. status HTTP.
     Int(u32),
+    /// Durasi (SPEC §3.8), dalam milidetik, mis. `1m`.
+    Duration(u64),
+    /// Isi blok `meta { … }` (SPEC §6.8), teks JSON mentah termasuk kurung kurawalnya.
+    Json(String),
     LBrace,
     RBrace,
+    LBracket,
+    RBracket,
+    Question,
+    Lt,
+    Gt,
+    Comma,
     Arrow,
     Dot,
     ColonColon,
@@ -22,10 +34,18 @@ impl fmt::Display for Tok {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Tok::Ident(name) => write!(f, "`{name}`"),
-            Tok::Str(_) => write!(f, "string"),
+            Tok::Str(_) | Tok::MultiStr(_) => write!(f, "string"),
             Tok::Int(n) => write!(f, "bilangan `{n}`"),
+            Tok::Duration(_) => write!(f, "durasi"),
+            Tok::Json(_) => write!(f, "objek JSON"),
             Tok::LBrace => write!(f, "`{{`"),
             Tok::RBrace => write!(f, "`}}`"),
+            Tok::LBracket => write!(f, "`[`"),
+            Tok::RBracket => write!(f, "`]`"),
+            Tok::Question => write!(f, "`?`"),
+            Tok::Lt => write!(f, "`<`"),
+            Tok::Gt => write!(f, "`>`"),
+            Tok::Comma => write!(f, "`,`"),
             Tok::Arrow => write!(f, "`->`"),
             Tok::Dot => write!(f, "`.`"),
             Tok::ColonColon => write!(f, "`::`"),
@@ -105,6 +125,12 @@ impl Lexer<'_, '_> {
                 '}' => self.single(Tok::RBrace),
                 '.' => self.single(Tok::Dot),
                 ';' => self.single(Tok::Semi),
+                '[' => self.single(Tok::LBracket),
+                ']' => self.single(Tok::RBracket),
+                '?' => self.single(Tok::Question),
+                '<' => self.single(Tok::Lt),
+                '>' => self.single(Tok::Gt),
+                ',' => self.single(Tok::Comma),
                 ':' => {
                     self.bump();
                     if self.peek() == Some(':') {
@@ -179,11 +205,54 @@ impl Lexer<'_, '_> {
             }
         }
         let name = self.src[start..self.pos].to_string();
+        let meta = name == "meta";
         self.push(Tok::Ident(name), start);
+        if meta {
+            self.json();
+        }
     }
 
-    /// `[0-9]+`. Angka yang langsung diikuti huruf atau `_` (mis. `60s`) dibaca utuh lalu
-    /// dilaporkan sebagai E001, supaya pesannya menunjuk seluruh nilai, bukan hanya hurufnya.
+    /// Setelah `meta`, objek JSON dibaca utuh sebagai satu token (SPEC §6.8). Kurung kurawal di dalam string
+    /// JSON tidak dihitung. Isinya divalidasi parser dengan aturan JSON.
+    fn json(&mut self) {
+        let rest = &self.src[self.pos..];
+        let skip = rest.len() - rest.trim_start().len();
+        if !rest[skip..].starts_with('{') {
+            return;
+        }
+        self.pos += skip;
+        let start = self.pos;
+        let (mut depth, mut in_str, mut escaped) = (0usize, false, false);
+        while let Some(c) = self.bump() {
+            if in_str {
+                match c {
+                    _ if escaped => escaped = false,
+                    '\\' => escaped = true,
+                    '"' => in_str = false,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' => in_str = true,
+                '{' | '[' => depth += 1,
+                '}' | ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let text = self.src[start..self.pos].to_string();
+                        self.push(Tok::Json(text), start);
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let span = Span::new(self.file, start, start + 1);
+        self.error("E009", span, "objek `meta` tidak ditutup");
+    }
+
+    /// `INT` atau `DURATION` (SPEC §3.8). Nol di depan, atau huruf lain setelah angka, dibaca utuh lalu
+    /// dilaporkan sebagai E008, supaya pesannya menunjuk seluruh nilai, bukan hanya hurufnya.
     fn int(&mut self) {
         let start = self.pos;
         while self.peek().is_some_and(|c| c.is_ascii_digit()) {
@@ -194,22 +263,36 @@ impl Lexer<'_, '_> {
             self.bump();
         }
         let span = self.span(start);
-        let text = &self.src[start..self.pos];
-        if self.pos > digits_end {
-            self.error(
-                "E001",
-                span,
-                format!("bilangan tidak boleh langsung diikuti huruf; tulis sebagai string (\"{text}\")"),
-            );
+        let text = self.src[start..self.pos].to_string();
+        let digits = &self.src[start..digits_end];
+        if digits.len() > 1 && digits.starts_with('0') {
+            self.error("E008", span, format!("bilangan `{text}` tidak boleh diawali nol"));
         }
-        let value = match self.src[start..digits_end].parse::<u32>() {
-            Ok(v) => v,
-            Err(_) => {
-                self.error("E001", span, format!("bilangan `{text}` terlalu besar"));
-                0
+        let unit = &self.src[digits_end..self.pos];
+        let scale = match unit {
+            "" => None,
+            "ms" => Some(1),
+            "s" => Some(1_000),
+            "m" => Some(60_000),
+            "h" => Some(3_600_000),
+            "d" => Some(86_400_000),
+            _ => {
+                self.error(
+                    "E008",
+                    span,
+                    format!("`{text}` bukan bilangan atau durasi; satuan durasi adalah `ms`, `s`, `m`, `h`, atau `d`"),
+                );
+                None
             }
         };
-        self.push(Tok::Int(value), start);
+        match (digits.parse::<u64>(), scale) {
+            (Ok(v), Some(scale)) => self.push(Tok::Duration(v.saturating_mul(scale)), start),
+            (Ok(v), None) if v <= u64::from(u32::MAX) => self.push(Tok::Int(v as u32), start),
+            _ => {
+                self.error("E008", span, format!("bilangan `{text}` terlalu besar"));
+                self.push(Tok::Int(0), start);
+            }
+        }
     }
 
     fn string(&mut self) {
@@ -290,7 +373,7 @@ impl Lexer<'_, '_> {
                     span,
                     "string multi-baris tidak ditutup (`\"\"\"` penutup tidak ditemukan)",
                 );
-                self.push(Tok::Str(String::new()), start);
+                self.push(Tok::MultiStr(String::new()), start);
                 return;
             }
             let line_start = self.pos;
@@ -330,7 +413,7 @@ impl Lexer<'_, '_> {
         let joined = raw.join("\n");
         let span = self.span(start);
         let value = self.unescape(&joined, span);
-        self.push(Tok::Str(value), start);
+        self.push(Tok::MultiStr(value), start);
     }
 
     fn unescape(&mut self, s: &str, span: Span) -> String {
