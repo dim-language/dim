@@ -8,4 +8,4 @@
 pub mod ops;
 pub mod text;
 
-pub use ops::{Base, Plan, carry, child_kinds};
+pub use ops::{Base, Plan, carry, child_kinds, relation_ops};

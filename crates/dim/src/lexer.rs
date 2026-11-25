@@ -342,6 +342,10 @@ impl Lexer<'_, '_> {
                 }
             }
         }
+        if out.trim().is_empty() {
+            let span = self.span(start);
+            self.error("E002", span, "string tidak boleh kosong atau hanya berisi spasi");
+        }
         self.push(Tok::Str(out), start);
     }
 
@@ -413,6 +417,9 @@ impl Lexer<'_, '_> {
         let joined = raw.join("\n");
         let span = self.span(start);
         let value = self.unescape(&joined, span);
+        if value.trim().is_empty() {
+            self.error("E002", span, "string tidak boleh kosong atau hanya berisi spasi");
+        }
         self.push(Tok::MultiStr(value), start);
     }
 
@@ -551,7 +558,7 @@ mod tests {
             t,
             vec![
                 ident("x"),
-                Tok::Str("Backend utama.\n\n  Menjorok \"kutip\".".into()),
+                Tok::MultiStr("Backend utama.\n\n  Menjorok \"kutip\".".into()),
                 Tok::Semi,
                 Tok::Eof
             ]
@@ -562,7 +569,7 @@ mod tests {
     fn multiline_string_crlf() {
         let (t, d) = toks("\"\"\"\r\n  a\r\n  b\r\n  \"\"\"");
         assert!(d.is_empty(), "{d:?}");
-        assert_eq!(t[0], Tok::Str("a\nb".into()));
+        assert_eq!(t[0], Tok::MultiStr("a\nb".into()));
     }
 
     #[test]
@@ -601,23 +608,37 @@ mod tests {
     }
 
     #[test]
+    fn durations() {
+        let (t, d) = toks("rate ip 60 per 1m; x 500ms 7d");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(t[4], Tok::Duration(60_000));
+        assert_eq!(t[7], Tok::Duration(500));
+        assert_eq!(t[8], Tok::Duration(7 * 86_400_000));
+    }
+
+    #[test]
     fn integer_followed_by_letters_is_error() {
-        let (t, d) = toks("rate ip 60s");
+        let (_, d) = toks("rate ip 60x");
         assert_eq!(d.len(), 1);
-        assert_eq!(d[0].code, "E001");
-        assert_eq!(t, vec![ident("rate"), ident("ip"), Tok::Int(60), Tok::Eof]);
+        assert_eq!(d[0].code, "E008");
+    }
+
+    #[test]
+    fn leading_zero_is_error() {
+        let (_, d) = toks("line 007");
+        assert_eq!(d[0].code, "E008");
     }
 
     #[test]
     fn integer_too_large_is_error() {
         let (_, d) = toks("status 99999999999");
-        assert_eq!(d[0].code, "E001");
+        assert_eq!(d[0].code, "E008");
     }
 
     #[test]
-    fn empty_string_is_not_multiline() {
-        let (t, d) = toks("\"\" a");
-        assert!(d.is_empty());
-        assert_eq!(t, vec![Tok::Str(String::new()), ident("a"), Tok::Eof]);
+    fn empty_prose_is_error() {
+        let (t, d) = toks("\"\" a \"  \"");
+        assert_eq!(d.iter().map(|d| d.code).collect::<Vec<_>>(), ["E002", "E002"]);
+        assert_eq!(t[0], Tok::Str(String::new()));
     }
 }

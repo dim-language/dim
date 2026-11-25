@@ -52,6 +52,7 @@ const staging = await mkdtemp(join(target, '.dim-runtime-'));
 try {
 	run('wasm-bindgen', [join(target, platform, 'release', 'dim_web.wasm'), '--target', 'web', '--out-dir', staging]);
 	await copyFile(join(root, 'crates', 'dim', 'vocab.json'), join(staging, 'vocab.json'));
+	await copyFile(join(root, 'crates', 'dim', 'model.schema.json'), join(staging, 'model.schema.json'));
 	const noticeText = notices.join('\n\n').replace(/[ \t]+\r?$/gm, '');
 	await writeFile(join(staging, 'THIRD_PARTY_NOTICES.txt'), noticeText + '\n');
 	const sha256 = {};

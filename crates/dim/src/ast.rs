@@ -43,7 +43,12 @@ impl Path {
     }
 
     pub fn display(&self) -> String {
-        let joined = self.segments.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(".");
+        let joined = self
+            .segments
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
         match self.start {
             PathStart::Relative => joined,
             PathStart::Absolute => format!("::{joined}"),
@@ -60,7 +65,11 @@ pub enum TypeExpr {
     Named(Path),
     List(Box<TypeExpr>, Span),
     Optional(Box<TypeExpr>, Span),
-    Map { key: Box<TypeExpr>, value: Box<TypeExpr>, span: Span },
+    Map {
+        key: Box<TypeExpr>,
+        value: Box<TypeExpr>,
+        span: Span,
+    },
 }
 
 impl TypeExpr {
@@ -136,6 +145,9 @@ pub enum Kind {
     Environment,
     Node,
     Infra,
+    /// `deploy <id> <container>`: tidak dibaca sebagai elemen oleh parser ([`Stmt::Deploy`]), tapi analyzer dan
+    /// selector `style kind` memperlakukannya sebagai elemen deployment.
+    Deploy,
 }
 
 impl Kind {
@@ -184,6 +196,7 @@ impl Kind {
             Kind::Environment => "environment",
             Kind::Node => "node",
             Kind::Infra => "infra",
+            Kind::Deploy => "deploy",
         }
     }
 
@@ -215,12 +228,41 @@ impl Kind {
     }
 
     pub fn is_deployment(self) -> bool {
-        matches!(self, Kind::Environment | Kind::Node | Kind::Infra)
+        matches!(self, Kind::Environment | Kind::Node | Kind::Infra | Kind::Deploy)
+    }
+
+    /// Semua kind yang diterima selector `style kind` (SPEC §5.6).
+    pub fn styleable(word: &str) -> Option<Kind> {
+        if word == "deploy" {
+            Some(Kind::Deploy)
+        } else {
+            Kind::from_keyword(word)
+        }
+    }
+
+    /// Kind yang boleh menjadi induk langsung (SPEC §6.1, §7.2, §13). Kosong untuk kind tingkat atas.
+    pub fn parents(self) -> &'static [Kind] {
+        use Kind::*;
+        match self {
+            Person | System | Environment => &[],
+            Container => &[System],
+            Component => &[Container, Component],
+            Endpoint => &[Component],
+            Module | Function | Class | Interface => &[Component, Module],
+            Method => &[Class, Interface],
+            Constructor => &[Class],
+            Record | Enum | Union | Alias => &[Component, Module, Class],
+            Node => &[Environment, Node],
+            Infra | Deploy => &[Node],
+        }
     }
 
     /// Kind elemen di level C4 (bukan level kode atau deployment).
     pub fn is_software(self) -> bool {
-        matches!(self, Kind::Person | Kind::System | Kind::Container | Kind::Component | Kind::Endpoint)
+        matches!(
+            self,
+            Kind::Person | Kind::System | Kind::Container | Kind::Component | Kind::Endpoint
+        )
     }
 }
 
@@ -318,18 +360,52 @@ pub enum Stmt {
     Prop(Prop),
     Member(Member),
     Decl(Decl),
-    Extend { target: Path, body: Block, span: Span },
-    Remove { target: Path, span: Span },
-    Unset { key: Ident, arg: Option<Value>, span: Span },
-    Flow { id: Ident, name: Option<Text>, body: Block, span: Span },
-    Step { relation: Ident, note: Option<Text>, span: Span },
+    Extend {
+        target: Path,
+        body: Block,
+        span: Span,
+    },
+    Remove {
+        target: Path,
+        span: Span,
+    },
+    Unset {
+        key: Ident,
+        arg: Option<Value>,
+        span: Span,
+    },
+    Flow {
+        id: Ident,
+        name: Option<Text>,
+        body: Block,
+        span: Span,
+    },
+    Step {
+        relation: Ident,
+        note: Option<Text>,
+        span: Span,
+    },
     Opt(Branch),
-    Alt { body: Block, span: Span },
+    Alt {
+        body: Block,
+        span: Span,
+    },
     Case(Branch),
-    Par { body: Block, span: Span },
+    Par {
+        body: Block,
+        span: Span,
+    },
     Lane(Branch),
-    Deploy { id: Ident, container: Path, body: Option<Block>, span: Span },
-    Omit { container: Path, span: Span },
+    Deploy {
+        id: Ident,
+        container: Path,
+        body: Option<Block>,
+        span: Span,
+    },
+    Omit {
+        container: Path,
+        span: Span,
+    },
 }
 
 impl Stmt {
@@ -370,8 +446,9 @@ impl Stmt {
     }
 }
 
-pub const MEMBER_KEYWORDS: &[&str] =
-    &["field", "variant", "param", "returns", "throws", "query", "header", "cookie", "body", "sets"];
+pub const MEMBER_KEYWORDS: &[&str] = &[
+    "field", "variant", "param", "returns", "throws", "query", "header", "cookie", "body", "sets",
+];
 
 pub const STATEMENT_KEYWORDS: &[&str] = &[
     "dim", "import", "amends", "extend", "remove", "unset", "flow", "step", "opt", "alt", "case", "par", "lane",
@@ -422,11 +499,13 @@ pub const PROPERTY_KEYWORDS: &[&str] = &[
     "visibility",
 ];
 
-pub const TYPE_KEYWORDS: &[&str] =
-    &["string", "int", "float", "decimal", "bool", "bytes", "date", "datetime", "duration", "uuid", "url", "map"];
+pub const TYPE_KEYWORDS: &[&str] = &[
+    "string", "int", "float", "decimal", "bool", "bytes", "date", "datetime", "duration", "uuid", "url", "map",
+];
 
-pub const PRIMITIVES: &[&str] =
-    &["string", "int", "float", "decimal", "bool", "bytes", "date", "datetime", "duration", "uuid", "url"];
+pub const PRIMITIVES: &[&str] = &[
+    "string", "int", "float", "decimal", "bool", "bytes", "date", "datetime", "duration", "uuid", "url",
+];
 
 /// Semua keyword reserved (SPEC §3.5).
 pub fn is_reserved(word: &str) -> bool {
@@ -446,7 +525,9 @@ pub fn is_camel_case(word: &str) -> bool {
     !bytes.is_empty()
         && bytes[0].is_ascii_lowercase()
         && bytes.iter().all(u8::is_ascii_alphanumeric)
-        && !bytes.windows(2).any(|w| w[0].is_ascii_uppercase() && w[1].is_ascii_uppercase())
+        && !bytes
+            .windows(2)
+            .any(|w| w[0].is_ascii_uppercase() && w[1].is_ascii_uppercase())
 }
 
 /// Saran camelCase untuk id yang salah, mis. `order_repo` → `orderRepo`, `HTTPClient` → `httpClient`.
@@ -502,7 +583,15 @@ mod tests {
         for ok in ["order", "orderRepo", "httpClient", "parseUrl", "v2", "a1b2"] {
             assert!(is_camel_case(ok), "{ok}");
         }
-        for bad in ["Order", "order_repo", "HTTPClient", "parseURL", "order-repo", "1order", ""] {
+        for bad in [
+            "Order",
+            "order_repo",
+            "HTTPClient",
+            "parseURL",
+            "order-repo",
+            "1order",
+            "",
+        ] {
             assert!(!is_camel_case(bad), "{bad}");
         }
     }

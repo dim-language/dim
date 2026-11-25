@@ -13,7 +13,7 @@ use crate::i18n::Lang;
 use crate::map::projection::{Badge, project_map};
 use crate::map::scene::{SceneBox, scene_boxes};
 use crate::map::text;
-use crate::map::tree::Tree;
+use crate::map::tree::{LiftedItem, Tree};
 use crate::map::zoom::ZoomLayout;
 
 /// Pilihan pengguna di peta. Bentuk JSON-nya dipakai bolak-balik oleh viewer web.
@@ -113,16 +113,20 @@ pub struct ViewFlow {
     pub selected: bool,
 }
 
+/// Satu baris di daftar langkah alur: langkah, atau judul cabang (`route` kosong).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewStep {
-    /// Nomor di peta, mulai dari 1.
-    pub n: usize,
-    /// Indeks panah di [`MapViewModel::edges`].
-    pub route: usize,
+    /// Nomor di level ini (SPEC §12.3), mis. `"4a.1"`; untuk judul cabang, nomor blok dan hurufnya (`"4a"`).
+    pub number: String,
+    /// Kedalaman cabang, 0 untuk jalur utama.
+    pub depth: usize,
+    /// Indeks panah di [`MapViewModel::edges`]; `None` untuk judul cabang.
+    pub route: Option<usize>,
     pub from: String,
     pub to: String,
-    /// Nomor asal atau langkah yang digabung, lalu label langkahnya.
+    /// Untuk langkah: nomor asal atau langkah yang digabung, lalu labelnya. Untuk judul cabang: jenis blok dan
+    /// label cabangnya.
     pub meta: String,
 }
 
@@ -159,7 +163,7 @@ pub struct MapViewModel {
 pub fn view(tree: &Tree, zoom: &ZoomLayout, state: &MapView, lang: Lang) -> MapViewModel {
     let expanded = state.expanded_set();
     let projected = project_map(tree, zoom.project(tree, &expanded), &expanded, state.flow.as_deref());
-    let name = |id: &str| tree.node(id).map_or_else(|| id.to_string(), |n| n.name.clone());
+    let name = |id: &str| tree.node(id).map_or_else(|| id.to_string(), |n| n.name().to_string());
 
     let edges = projected
         .routes
@@ -178,7 +182,7 @@ pub fn view(tree: &Tree, zoom: &ZoomLayout, state: &MapView, lang: Lang) -> MapV
         .map(|r| ViewRoute {
             from: name(&r.edge.from),
             to: name(&r.edge.to),
-            meta: text::route_meta(&r.edge, lang),
+            meta: text::route_meta(tree, &r.edge, lang),
         })
         .collect();
 
@@ -186,31 +190,11 @@ pub fn view(tree: &Tree, zoom: &ZoomLayout, state: &MapView, lang: Lang) -> MapV
     let flow = selected.map(|f| ViewFlowDetail {
         title: text::flow_title(&f.name, lang),
         description: f.description.clone(),
-        steps: projected
-            .flow_steps
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let (first, last) = (s.steps[0], s.steps[s.steps.len() - 1]);
-                let origin = if s.steps.len() > 1 {
-                    Some(text::merged_steps(first, last, lang))
-                } else {
-                    (first != i + 1).then(|| text::original_step(first, lang))
-                };
-                let route = &projected.routes[s.route].edge;
-                ViewStep {
-                    n: i + 1,
-                    route: s.route,
-                    from: name(&route.from),
-                    to: name(&route.to),
-                    meta: origin
-                        .into_iter()
-                        .chain(s.labels.iter().cloned())
-                        .collect::<Vec<_>>()
-                        .join(" · "),
-                }
-            })
-            .collect(),
+        steps: {
+            let mut rows = Vec::new();
+            flow_rows(tree, &projected.flow, 0, &projected.routes, &name, lang, &mut rows);
+            rows
+        },
         hidden: (projected.hidden_steps > 0).then(|| text::hidden_steps(projected.hidden_steps, lang)),
     });
 
@@ -237,11 +221,64 @@ pub fn view(tree: &Tree, zoom: &ZoomLayout, state: &MapView, lang: Lang) -> MapV
             .map(|f| ViewFlow {
                 id: f.id.clone(),
                 name: f.name.clone(),
-                steps: text::steps(f.steps.len(), lang),
+                steps: text::steps(f.all_steps().len(), lang),
                 selected: selected.is_some_and(|x| x.id == f.id),
             })
             .collect(),
         flow,
         to: text::to(lang).to_string(),
+    }
+}
+
+/// Baris daftar langkah untuk satu sequence, dengan judul tiap cabang sebelum isinya.
+fn flow_rows(
+    tree: &Tree,
+    items: &[LiftedItem],
+    depth: usize,
+    routes: &[crate::map::ProjectedRoute],
+    name: &dyn Fn(&str) -> String,
+    lang: Lang,
+    out: &mut Vec<ViewStep>,
+) {
+    for item in items {
+        let (block, b) = match item {
+            LiftedItem::Step(s) => {
+                let (first, last) = (&s.parts[0].number, &s.parts[s.parts.len() - 1].number);
+                let origin = if s.parts.len() > 1 {
+                    Some(text::merged_steps(first, last, lang))
+                } else {
+                    (*first != s.number).then(|| text::original_step(first, lang))
+                };
+                let route = &routes[s.route].edge;
+                let labels = s
+                    .parts
+                    .iter()
+                    .map(|p| text::step_label(tree, p.note.as_deref(), &p.relation, lang))
+                    .filter(|l| !l.is_empty());
+                out.push(ViewStep {
+                    number: s.number.clone(),
+                    depth,
+                    route: Some(s.route),
+                    from: name(&route.from),
+                    to: name(&route.to),
+                    meta: origin.into_iter().chain(labels).collect::<Vec<_>>().join(" · "),
+                });
+                continue;
+            }
+            LiftedItem::Opt(b) => ("opt", b),
+            LiftedItem::Alt(b) => ("alt", b),
+            LiftedItem::Par(b) => ("par", b),
+        };
+        for branch in &b.branches {
+            out.push(ViewStep {
+                number: format!("{}{}", b.number, branch.letter),
+                depth,
+                route: None,
+                from: String::new(),
+                to: String::new(),
+                meta: text::branch_title(block, &branch.label, lang),
+            });
+            flow_rows(tree, &branch.items, depth + 1, routes, name, lang, out);
+        }
     }
 }

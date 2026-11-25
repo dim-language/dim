@@ -10,10 +10,10 @@ mod view;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use dim::i18n::Localized;
 use dim::i18n::Lang;
+use dim::i18n::Localized;
 use dim::map::{inspect, Tree, ZoomLayout};
-use dim::model::SpanOut;
+use dim::model::{Op, SourceSpan};
 
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
 use serde_json::{json, Value as Json};
@@ -270,7 +270,8 @@ impl DimEditor {
     /// Plan an edit on the map and make it, as typing: planned from the last texts that compiled, checked by
     /// the compiler, then carried over to the texts as they are now (which may have errors). Returns
     /// whether it changed any files and the element to show afterwards.
-    fn edit_map(&mut self, op: &str, a: &str, b: &str, c: &str) -> Result<(bool, String), Localized> {
+    fn edit_map(&mut self, op: &str, args: [&str; 4]) -> Result<(bool, String), Localized> {
+        let [a, b, c, d] = args;
         // Compile what is there now: when it compiles, it is what the edit starts from.
         let entry = self.project.entry.clone();
         let entry_text = self
@@ -293,7 +294,16 @@ impl DimEditor {
             "rename" => base.rename_element(a, b),
             "move" => base.move_element(a, b),
             "delete" => base.delete_element(a),
-            "relate" => base.add_relation(a, b, c),
+            // From `a` to `b`, with the operation `c` (SPEC §9.3) and the label `d`.
+            "relate" => {
+                let op = Op::ALL.iter().copied().find(|o| o.as_str() == c).ok_or_else(|| {
+                    Localized::new(
+                        format!("Unknown operation: {c}."),
+                        format!("Operasi {c} tidak dikenal."),
+                    )
+                })?;
+                base.add_relation(a, b, op, d)
+            }
             "relabel" => base.relabel_relation(a, b),
             "unrelate" => base.delete_relation(a),
             _ => {
@@ -431,7 +441,7 @@ impl DimEditor {
                         .into_iter()
                         .flatten()
                         .filter_map(Json::as_str)
-                        .filter(|n| n.ends_with(".dim"))
+                        .filter(|n| n.ends_with(".dim") || *n == dim::load::CONFIG_FILE)
                         .map(str::to_string)
                         .collect();
                     names.sort();
@@ -567,11 +577,16 @@ impl DimEditor {
                 self.rev += 1;
                 Answer::Now(reply(true, ""))
             }
-            // An edit on the map: `op` and up to three arguments. The reply's message is the element to show.
+            // An edit on the map: `op` and four arguments. The reply's message is the element to show.
             "editMap" => {
                 let op = arg(source, args, 0)?;
-                let (a, b, c) = (arg(source, args, 1)?, arg(source, args, 2)?, arg(source, args, 3)?);
-                match self.edit_map(op, a, b, c) {
+                let rest = [
+                    arg(source, args, 1)?,
+                    arg(source, args, 2)?,
+                    arg(source, args, 3)?,
+                    arg(source, args, 4)?,
+                ];
+                match self.edit_map(op, rest) {
                     Ok((true, focus)) => self.sync(source, vec![], &focus),
                     Ok((_, focus)) => {
                         self.rev += 1;
@@ -625,6 +640,9 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
                 kind_label: b.kind_label.clone(),
                 detail: b.detail.clone(),
                 icon: b.icon.to_string(),
+                mark: b.mark.to_string(),
+                tone: b.tone.to_string(),
+                external: b.external,
                 node: b.node.to_string(),
                 depth: b.depth,
                 file: b.file.clone(),
@@ -697,7 +715,7 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
 /// menu and sheet.
 fn kind_rules() -> Vec<KindRule> {
     std::iter::once(None)
-        .chain(dim::ast::KINDS.into_iter().map(|k| Some(k.as_str())))
+        .chain(dim::ast::Kind::ALL.into_iter().map(|k| Some(k.as_str())))
         .map(|parent| KindRule {
             parent: parent.unwrap_or("").to_string(),
             kinds: dim::edit::child_kinds(parent).into_iter().map(str::to_string).collect(),
@@ -706,7 +724,8 @@ fn kind_rules() -> Vec<KindRule> {
 }
 
 /// Where the SDK says something is written, as the UTF-16 range the code field selects.
-fn place(out: &dim::Output, span: &SpanOut) -> Place {
+fn place(out: &dim::Output, span: Option<&SourceSpan>) -> Place {
+    let Some(span) = span else { return no_place() };
     let text = out
         .files
         .iter()
@@ -745,7 +764,7 @@ fn outline_value(out: Option<&dim::Output>, toggled: &str, query: &str) -> Value
                     id: r.id,
                     name: r.name,
                     depth: r.depth as f64,
-                    icon: r.icon.to_string(),
+                    icon: view::kind_icon(r.kind).to_string(),
                     branch: r.branch,
                     open: r.open,
                     external: r.external,
@@ -766,14 +785,14 @@ fn element_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
         Some((o, e)) => Element {
             id: e.id,
             name: e.name,
-            icon: e.icon.to_string(),
+            icon: view::kind_icon(e.node).to_string(),
             node: e.node.to_string(),
             inside: e.inside as f64,
             touching: e.touching as f64,
             kind_label: e.kind_label,
             tech: e.tech,
             description: e.description,
-            place: place(o, &e.place),
+            place: place(o, e.place.as_ref()),
             source: e.source,
             types: crumbs(e.types),
             trail: crumbs(e.trail),
@@ -783,7 +802,7 @@ fn element_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
                 .map(|c| Child {
                     id: c.id,
                     name: c.name,
-                    icon: c.icon.to_string(),
+                    icon: view::kind_icon(c.kind).to_string(),
                     summary: c.summary,
                 })
                 .collect(),
@@ -839,12 +858,13 @@ fn flow_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
             id: f.id,
             name: f.name,
             description: f.description,
-            place: place(o, &f.place),
+            place: place(o, f.place.as_ref()),
             steps: f
                 .steps
                 .into_iter()
                 .map(|s| StepRow {
-                    n: s.n as f64,
+                    number: s.number,
+                    depth: s.depth as f64,
                     label: s.label,
                     route: s.route,
                 })
@@ -861,12 +881,12 @@ fn flow_value(out: Option<&dim::Output>, id: &str, language: &str) -> Value {
     .to_value()
 }
 
-fn edge_value(out: Option<&dim::Output>, sources: &str) -> Value {
+fn edge_value(out: Option<&dim::Output>, sources: &str, language: &str) -> Value {
     let ids: Vec<&str> = sources.lines().filter(|l| !l.is_empty()).collect();
     let Some((o, tree)) = out.and_then(|o| Some((o, Tree::new(o.model.as_ref()?)))) else {
         return EdgeInfo { relations: vec![] }.to_value();
     };
-    let relations = inspect::relations(&tree, &ids)
+    let relations = inspect::relations(&tree, &ids, Lang::parse(language))
         .into_iter()
         .map(|r| Relation {
             id: r.id,
@@ -875,7 +895,7 @@ fn edge_value(out: Option<&dim::Output>, sources: &str) -> Value {
             label: r.label,
             op: r.op,
             tech: r.tech,
-            place: place(o, &r.place),
+            place: place(o, r.place.as_ref()),
             types: crumbs(r.types),
         })
         .collect();
@@ -909,6 +929,21 @@ impl DataSource for DimEditor {
             }
             "freshName" => Ok(Value::str(&self.project.fresh_name())),
             "kindRules" => Ok(kind_rules().to_value()),
+            // The operations an arrow from `from` to `to` may have (SPEC §9.4), from the last valid model.
+            "relationOps" => {
+                let (from, to) = (arg(source, args, 0)?, arg(source, args, 1)?);
+                let ops = self
+                    .valid
+                    .as_ref()
+                    .and_then(|p| p.output.model.as_ref())
+                    .map(|m| dim::edit::relation_ops(m, from, to))
+                    .unwrap_or_default();
+                Ok(ops
+                    .iter()
+                    .map(|o| o.as_str().to_string())
+                    .collect::<Vec<_>>()
+                    .to_value())
+            }
             "nameCheck" => {
                 let (raw, current) = (arg(source, args, 0)?, arg(source, args, 1)?);
                 let (name, error) = match self.project.check_name(raw, current) {
@@ -942,7 +977,7 @@ impl DataSource for DimEditor {
             "edgeInfo" => {
                 let (sources, file, text) = (arg(source, args, 0)?, arg(source, args, 1)?, arg(source, args, 2)?);
                 let out = self.model_for(file, text);
-                Ok(edge_value(out, sources))
+                Ok(edge_value(out, sources, arg(source, args, 4)?))
             }
             "caret" => {
                 let (text, start) = (arg(source, args, 0)?, number(source, args, 1)?);

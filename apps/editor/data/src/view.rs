@@ -10,12 +10,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use dim::diag::Severity;
-use dim::load::MemLoader;
-use dim::vocab;
 use dim::i18n::Lang;
-use dim::map::inspect::icon;
-use dim::map::text::{child_summary, kind_name};
-use dim::map::{project_map, Tree, ZoomLayout};
+use dim::load::MemLoader;
+use dim::map::text::{self, child_summary, kind_name};
+use dim::map::{project_map, scene_boxes, BoxKind, Tree, ZoomLayout};
+use dim::vocab;
 
 pub struct ViewBox {
     pub id: String,
@@ -28,9 +27,15 @@ pub struct ViewBox {
     pub name: String,
     pub kind_label: String,
     pub detail: String,
-    /// "person", "system", "container", "component", "code" or "database".
+    /// Its kind's icon in the editor: "person", "system", "container", "component", "endpoint" or "code".
     pub icon: &'static str,
-    /// Its kind in the language: "person", "system", "container", "component" or "code".
+    /// The icon its `style` in `dim.config` gives it (SPEC §5.7), or "".
+    pub mark: &'static str,
+    /// The background its `style` gives it (SPEC §5.8): "neutral", "accent", "blue", …
+    pub tone: &'static str,
+    /// External: drawn dashed, whatever its style.
+    pub external: bool,
+    /// Its keyword in the language: "person", "system", "container", "endpoint", "class", …
     pub node: &'static str,
     pub depth: f64,
     /// Where it is written: the file, and its UTF-16 range there.
@@ -171,17 +176,39 @@ impl<'a> SourceLines<'a> {
         let Some(&(start, text)) = line.checked_sub(1).and_then(|i| self.lines.get(i)) else {
             return self.end as f64;
         };
-        (start + text.chars().take(col.saturating_sub(1)).map(char::len_utf16).sum::<usize>()) as f64
+        (start
+            + text
+                .chars()
+                .take(col.saturating_sub(1))
+                .map(char::len_utf16)
+                .sum::<usize>()) as f64
     }
 }
 
-fn rank(kind: &str) -> u8 {
-    match kind {
+fn rank(keyword: &str) -> u8 {
+    match keyword {
         "person" | "system" => 1,
         "container" => 2,
         "component" => 3,
         _ => 4,
     }
+}
+
+/// The editor's icon for an element's kind, in the tree, Rincian and a box with no style icon.
+pub fn kind_icon(keyword: &str) -> &'static str {
+    match keyword {
+        "person" => "person",
+        "system" => "system",
+        "container" => "container",
+        "component" => "component",
+        "endpoint" => "endpoint",
+        _ => "code",
+    }
+}
+
+/// Where element `id` is written, as the compiler reports it.
+pub fn span_of<'a>(model: &'a dim::model::Model, id: &str) -> Option<&'a dim::model::SourceSpan> {
+    model.spans.as_ref()?.elements.get(id)
 }
 
 /// The files the compiler reads starting from `entry`: the entry and everything it imports or amends.
@@ -263,51 +290,62 @@ pub fn render(
         .iter()
         .map(|file| (file.name.as_str(), SourceLines::new(&file.text)))
         .collect();
-    for b in &projection.layout.boxes {
-        let Some(node) = tree.node(&b.id) else { continue };
-        let kind = if b.member.is_some() {
-            "member"
-        } else if open.contains(&node.id) {
-            if b.card {
-                "card"
-            } else {
-                "region"
-            }
-        } else {
-            "place"
+    for scene in scene_boxes(&tree, projection.layout.boxes, lang) {
+        // A field or variant row is not an element: it is written where its card is.
+        let owner = scene
+            .rect
+            .field
+            .as_ref()
+            .and(scene.rect.member.as_deref())
+            .unwrap_or(&scene.rect.id);
+        let Some(node) = tree.node(owner) else { continue };
+        let kind = match scene.kind {
+            BoxKind::Member => "member",
+            BoxKind::Card => "card",
+            BoxKind::Region => "region",
+            BoxKind::Place { .. } => "place",
         };
         if kind != "member" {
-            deepest = deepest.max(rank(node.kind));
+            deepest = deepest.max(rank(node.keyword()));
         }
-        let summary = node
-            .description
-            .clone()
-            .unwrap_or_else(|| child_summary(&tree, &node.id, lang));
-        let s = &node.span;
-        let source = sources.get(s.file.as_str());
-        let code = node.code.as_ref();
+        let description = node.base().description.clone().unwrap_or_default();
+        let summary = match &description {
+            d if !d.is_empty() => d.clone(),
+            _ => child_summary(&tree, node.id(), lang),
+        };
+        let (file, start, end, line) = match span_of(model, owner) {
+            Some(s) => {
+                let source = sources.get(s.file.as_str());
+                (
+                    s.file.clone(),
+                    source.map_or(0.0, |f| f.offset(s.line, s.col)),
+                    source.map_or(0.0, |f| f.offset(s.end_line, s.end_col)),
+                    s.line as f64,
+                )
+            }
+            None => (String::new(), 0.0, 0.0, 0.0),
+        };
         boxes.push(ViewBox {
-            id: b.id.clone(),
-            x: b.x as f64,
-            y: b.y as f64,
-            w: b.w as f64,
-            h: b.h as f64,
+            id: scene.rect.id.clone(),
+            x: scene.rect.x as f64,
+            y: scene.rect.y as f64,
+            w: scene.rect.w as f64,
+            h: scene.rect.h as f64,
             kind,
-            name: node.name.clone(),
-            kind_label: kind_name(node.kind, code.and_then(|c| c.form.as_deref()), node.external, lang),
-            detail: node
-                .tech
-                .clone()
-                .or_else(|| code.and_then(|c| c.ty.clone()))
-                .unwrap_or_default(),
-            icon: icon(node.kind, &node.shape),
-            node: node.kind,
-            depth: b.depth as f64,
-            file: s.file.clone(),
-            start: source.map_or(0.0, |f| f.offset(s.line, s.col)),
-            end: source.map_or(0.0, |f| f.offset(s.end_line, s.end_col)),
-            line: s.line as f64,
-            description: node.description.clone().unwrap_or_default(),
+            name: scene.text,
+            kind_label: scene.kind_label,
+            detail: scene.detail.unwrap_or_default(),
+            icon: kind_icon(node.keyword()),
+            mark: scene.appearance.icon.map_or("", |i| i.as_str()),
+            tone: scene.appearance.background.as_str(),
+            external: scene.external,
+            node: node.keyword(),
+            depth: scene.rect.depth as f64,
+            file,
+            start,
+            end,
+            line,
+            description,
             summary,
         });
     }
@@ -320,14 +358,12 @@ pub fn render(
         .filter_map(|(i, route)| {
             let e = &route.edge;
             let g = route.geometry?;
-            let mut labels: Vec<String> = Vec::new();
-            for l in &e.labels {
-                if !labels.contains(l) {
-                    labels.push(l.clone());
-                }
-            }
+            let label = match e.sources.len() {
+                1 => text::route_label(&tree, e, lang).unwrap_or_default(),
+                n => text::relations(n, lang),
+            };
             let badge = badges.get(&i);
-            let name = |id: &str| tree.node(id).map(|n| n.name.clone()).unwrap_or_default();
+            let name = |id: &str| tree.node(id).map(|n| n.name().to_string()).unwrap_or_default();
             Some(ViewEdge {
                 id: format!("{}>{}", e.from, e.to),
                 from: e.from.clone(),
@@ -339,7 +375,7 @@ pub fn render(
                 head: g.curve.svg_head(zoom),
                 in_flow: route.in_flow,
                 structural: e.structural,
-                label: labels.join(" · "),
+                label,
                 step: badge.map(|b| b.text.clone()).unwrap_or_default(),
                 lx: badge.map_or(g.mid.x, |b| b.at.x) as f64,
                 ly: badge.map_or(g.mid.y, |b| b.at.y) as f64,
@@ -353,7 +389,7 @@ pub fn render(
         .map(|f| ViewFlow {
             id: f.id.clone(),
             name: f.name.clone(),
-            steps: f.steps.len() as f64,
+            steps: f.all_steps().len() as f64,
         })
         .collect();
 
@@ -380,7 +416,6 @@ pub fn render(
         rects,
         level_label: kind_name(
             ["system", "container", "component", "code"][(deepest as usize).clamp(1, 4) - 1],
-            None,
             false,
             lang,
         ),
@@ -388,16 +423,17 @@ pub fn render(
     }
 }
 
-/// A word that opens a definition, so the identifier after it is the defined name: an element kind or `flow`.
+/// A word that opens a definition, so the identifier after it is the defined name: an element or deployment
+/// kind, or `flow`.
 fn is_definer(word: &str) -> bool {
     dim::ast::Kind::from_keyword(word).is_some() || word == "flow"
 }
 
-/// Any other keyword: a statement's (`import`, `extend`, …) or a reserved one (`this`).
+/// The words that start the other statements (`import`, `extend`, `deploy`, `tech`, …) and `this`.
+static STATEMENTS: LazyLock<Vec<&'static str>> = LazyLock::new(vocab::statement_keywords);
+
 fn is_keyword(word: &str) -> bool {
-    [vocab::STATEMENT_KEYWORDS, vocab::FUTURE_KEYWORDS]
-        .iter()
-        .any(|list| list.contains(&word))
+    word == "this" || STATEMENTS.contains(&word)
 }
 
 /// The language's attributes and named values, gathered once from `dim::vocab`.
@@ -686,13 +722,13 @@ mod tests {
 
     #[test]
     fn endpoints_are_coloured() {
-        let got = spans("code get \"get()\" { form endpoint; http GET \"/a\"; status 201; auth bearer; }");
+        let got = spans("endpoint fetch \"Fetch\" { http get \"/a\"; returns 201 order; auth bearer; }");
         for want in [
-            ("attr", "form"),
-            ("constant", "endpoint"),
+            ("kind", "endpoint"),
+            ("def", "fetch"),
             ("attr", "http"),
-            ("constant", "GET"),
-            ("attr", "status"),
+            ("constant", "get"),
+            ("attr", "returns"),
             ("constant", "201"),
             ("attr", "auth"),
             ("constant", "bearer"),
@@ -703,7 +739,7 @@ mod tests {
 
     #[test]
     fn version_source_unset_and_scope_paths_are_coloured() {
-        let got = spans(r#"dim "0.5"; extend shop { unset source; this->this.db; }"#);
+        let got = spans(r#"dim "0.6"; extend shop { unset source; this->this.db; }"#);
         for (mark, text) in [
             ("keyword", "dim"),
             ("keyword", "unset"),

@@ -8,7 +8,8 @@ license.workspace = true
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+schemars.workspace = true
 
 [features]
 default = ["map", "edit"]

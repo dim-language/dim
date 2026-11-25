@@ -112,5 +112,8 @@
   "warningCountOne": "{count} warning",
   "zoom": "Zoom",
   "zoomIn": "Zoom in",
-  "zoomOut": "Zoom out"
+  "zoomOut": "Zoom out",
+  "endpoint": "Endpoint",
+  "operation": "Operation",
+  "noOperation": "dim does not allow an arrow between these two elements."
 }
