@@ -6,8 +6,10 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use crate::code::TYPE_FORMS;
 use crate::map::tree::Tree;
+
+/// Tipe yang digambar sebagai kartu class diagram saat dibuka.
+const CARD_KINDS: &[&str] = &["class", "interface", "record", "enum", "union"];
 
 // Ukuran layout mengikuti grid 8px.
 const PLACE_W: f32 = 168.0;
@@ -37,8 +39,10 @@ pub struct MapBox {
     pub depth: u32,
     /// Tipe kode yang terbuka, digambar sebagai kartu class diagram.
     pub card: bool,
-    /// Untuk baris field/method di dalam kartu: id kartunya.
+    /// Untuk baris di dalam kartu: id kartunya.
     pub member: Option<String>,
+    /// Untuk baris field atau varian (bukan elemen): namanya. Id baris itu `<kartu>#<nama>`.
+    pub field: Option<String>,
     /// Baris method pertama setelah field: diberi garis pemisah.
     pub divider: bool,
 }
@@ -71,24 +75,17 @@ struct Ctx<'t, 'a> {
 }
 
 impl<'a> Ctx<'_, 'a> {
-    fn is_field(&self, id: &str) -> bool {
-        let form = self
-            .tree
-            .node(id)
-            .and_then(|n| n.code.as_ref())
-            .and_then(|c| c.form.as_deref());
-        form == Some("field")
-    }
-
     fn is_card(&self, id: &str) -> bool {
         let Some(n) = self.tree.node(id) else { return false };
         let kids = self.tree.children(Some(id));
-        let form = n.code.as_ref().and_then(|c| c.form.as_deref()).unwrap_or("");
-        n.kind == "code"
-            && TYPE_FORMS.contains(&form)
+        CARD_KINDS.contains(&n.keyword())
             && self.expanded.contains(id)
-            && !kids.is_empty()
+            && self.tree.opens(id)
             && kids.iter().all(|k| !self.tree.has_children(k))
+    }
+
+    fn rows(&self, id: &str) -> usize {
+        self.tree.members(id).len() + self.tree.children(Some(id)).len()
     }
 
     fn is_region(&self, id: &str) -> bool {
@@ -98,7 +95,7 @@ impl<'a> Ctx<'_, 'a> {
     fn measure(&self, id: &str, dir: Dir) -> (f32, f32) {
         let kids = self.tree.children(Some(id));
         if self.is_card(id) {
-            return (CARD_W, CARD_HEAD + kids.len() as f32 * ROW + CARD_FOOT);
+            return (CARD_W, CARD_HEAD + self.rows(id) as f32 * ROW + CARD_FOOT);
         }
         if !self.is_region(id) {
             return (PLACE_W, PLACE_H);
@@ -120,6 +117,7 @@ impl<'a> Ctx<'_, 'a> {
             depth,
             card: false,
             member: None,
+            field: None,
             divider: false,
         };
         let kids = self.tree.children(Some(id));
@@ -128,14 +126,22 @@ impl<'a> Ctx<'_, 'a> {
                 card: true,
                 ..plain(id, y, h, depth)
             });
-            // Field lebih dulu, lalu method, seperti class diagram.
-            let (fields, methods): (Vec<&str>, Vec<&str>) = kids.iter().partition(|k| self.is_field(k));
+            // Field atau varian lebih dulu, lalu method dan isi lain, seperti class diagram.
+            let members = self.tree.members(id);
             let mut ry = y + CARD_HEAD;
-            for (i, m) in fields.iter().chain(&methods).enumerate() {
+            for m in &members {
                 out.push(MapBox {
                     member: Some(id.to_string()),
-                    divider: !fields.is_empty() && i == fields.len(),
-                    ..plain(m, ry, ROW, depth + 1)
+                    field: Some(m.name.to_string()),
+                    ..plain(&format!("{id}#{}", m.name), ry, ROW, depth + 1)
+                });
+                ry += ROW;
+            }
+            for (i, k) in kids.iter().enumerate() {
+                out.push(MapBox {
+                    member: Some(id.to_string()),
+                    divider: !members.is_empty() && i == 0,
+                    ..plain(k, ry, ROW, depth + 1)
                 });
                 ry += ROW;
             }
@@ -182,8 +188,8 @@ pub fn layout(tree: &Tree, expanded: &HashSet<String>) -> Layout {
     // Seperti konvensi C4: orang di kiri, sistem sendiri di tengah, sistem eksternal di kanan.
     // Urutan deklarasi tidak bisa diandalkan karena file yang di-import selalu dibaca lebih dulu.
     let rank = |id: &str| match tree.node(id) {
-        Some(n) if n.kind == "person" => 0,
-        Some(n) if n.external => 2,
+        Some(n) if n.kind() == "person" => 0,
+        Some(_) if tree.external(id) => 2,
         _ => 1,
     };
     let mut top = tree.children(None).to_vec();

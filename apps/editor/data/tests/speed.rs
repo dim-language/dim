@@ -14,7 +14,9 @@ fn editor_query_timings() {
     let shop = include_str!("../../../../docs/examples/shop/shop.dim");
     let mut large = shop.to_owned();
     for i in 0..256 {
-        large.push_str(&format!("\nperson person_{i};"));
+        large.push_str(&format!(
+            "\nperson person{i} \"Person {i}\" {{ description \"Person {i}.\"; }}"
+        ));
     }
     for (name, source) in [("shop", shop), ("shop+256", large.as_str())] {
         let mut editor = DimEditor::default();

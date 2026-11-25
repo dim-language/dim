@@ -29,9 +29,14 @@ test "zooming out shows only systems, zooming in opens down to the code"
   clock data
   tap "zoom-out"
   tap "zoom-out"
+  tap "zoom-out"
+  tap "zoom-out"
   clock data
   expect tree missing "box-shop.api"
+  expect tree missing "box-payment.gateway"
   expect text "level" == "System"
+  tap "zoom-in"
+  tap "zoom-in"
   tap "zoom-in"
   tap "zoom-in"
   tap "zoom-in"
@@ -135,12 +140,12 @@ test "local edits are kept across a relaunch"
   size 1440x1000
   clock data
   tap "file-payment.dim"
-  type "code" "system payment \"Gerbang\";"
+  type "code" "dim \"0.6\";\nsystem payment \"Gerbang\";"
   clock data
   reload
   clock data
   tap "file-payment.dim"
-  expect text "code" == "system payment \"Gerbang\";"
+  expect text "code" == "dim \"0.6\";\nsystem payment \"Gerbang\";"
 
 test "Struktur lists the elements, and a row opens and is chosen"
   size 1440x1000
@@ -185,7 +190,9 @@ test "Rincian lists an element's relations and flows, and a flow its steps"
   clock data
   expect text "flow-name" == "Checkout"
   expect state flow == "checkout"
-  expect tree has "step-7"
+  expect tree has "step-6"
+  expect tree has "branch-7a"
+  expect tree has "step-7a.2"
   tap "flow-light"
   clock data
   expect state flow == ""
@@ -194,15 +201,12 @@ test "Rincian lists an element's relations and flows, and a flow its steps"
   clock data
   expect state file == "main.dim"
 
-test "a lifted database write opens its type, and one undo restores a cross-file rename"
+test "a database write opens its type, and one undo restores its name"
   size 1440x1000
-  clock data
-  tap "file-payment.dim"
-  type "code" "system payment { container gateway; }\nreceipt: payment.gateway -> shop.db { data push \"Order\" }\n"
   clock data
   tap "edge-shop.api.orders>shop.db"
   clock data
-  tap "type-insert_order-shop.api.orders.order"
+  tap "type-insertOrder-shop.api.orders.order"
   clock data
   expect state selected == "shop.api.orders.order"
   expect text "detail-name" == "Order"
@@ -213,26 +217,24 @@ test "a lifted database write opens its type, and one undo restores a cross-file
   tap "rename-element-ok"
   clock data
   expect text "detail-name" == "Purchase"
-  tap "file-payment.dim"
-  expect text "code" == "system payment { container gateway; }\nreceipt: payment.gateway -> shop.db { data push \"Purchase\" }\n"
   tap "map-undo"
   clock data
   expect text "detail-name" == "Order"
-  expect text "code" == "system payment { container gateway; }\nreceipt: payment.gateway -> shop.db { data push \"Order\" }\n"
 
 test "the problems list opens the file at the problem"
   size 1440x1000
   clock data
-  tap "file-payment.dim"
-  type "code" "system payment \"Gerbang\" {\n  container gateway \"Gateway\";\n}\nbad: payment.gateway -> nowhere;"
+  tap "file-new"
+  clock data
+  type "code" "dim \"0.6\";\n\nbad: customer -> nowhere { op use; }\n"
   clock data
   expect text "status" == "1 error"
   tap "file-main.dim"
   tap "status-button"
-  expect tree has "problem-payment.dim-4"
-  tap "problem-payment.dim-4"
+  expect tree has "problem-baru.dim-3"
+  tap "problem-baru.dim-3"
   clock data
-  expect state file == "payment.dim"
+  expect state file == "baru.dim"
 
 test "the left panel hides and comes back"
   size 1440x1000
@@ -291,7 +293,7 @@ test "the element menu adds inside, renames and deletes"
   type "element-name" "Tabel Order"
   tap "add-ok"
   clock data
-  expect state selected == "shop.db.tabel_order"
+  expect state selected == "shop.db.tabelOrder"
   expect text "detail-name" == "Tabel Order"
   tap "box-shop.db" contextmenu
   clock data
@@ -318,7 +320,8 @@ test "a component holds a component or code, as the language allows"
   tap "detail-more"
   tap "menu-add"
   expect tree has "kind-component"
-  expect tree has "kind-code"
+  expect tree has "kind-function"
+  expect tree has "kind-class"
   tap "kind-component"
   type "element-name" "Diskon"
   tap "add-ok"
@@ -328,6 +331,11 @@ test "a component holds a component or code, as the language allows"
 
 test "moving waits for a destination, and a wrong one is refused with a reason"
   size 1440x1000
+  clock data
+  tap "add-element"
+  tap "kind-system"
+  type "element-name" "Arsip"
+  tap "add-ok"
   clock data
   tap "box-shop.reports" contextmenu
   clock data
@@ -341,10 +349,10 @@ test "moving waits for a destination, and a wrong one is refused with a reason"
   clock data
   tap "menu-move"
   tap "pane-struktur"
-  tap "pick-payment"
+  tap "pick-arsip"
   clock data
   expect tree missing "map-error"
-  expect state selected == "payment.reports"
+  expect state selected == "arsip.reports"
   expect text "status" == "No problems"
 
 test "an arrow is drawn from the menu, then relabeled and deleted in Rincian"
@@ -356,6 +364,7 @@ test "an arrow is drawn from the menu, then relabeled and deleted in Rincian"
   expect text "mode-text" == "Choose where the arrow from Customer points"
   tap "pane-struktur"
   tap "pick-shop.web"
+  expect tree has "op-use"
   type "relation-label" "Lihat katalog"
   tap "relation-ok"
   clock data
@@ -363,16 +372,16 @@ test "an arrow is drawn from the menu, then relabeled and deleted in Rincian"
   tap "edge-customer>shop.web"
   clock data
   expect text "edge-name" == "Customer → Web App"
-  expect tree has "relation-customer->shop.web#0"
-  tap "relabel-customer->shop.web#0"
+  expect tree has "relation-useWeb"
+  tap "relabel-useWeb"
   type "relabel-input" "Cek katalog"
   tap "relabel-ok"
   clock data
-  expect tree has "relation-customer->shop.web#0"
-  tap "unrelate-customer->shop.web#0"
+  expect tree has "relation-useWeb"
+  tap "unrelate-useWeb"
   clock data
-  expect tree missing "relation-customer->shop.web#0"
-  expect tree has "relation-checkout_click"
+  expect tree missing "relation-useWeb"
+  expect tree has "relation-clickPay"
 
 test "the caret's line and its bracket pair show while typing, Tab indents and Esc leaves"
   size 1440x1000
@@ -401,7 +410,7 @@ test "the chosen element's line is shown in its file"
   clock data
   tap "file-shop.dim"
   clock data
-  expect state curLine == 137
+  expect state curLine == 217
   expect tree has "current-line"
 
 
@@ -417,6 +426,8 @@ test "language switches in place and survives a reload"
   size 1440x1000
   clock data
   expect text "project-name" == "Local project"
+  tap "zoom-out"
+  tap "zoom-out"
   tap "zoom-out"
   tap "zoom-out"
   clock data

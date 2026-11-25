@@ -112,5 +112,8 @@
   "warningCountOne": "{count} peringatan",
   "zoom": "Ukuran tampilan",
   "zoomIn": "Perbesar",
-  "zoomOut": "Perkecil"
+  "zoomOut": "Perkecil",
+  "endpoint": "Endpoint",
+  "operation": "Operasi",
+  "noOperation": "dim tidak mengizinkan panah di antara kedua elemen ini."
 }

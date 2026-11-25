@@ -18,10 +18,14 @@ use dim::i18n::Localized;
 pub const LOCAL_ROOT: &str = "app:/data/proyek";
 
 /// The shop example: what a new local project starts with.
-pub const EXAMPLE: [(&str, &str); 4] = [
+pub const EXAMPLE: [(&str, &str); 5] = [
+    ("dim.config", include_str!("../../../../docs/examples/shop/dim.config")),
     ("main.dim", include_str!("../../../../docs/examples/shop/main.dim")),
     ("shop.dim", include_str!("../../../../docs/examples/shop/shop.dim")),
-    ("payment.dim", include_str!("../../../../docs/examples/shop/payment.dim")),
+    (
+        "payment.dim",
+        include_str!("../../../../docs/examples/shop/payment.dim"),
+    ),
     ("to-be.dim", include_str!("../../../../docs/examples/shop/to-be.dim")),
 ];
 
@@ -179,7 +183,11 @@ impl Project {
         self.entry = if self.files.contains_key("main.dim") {
             "main.dim".to_string()
         } else {
-            self.files.keys().next().cloned().unwrap_or_default()
+            self.files
+                .keys()
+                .find(|n| *n != dim::load::CONFIG_FILE)
+                .cloned()
+                .unwrap_or_default()
         };
     }
 
@@ -295,10 +303,12 @@ impl Project {
         Ok(name)
     }
 
-    /// A new empty file, imported from the entry so it shows on the map. Returns its name.
+    /// A new file with only the version declaration every file starts with (SPEC §3.1), imported from the
+    /// entry so it shows on the map. Returns its name.
     pub fn add_file(&mut self) -> String {
         let name = self.fresh_name();
-        self.files.insert(name.clone(), File::new(""));
+        let header = format!("dim \"{}\";\n", dim::model::VERSION);
+        self.files.insert(name.clone(), File::new(&header));
         let entry = self.entry.clone();
         if let Some(next) = self
             .files
@@ -610,8 +620,9 @@ mod tests {
     #[test]
     fn new_file_respects_a_derived_model_header() {
         let mut p = folder(&[
-            ("main.dim", "dim \"0.5\"; amends \"base.dim\";"),
-            ("base.dim", "system shop;"),
+            ("dim.config", "dim \"0.6\";"),
+            ("main.dim", "dim \"0.6\";\namends \"base.dim\";"),
+            ("base.dim", "dim \"0.6\";\nsystem shop \"Shop\";"),
         ]);
         let name = p.add_file();
         let texts = p.texts();
@@ -633,7 +644,7 @@ mod tests {
         ]);
         let changed = p.rename("main.dim", "utama.dim");
         assert_eq!(p.entry, "utama.dim");
-        assert_eq!(p.files["to-be.dim"].text, "amends \"utama.dim\";\n");
+        assert_eq!(p.files["to-be.dim"].text, "amends \"utama.dim\";");
         assert!(changed.contains(&"utama.dim".to_string()) && changed.contains(&"to-be.dim".to_string()));
         p.rename("shop.dim", "toko.dim");
         assert_eq!(p.files["utama.dim"].text, "import \"toko.dim\";\nperson x;");

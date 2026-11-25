@@ -1,33 +1,21 @@
 //! Isi panel samping dari model: pohon elemen, satu elemen, satu alur, dan relasi di balik satu panah.
-//! Posisi di sumber dikembalikan sebagai [`SpanOut`] (baris dan kolom karakter, mulai dari 1); tampilan
+//! Posisi di sumber dikembalikan sebagai [`SourceSpan`] (baris dan kolom karakter, mulai dari 1); tampilan
 //! yang butuh offset lain (misalnya UTF-16 untuk textarea) mengubahnya sendiri.
 
 use std::collections::HashSet;
 
 use serde::Serialize;
 
-use crate::code::CodeDetail;
 use crate::i18n::Lang;
+use crate::map::style::{Appearance, appearance};
 use crate::map::text;
 use crate::map::tree::{Tree, within};
-use crate::model::{Edge, Model, SpanOut};
+use crate::model::{
+    CodeForm, Element as ModelElement, FlowItem, Model, Protocol, Relation as ModelRelation, SourceSpan, TypeRef,
+};
 
 /// Elemen sedalam ini atau lebih dangkal mulai terbuka di pohon: sistem dan container, bukan isinya.
 const OPEN_DEPTH: usize = 2;
-
-/// Nama ikon untuk satu elemen: "person", "system", "container", "component", "database" atau "code".
-pub fn icon(kind: &str, shape: &str) -> &'static str {
-    if shape == "database" || shape == "cylinder" {
-        return "database";
-    }
-    match kind {
-        "person" => "person",
-        "system" => "system",
-        "container" => "container",
-        "component" => "component",
-        _ => "code",
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +23,10 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub depth: usize,
-    pub icon: &'static str,
+    /// Keyword elemen: `system`, `container`, `class`, ...
+    pub kind: &'static str,
+    #[serde(flatten)]
+    pub appearance: Appearance,
     pub branch: bool,
     pub open: bool,
     pub external: bool,
@@ -46,7 +37,9 @@ pub struct Row {
 pub struct Child {
     pub id: String,
     pub name: String,
-    pub icon: &'static str,
+    pub kind: &'static str,
+    #[serde(flatten)]
+    pub appearance: Appearance,
     pub summary: String,
 }
 
@@ -80,17 +73,23 @@ pub struct Crumb {
 pub struct Element {
     pub id: String,
     pub name: String,
-    pub icon: &'static str,
-    /// Jenisnya di bahasa dim: "person", "system", "container", "component" atau "code".
+    #[serde(flatten)]
+    pub appearance: Appearance,
+    pub external: bool,
+    /// Keyword elemen di bahasa dim: `person`, `system`, `container`, `endpoint`, `class`, ...
     pub node: &'static str,
     /// Yang ikut terhapus kalau elemen ini dihapus: elemen di dalamnya dan relasi yang menyentuhnya.
     pub inside: usize,
     pub touching: usize,
     pub kind_label: String,
+    /// Teknologi, atau kontrak untuk endpoint dan kode.
     pub tech: String,
     pub description: String,
-    pub place: SpanOut,
+    pub place: Option<SourceSpan>,
+    /// Lokasi implementasi: `path:line` relatif terhadap root-nya.
     pub source: String,
+    /// URL repo root lokasi implementasi.
+    pub repo: Option<String>,
     pub types: Vec<Crumb>,
     /// Leluhurnya, dari yang terluar.
     pub trail: Vec<Crumb>,
@@ -102,9 +101,12 @@ pub struct Element {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StepRow {
-    pub n: usize,
+    /// Nomor step (SPEC §12.3), atau nomor cabang untuk judul cabang.
+    pub number: String,
+    pub depth: usize,
+    /// Catatan step, label relasi, atau `op`-nya; untuk judul cabang: jenis blok dan labelnya.
     pub label: String,
-    /// "A → B", atau "Di dalam X" kalau kedua ujungnya sama.
+    /// "A → B", atau "Di dalam X" kalau kedua ujungnya sama; kosong untuk judul cabang.
     pub route: String,
 }
 
@@ -114,7 +116,7 @@ pub struct FlowInfo {
     pub id: String,
     pub name: String,
     pub description: String,
-    pub place: SpanOut,
+    pub place: Option<SourceSpan>,
     pub steps: Vec<StepRow>,
 }
 
@@ -128,44 +130,83 @@ pub struct Relation {
     pub label: String,
     pub op: String,
     pub tech: String,
-    pub place: SpanOut,
+    pub place: Option<SourceSpan>,
     pub types: Vec<Crumb>,
 }
 
-fn type_links<'a>(tree: &Tree, refs: impl Iterator<Item = &'a String>) -> Vec<Crumb> {
+fn type_links<'a>(tree: &Tree, types: impl Iterator<Item = &'a TypeRef>) -> Vec<Crumb> {
     let mut seen = HashSet::new();
-    refs.filter(|id| seen.insert(id.as_str()))
+    types
+        .flat_map(TypeRef::refs)
+        .filter(|id| seen.insert(*id))
         .filter_map(|id| tree.node(id))
         .map(|node| Crumb {
-            id: node.id.clone(),
-            name: node.name.clone(),
+            id: node.id().to_string(),
+            name: node.name().to_string(),
         })
         .collect()
 }
 
-fn code_types(tree: &Tree, code: &CodeDetail) -> Vec<Crumb> {
-    let mut refs = code.type_refs.iter().collect::<Vec<_>>();
-    refs.extend(code.params.iter().flat_map(|param| &param.refs));
-    refs.extend(code.returns.iter().chain(&code.throws).flat_map(|ty| &ty.refs));
-    if let Some(http) = &code.http {
-        refs.extend(http.body.iter().flat_map(|ty| &ty.refs));
-        refs.extend(
-            http.query
-                .iter()
-                .chain(&http.headers)
-                .chain(&http.cookies)
-                .flat_map(|ty| &ty.refs),
-        );
+/// Semua ekspresi tipe di kontrak elemen: field, parameter, hasil, error, body, payload, ...
+fn element_types(e: &ModelElement) -> Vec<&TypeRef> {
+    let mut out: Vec<&TypeRef> = Vec::new();
+    match e {
+        ModelElement::Code(c) => match &c.form {
+            CodeForm::Function(f) => {
+                out.extend(f.params.iter().map(|p| &p.ty));
+                out.extend(f.returns.iter().map(|r| &r.ty));
+                out.extend(f.throws.iter().map(|t| &t.ty));
+            }
+            CodeForm::Method(m) => {
+                out.extend(m.params.iter().map(|p| &p.ty));
+                out.extend(m.returns.iter().map(|r| &r.ty));
+                out.extend(m.throws.iter().map(|t| &t.ty));
+            }
+            CodeForm::Constructor(k) => {
+                out.extend(k.params.iter().map(|p| &p.ty));
+                out.extend(k.throws.iter().map(|t| &t.ty));
+            }
+            CodeForm::Class(k) => out.extend(k.fields.iter().map(|f| &f.ty)),
+            CodeForm::Record(r) => out.extend(r.fields.iter().map(|f| &f.ty)),
+            CodeForm::Enum(x) => out.extend(x.variants.iter().filter_map(|v| v.ty.as_ref())),
+            CodeForm::Union(x) => out.extend(x.variants.iter().filter_map(|v| v.ty.as_ref())),
+            CodeForm::Alias(a) => out.push(&a.ty),
+            CodeForm::Module(_) | CodeForm::Interface(_) => {}
+        },
+        ModelElement::Endpoint(ep) => match &ep.protocol {
+            Protocol::Http(h) => {
+                out.extend(h.params.iter().chain(&h.queries).map(|p| &p.ty));
+                out.extend(h.headers.iter().chain(&h.cookies).map(|p| &p.ty));
+                out.extend(h.body.iter());
+                out.extend(h.returns.ty.iter());
+                out.extend(h.throws.iter().map(|t| &t.ty));
+            }
+            Protocol::Grpc(g) => {
+                out.extend([&g.request, &g.returns]);
+                out.extend(g.throws.iter().map(|t| &t.ty));
+            }
+            Protocol::Graphql(g) => {
+                out.extend(g.params.iter().map(|p| &p.ty));
+                out.push(&g.returns);
+                out.extend(g.throws.iter().map(|t| &t.ty));
+            }
+            Protocol::Event(ev) => out.push(&ev.payload),
+        },
+        _ => {}
     }
-    type_links(tree, refs.into_iter())
+    out
+}
+
+fn element_span(model: &Model, id: &str) -> Option<SourceSpan> {
+    model.spans.as_ref()?.elements.get(id).cloned()
 }
 
 fn depth(tree: &Tree, id: &str) -> usize {
     let mut d = 0;
-    let mut at = tree.node(id).and_then(|n| n.parent.as_deref());
+    let mut at = tree.node(id).and_then(|n| n.parent());
     while let Some(p) = at {
         d += 1;
-        at = tree.node(p).and_then(|n| n.parent.as_deref());
+        at = tree.node(p).and_then(|n| n.parent());
     }
     d
 }
@@ -174,7 +215,7 @@ fn depth(tree: &Tree, id: &str) -> usize {
 fn at_depth<'a>(tree: &Tree<'a>, id: &'a str, max: usize) -> &'a str {
     let mut at = id;
     while depth(tree, at) > max {
-        match tree.node(at).and_then(|n| n.parent.as_deref()) {
+        match tree.node(at).and_then(|n| n.parent()) {
             Some(p) => at = p,
             None => break,
         }
@@ -183,7 +224,7 @@ fn at_depth<'a>(tree: &Tree<'a>, id: &'a str, max: usize) -> &'a str {
 }
 
 fn name_of(tree: &Tree, id: &str) -> String {
-    tree.node(id).map(|n| n.name.clone()).unwrap_or_else(|| id.to_string())
+    tree.node(id).map_or_else(|| id.to_string(), |n| n.name().to_string())
 }
 
 /// Pohon dalam urutan baca. Cabang terbuka sampai `OPEN_DEPTH`; `toggled` membalik itu per id. Dengan
@@ -193,12 +234,12 @@ pub fn outline(tree: &Tree, toggled: &HashSet<String>, query: &str) -> Vec<Row> 
     let mut keep: Option<HashSet<&str>> = None;
     if !query.is_empty() {
         let mut set = HashSet::new();
-        for n in &tree.model.nodes {
-            if n.name.to_lowercase().contains(&query) || n.id.to_lowercase().contains(&query) {
-                let mut at = Some(n.id.as_str());
+        for n in &tree.model.elements {
+            if n.name().to_lowercase().contains(&query) || n.id().to_lowercase().contains(&query) {
+                let mut at = Some(n.id());
                 while let Some(x) = at {
                     set.insert(x);
-                    at = tree.node(x).and_then(|n| n.parent.as_deref());
+                    at = tree.node(x).and_then(|n| n.parent());
                 }
             }
         }
@@ -222,12 +263,13 @@ pub fn outline(tree: &Tree, toggled: &HashSet<String>, query: &str) -> Vec<Row> 
             let open = branch && (keep.is_some() || ((depth < OPEN_DEPTH) != toggled.contains(id)));
             rows.push(Row {
                 id: id.to_string(),
-                name: n.name.clone(),
+                name: n.name().to_string(),
                 depth,
-                icon: icon(n.kind, &n.shape),
+                kind: n.keyword(),
+                appearance: appearance(tree.model, n),
                 branch,
                 open,
-                external: n.external,
+                external: tree.external(id),
             });
             if open {
                 walk(tree, Some(id), depth + 1, toggled, keep, rows);
@@ -238,26 +280,21 @@ pub fn outline(tree: &Tree, toggled: &HashSet<String>, query: &str) -> Vec<Row> 
     rows
 }
 
-/// Label langkah itu sendiri, kalau tidak ada label relasinya, kalau tidak ada operasinya.
-pub fn step_label(label: &Option<String>, edge: Option<&Edge>) -> String {
-    label
-        .clone()
-        .or_else(|| edge.and_then(|e| e.label.clone()))
-        .or_else(|| edge.map(|e| e.op.clone()))
-        .unwrap_or_default()
+fn touches(r: &ModelRelation, id: &str) -> bool {
+    within(&r.from, id) || within(&r.to, id)
 }
 
 pub fn element(tree: &Tree, id: &str, lang: Lang) -> Option<Element> {
     let n = tree.node(id)?;
     let model: &Model = tree.model;
     let mut trail = Vec::new();
-    let mut at = n.parent.as_deref();
+    let mut at = n.parent();
     while let Some(p) = at {
         trail.push(Crumb {
             id: p.to_string(),
             name: name_of(tree, p),
         });
-        at = tree.node(p).and_then(|n| n.parent.as_deref());
+        at = tree.node(p).and_then(|n| n.parent());
     }
     trail.reverse();
 
@@ -266,23 +303,24 @@ pub fn element(tree: &Tree, id: &str, lang: Lang) -> Option<Element> {
         .iter()
         .filter_map(|&k| tree.node(k))
         .map(|k| Child {
-            id: k.id.clone(),
-            name: k.name.clone(),
-            icon: icon(k.kind, &k.shape),
-            summary: text::child_summary(tree, &k.id, lang),
+            id: k.id().to_string(),
+            name: k.name().to_string(),
+            kind: k.keyword(),
+            appearance: appearance(model, k),
+            summary: text::child_summary(tree, k.id(), lang),
         })
         .collect();
 
     // Relasi yang melintasi batasnya, sekali per ujung lain dan label.
     let mine = depth(tree, id);
     let mut links: Vec<Link> = Vec::new();
-    for e in &model.edges {
-        let (a, b) = (within(&e.from, id), within(&e.to, id));
+    for r in &model.relations {
+        let (a, b) = (within(&r.from, id), within(&r.to, id));
         if a == b {
             continue;
         }
-        let other = at_depth(tree, if a { &e.to } else { &e.from }, mine);
-        let label = e.label.clone().unwrap_or_default();
+        let other = at_depth(tree, if a { &r.to } else { &r.from }, mine);
+        let label = text::relation_label(tree, r, lang).unwrap_or_default();
         if links
             .iter()
             .any(|l| l.id == other && l.label == label && l.incoming == b)
@@ -302,15 +340,11 @@ pub fn element(tree: &Tree, id: &str, lang: Lang) -> Option<Element> {
         .flows
         .iter()
         .filter_map(|f| {
-            let touched: Vec<usize> = f
-                .steps
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| {
-                    tree.edge(&s.edge)
-                        .is_some_and(|e| within(&e.from, id) || within(&e.to, id))
-                })
-                .map(|(i, _)| i + 1)
+            let touched: Vec<&str> = f
+                .all_steps()
+                .into_iter()
+                .filter(|s| tree.relation(&s.relation).is_some_and(|r| touches(r, id)))
+                .map(|s| s.number.as_str())
                 .collect();
             let (first, last) = (*touched.first()?, *touched.last()?);
             Some(FlowRef {
@@ -321,44 +355,41 @@ pub fn element(tree: &Tree, id: &str, lang: Lang) -> Option<Element> {
         })
         .collect();
 
-    let inside = model.nodes.iter().filter(|x| x.id != id && within(&x.id, id)).count();
-    let touching = model
-        .edges
+    let inside = model
+        .elements
         .iter()
-        .filter(|e| within(&e.from, id) || within(&e.to, id))
+        .filter(|x| x.id() != id && within(x.id(), id))
         .count();
+    let touching = model.relations.iter().filter(|r| touches(r, id)).count();
+    let source = n.base().source.as_ref();
+    let external = tree.external(id);
     Some(Element {
-        id: n.id.clone(),
-        name: n.name.clone(),
-        icon: icon(n.kind, &n.shape),
-        node: n.kind,
+        id: n.id().to_string(),
+        name: n.name().to_string(),
+        appearance: appearance(model, n),
+        external,
+        node: n.keyword(),
         inside,
         touching,
-        kind_label: text::kind_name(
-            n.kind,
-            n.code.as_ref().and_then(|c| c.form.as_deref()),
-            n.external,
-            lang,
-        ),
-        tech: n
-            .tech
-            .clone()
-            .or_else(|| n.code.as_ref().and_then(|c| c.ty.clone()))
-            .unwrap_or_default(),
-        description: n.description.clone().unwrap_or_default(),
-        place: n.span.clone(),
-        source: n
-            .source
-            .as_ref()
+        kind_label: text::kind_name(n.keyword(), external, lang),
+        tech: text::detail(tree, n).unwrap_or_default(),
+        description: n.base().description.clone().unwrap_or_default(),
+        place: element_span(model, id),
+        source: source
             .map(|s| {
-                if let Some(url) = &s.url {
-                    return url.clone();
-                }
-                let path = s.path.as_deref().unwrap_or_default();
-                s.line.map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"))
+                s.line
+                    .map_or_else(|| s.path.clone(), |line| format!("{}:{line}", s.path))
             })
             .unwrap_or_default(),
-        types: n.code.as_ref().map(|code| code_types(tree, code)).unwrap_or_default(),
+        repo: source.and_then(|s| {
+            model
+                .config
+                .roots
+                .iter()
+                .find(|r| r.id == s.root)
+                .map(|r| r.repo.clone())
+        }),
+        types: type_links(tree, element_types(n).into_iter()),
         trail,
         children,
         links,
@@ -366,49 +397,67 @@ pub fn element(tree: &Tree, id: &str, lang: Lang) -> Option<Element> {
     })
 }
 
-/// Semua langkah alur seperti ditulis, tidak digabung per level.
+fn step_rows(tree: &Tree, items: &[FlowItem], depth: usize, lang: Lang, out: &mut Vec<StepRow>) {
+    for item in items {
+        let (block, number, branches) = match item {
+            FlowItem::Step(s) => {
+                let r = tree.relation(&s.relation);
+                let route = match r {
+                    Some(r) if r.from == r.to => text::inside(&name_of(tree, &r.from), lang),
+                    Some(r) => format!("{} → {}", name_of(tree, &r.from), name_of(tree, &r.to)),
+                    None => String::new(),
+                };
+                out.push(StepRow {
+                    number: s.number.clone(),
+                    depth,
+                    label: text::step_label(tree, s.note.as_deref(), &s.relation, lang),
+                    route,
+                });
+                continue;
+            }
+            FlowItem::Opt(o) => ("opt", &o.number, std::slice::from_ref(&o.branch)),
+            FlowItem::Alt(b) => ("alt", &b.number, &b.branches[..]),
+            FlowItem::Par(b) => ("par", &b.number, &b.branches[..]),
+        };
+        for b in branches {
+            out.push(StepRow {
+                number: format!("{number}{}", b.letter),
+                depth,
+                label: text::branch_title(block, &b.label, lang),
+                route: String::new(),
+            });
+            step_rows(tree, &b.steps, depth + 1, lang, out);
+        }
+    }
+}
+
+/// Semua langkah alur seperti ditulis, dengan cabangnya, tidak digabung per level.
 pub fn flow(tree: &Tree, id: &str, lang: Lang) -> Option<FlowInfo> {
     let f = tree.flow(id)?;
-    let steps = f
-        .steps
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let e = tree.edge(&s.edge);
-            let route = match e {
-                Some(e) if e.from == e.to => text::inside(&name_of(tree, &e.from), lang),
-                Some(e) => format!("{} → {}", name_of(tree, &e.from), name_of(tree, &e.to)),
-                None => String::new(),
-            };
-            StepRow {
-                n: i + 1,
-                label: step_label(&s.label, e),
-                route,
-            }
-        })
-        .collect();
+    let mut steps = Vec::new();
+    step_rows(tree, &f.steps, 0, lang, &mut steps);
     Some(FlowInfo {
         id: f.id.clone(),
         name: f.name.clone(),
         description: f.description.clone().unwrap_or_default(),
-        place: f.span.clone(),
+        place: tree.model.spans.as_ref().and_then(|s| s.flows.get(id).cloned()),
         steps,
     })
 }
 
 /// Relasi di balik satu panah di peta, berdasarkan id-nya.
-pub fn relations(tree: &Tree, ids: &[&str]) -> Vec<Relation> {
+pub fn relations(tree: &Tree, ids: &[&str], lang: Lang) -> Vec<Relation> {
     ids.iter()
-        .filter_map(|id| tree.edge(id))
-        .map(|e| Relation {
-            id: e.id.clone(),
-            from: name_of(tree, &e.from),
-            to: name_of(tree, &e.to),
-            label: e.label.clone().unwrap_or_default(),
-            op: e.op.clone(),
-            tech: e.tech.clone().unwrap_or_default(),
-            place: e.span.clone(),
-            types: type_links(tree, e.data.iter().flat_map(|d| &d.refs)),
+        .filter_map(|id| tree.relation(id))
+        .map(|r| Relation {
+            id: r.id.clone(),
+            from: name_of(tree, &r.from),
+            to: name_of(tree, &r.to),
+            label: text::relation_label(tree, r, lang).unwrap_or_default(),
+            op: r.op.as_str().to_string(),
+            tech: text::techs(tree, &r.techs),
+            place: tree.model.spans.as_ref().and_then(|s| s.relations.get(&r.id).cloned()),
+            types: type_links(tree, r.data.iter().map(|d| &d.ty)),
         })
         .collect()
 }

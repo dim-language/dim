@@ -63,13 +63,13 @@ struct Compiled<'a> {
 pub fn compile_project(entry: &str, files: &str) -> Result<String, JsError> {
     let files: HashMap<String, String> = from_json(files)?;
     let Some(text) = files.get(entry).cloned() else {
-        let message = format!("File not found: {entry}");
+        let message = format!("file `{entry}` tidak bisa dibaca");
         return json(Compiled {
             model: None,
             diagnostics: vec![WebDiagnostic {
                 file: entry,
                 severity: "error",
-                code: "E040",
+                code: "E601",
                 message: &message,
                 line: 1,
                 col: 1,
@@ -80,6 +80,7 @@ pub fn compile_project(entry: &str, files: &str) -> Result<String, JsError> {
         });
     };
     let out = dim::compile_with(entry, &text, &MemLoader { files });
+    // Lokasi sumber dikirim terpisah lewat `spans` (SPEC §16.7), bukan di dalam elemen.
     json(Compiled {
         model: out.model,
         diagnostics: out
@@ -95,6 +96,12 @@ pub fn compile_project(entry: &str, files: &str) -> Result<String, JsError> {
 struct Formatted<'a> {
     text: Option<String>,
     diagnostics: Vec<WebDiagnostic<'a>>,
+}
+
+/// JSON Schema model 0.6 (SPEC §16), sama dengan `model.schema.json`.
+#[wasm_bindgen(js_name = modelSchema)]
+pub fn model_schema() -> String {
+    dim::model::schema_json()
 }
 
 #[wasm_bindgen(js_name = formatFile)]

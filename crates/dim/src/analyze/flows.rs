@@ -1,106 +1,279 @@
-//! Pass 3: flow dan step (SPEC §12).
+//! Flow (SPEC §12): step, cabang `opt`/`alt`/`par`, dan penomoran.
 
 use std::collections::HashSet;
 
-use super::{Analyzer, EdgeData, FlowData, FlowEntry};
-use crate::ast::{Stmt, Value};
-use crate::model::Step;
-use crate::vocab;
+use super::Analyzer;
+use super::values::{meta, one_text};
+use crate::ast::{Block, Branch as AstBranch, Stmt};
+use crate::diag::Span;
+use crate::model::{Branch, Branches, Flow, FlowItem, FlowStep, OptBlock};
 
-impl Analyzer<'_, '_> {
-    pub(super) fn flows(&mut self, edges: &[EdgeData]) -> Vec<FlowData> {
-        let live: HashSet<&str> = edges.iter().filter(|e| e.explicit).map(|e| e.id.as_str()).collect();
-        let mut seen_ids = HashSet::new();
+/// Flow `body` punya cabang (`opt`, `case`, atau `lane`) dengan id ini, di kedalaman mana pun.
+pub(crate) fn has_branch(body: &Block, id: &str) -> bool {
+    body.stmts.iter().any(|s| match s {
+        Stmt::Opt(b) | Stmt::Case(b) | Stmt::Lane(b) => {
+            b.id.as_ref().is_some_and(|i| i.name == id) || has_branch(&b.body, id)
+        }
+        Stmt::Alt { body, .. } | Stmt::Par { body, .. } => has_branch(body, id),
+        _ => false,
+    })
+}
+
+/// Item sebelum penomoran.
+enum Item {
+    Step { relation: String, note: Option<String> },
+    Opt(Br),
+    Alt(Vec<Br>),
+    Par(Vec<Br>),
+}
+
+struct Br {
+    id: String,
+    label: String,
+    items: Vec<Item>,
+}
+
+struct FlowCtx {
+    branch_ids: HashSet<String>,
+    removed: Vec<String>,
+    /// Ada step yang hilang karena relasinya dihapus; pesan E612 menyebutnya.
+    lost: bool,
+    /// Sudah ada error step atau cabang (E610, E613), jadi blok kosong tidak dilaporkan lagi sebagai E612.
+    bad: bool,
+}
+
+impl Analyzer<'_> {
+    pub(crate) fn build_flows(&mut self) -> Vec<Flow> {
         let mut out = Vec::new();
-        let flows = std::mem::take(&mut self.flows);
-
-        for &FlowEntry { flow, seq } in &flows {
-            if self.id_removed(&flow.id.name, seq) {
+        for f in 0..self.flows.len() {
+            if self.flows[f].removed {
                 continue;
             }
-            if !seen_ids.insert(flow.id.name.clone()) {
-                self.error(
-                    "E051",
-                    flow.id.span,
-                    format!("id flow `{}` sudah dipakai", flow.id.name),
-                );
-                continue;
-            }
-            let mut f = FlowData {
-                id: flow.id.name.clone(),
-                name: flow
-                    .name
-                    .as_ref()
-                    .map_or_else(|| flow.id.name.clone(), |n| n.value.clone()),
+            let decl = &self.flows[f];
+            let (id, name, body) = (decl.id.clone(), decl.name.clone(), decl.body.clone());
+            let mut ctx = FlowCtx {
+                branch_ids: HashSet::new(),
+                removed: decl.removed_branches.clone(),
+                lost: false,
+                bad: false,
+            };
+            let mut flow = Flow {
+                id: id.name.clone(),
+                name: name.map(|n| n.value).unwrap_or_default(),
                 description: None,
                 tags: Vec::new(),
+                meta: None,
                 steps: Vec::new(),
-                span: flow.span,
             };
-            let mut seen_attrs = HashSet::new();
-            for stmt in &flow.body {
-                if matches!(stmt, Stmt::Version(_) | Stmt::Unset(_)) {
-                    continue;
-                }
-                let Stmt::Attribute(a) = stmt else {
-                    self.error("E034", stmt.span(), "blok `flow` hanya berisi `step` dan atribut");
-                    continue;
-                };
-                let key = a.key.name.as_str();
-                if !vocab::FLOW_ATTRS.contains(&key) {
-                    let known = vocab::FLOW_ATTRS.join(", ");
-                    self.error(
-                        "E030",
-                        a.key.span,
-                        format!("atribut `{key}` tidak dikenal di `flow` (yang dikenal: {known})"),
-                    );
-                    continue;
-                }
-                if key != "step" && !seen_attrs.insert(key) {
-                    self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
-                    continue;
-                }
-                match key {
-                    "description" => f.description = self.one_string(a),
-                    "tags" => f.tags = self.strings(a).unwrap_or_default(),
-                    _ => {
-                        let (edge, label) = match a.values.as_slice() {
-                            [Value::Ident(i)] => (i, None),
-                            [Value::Ident(i), Value::Str(l)] => (i, Some(l.value.clone())),
-                            _ => {
-                                self.error("E032", a.span, "`step` ditulis `step <id-relasi> [\"<keterangan>\"]`");
-                                continue;
+            let mut seen_props: Vec<String> = Vec::new();
+            for stmt in &body.stmts {
+                if let Stmt::Prop(p) = stmt {
+                    let key = p.key.name.as_str();
+                    if seen_props.iter().any(|k| k == key) {
+                        self.error("E206", p.key.span, format!("`{key}` ditulis lebih dari sekali"));
+                        continue;
+                    }
+                    seen_props.push(key.to_string());
+                    match key {
+                        "description" => flow.description = one_text(p, self.diags).map(|t| t.value.clone()),
+                        "tags" => {
+                            if let Some(ws) = super::values::words(p, self.diags, "tag") {
+                                for (w, s) in ws {
+                                    if self.project.has_tag(w) {
+                                        flow.tags.push(w.to_string());
+                                    } else {
+                                        self.error(
+                                            "E104",
+                                            s,
+                                            format!("tag `{w}` tidak dideklarasikan di `dim.config`"),
+                                        );
+                                    }
+                                }
                             }
-                        };
-                        if live.contains(edge.name.as_str()) {
-                            f.steps.push(Step {
-                                edge: edge.name.clone(),
-                                label,
-                            });
-                        } else if self.id_removed(&edge.name, seq) {
-                            self.warning(
-                                "W030",
-                                edge.span,
-                                format!("step `{}` dibuang karena relasinya dihapus", edge.name),
-                            );
-                        } else {
-                            self.error(
-                                "E050",
-                                edge.span,
-                                format!(
-                                    "tidak ada relasi dengan id `{}`; step hanya bisa merujuk relasi yang punya id eksplisit (`{}: a -> b`)",
-                                    edge.name, edge.name
-                                ),
-                            );
                         }
+                        "meta" => flow.meta = meta(p, self.diags),
+                        _ => self.error(
+                            "E204",
+                            p.key.span,
+                            format!("`{key}` tidak berlaku di `flow`; yang berlaku: `description`, `tags`, `meta`"),
+                        ),
                     }
                 }
             }
-            if f.steps.is_empty() {
-                self.warning("W031", flow.id.span, format!("flow `{}` tidak punya step", f.id));
+            let items = self.sequence(&body.stmts, &mut ctx);
+            if items.is_empty() {
+                if !ctx.bad {
+                    let why = if ctx.lost {
+                        " (semua step-nya hilang karena relasinya dihapus; hapus flow ini juga)"
+                    } else {
+                        ""
+                    };
+                    self.error("E612", id.span, format!("flow `{}` tidak punya step{why}", id.name));
+                }
+                continue;
             }
-            out.push(f);
+            flow.steps = number(&items, "");
+            out.push(flow);
         }
         out
     }
+
+    fn sequence(&mut self, stmts: &[Stmt], ctx: &mut FlowCtx) -> Vec<Item> {
+        let mut out = Vec::new();
+        for stmt in stmts {
+            match stmt {
+                Stmt::Prop(_) => {}
+                Stmt::Step { relation, note, .. } => {
+                    let known = self.rels.iter().any(|r| !r.removed && r.id.name == relation.name);
+                    if known {
+                        out.push(Item::Step {
+                            relation: relation.name.clone(),
+                            note: note.as_ref().map(|n| n.value.clone()),
+                        });
+                    } else if self.removed_rels.contains(&relation.name) {
+                        ctx.lost = true;
+                    } else {
+                        self.error(
+                            "E610",
+                            relation.span,
+                            format!("tidak ada relasi dengan id `{}`", relation.name),
+                        );
+                        ctx.bad = true;
+                    }
+                }
+                Stmt::Opt(b) => {
+                    if let Some(br) = self.branch(b, "opt", ctx) {
+                        out.push(Item::Opt(br));
+                    }
+                }
+                Stmt::Alt { body, span } => {
+                    let brs = self.branches(body, *span, "alt", "case", ctx);
+                    if !brs.is_empty() {
+                        out.push(Item::Alt(brs));
+                    }
+                }
+                Stmt::Par { body, span } => {
+                    let brs = self.branches(body, *span, "par", "lane", ctx);
+                    if !brs.is_empty() {
+                        out.push(Item::Par(brs));
+                    }
+                }
+                Stmt::Case(b) | Stmt::Lane(b) => {
+                    let (kw, parent) = if matches!(stmt, Stmt::Case(_)) {
+                        ("case", "alt")
+                    } else {
+                        ("lane", "par")
+                    };
+                    self.error(
+                        "E001",
+                        b.span,
+                        format!("`{kw}` hanya boleh langsung di dalam `{parent}`"),
+                    );
+                }
+                other => self.error(
+                    "E204",
+                    other.span(),
+                    "flow hanya berisi `description`, `tags`, `meta`, `step`, `opt`, `alt`, dan `par`",
+                ),
+            }
+        }
+        out
+    }
+
+    fn branch(&mut self, b: &AstBranch, kw: &str, ctx: &mut FlowCtx) -> Option<Br> {
+        let (Some(id), Some(label)) = (&b.id, &b.label) else {
+            let span = Span::new(b.span.file, b.span.start, b.body.span.start);
+            self.error(
+                "E613",
+                span,
+                format!("`{kw}` wajib punya id dan label: `{kw} <id> \"<label>\" {{ … }}`"),
+            );
+            ctx.bad = true;
+            return None;
+        };
+        if !ctx.branch_ids.insert(id.name.clone()) {
+            self.error("E611", id.span, format!("cabang `{}` sudah ada di flow ini", id.name));
+            return None;
+        }
+        if ctx.removed.contains(&id.name) {
+            return None;
+        }
+        let items = self.sequence(&b.body.stmts, ctx);
+        if items.is_empty() && !ctx.bad {
+            let why = if ctx.lost {
+                " (step-nya hilang karena relasinya dihapus; hapus cabang ini juga)"
+            } else {
+                ""
+            };
+            self.error("E612", id.span, format!("cabang `{}` kosong{why}", id.name));
+            return None;
+        }
+        Some(Br {
+            id: id.name.clone(),
+            label: label.value.clone(),
+            items,
+        })
+    }
+
+    fn branches(&mut self, body: &Block, span: Span, block: &str, kw: &str, ctx: &mut FlowCtx) -> Vec<Br> {
+        let mut out = Vec::new();
+        let mut written = 0;
+        for stmt in &body.stmts {
+            let b = match (kw, stmt) {
+                ("case", Stmt::Case(b)) | ("lane", Stmt::Lane(b)) => b,
+                _ => {
+                    self.error("E001", stmt.span(), format!("blok `{block}` hanya berisi `{kw}`"));
+                    continue;
+                }
+            };
+            written += 1;
+            if let Some(br) = self.branch(b, kw, ctx) {
+                out.push(br);
+            }
+        }
+        let removed = body.stmts.iter().filter(|s| matches!(s, Stmt::Case(b) | Stmt::Lane(b) if b.id.as_ref().is_some_and(|i| ctx.removed.contains(&i.name)))).count();
+        if written - removed < 2 {
+            let kspan = Span::new(span.file, span.start, span.start + block.len());
+            self.error("E612", kspan, format!("`{block}` butuh minimal dua `{kw}`"));
+        }
+        out
+    }
+}
+
+/// Penomoran step (SPEC §12.3).
+fn number(items: &[Item], prefix: &str) -> Vec<FlowItem> {
+    let mut out = Vec::new();
+    for (n, item) in items.iter().enumerate() {
+        let num = format!("{prefix}{}", n + 1);
+        let branch = |br: &Br, letter: char| Branch {
+            id: br.id.clone(),
+            label: br.label.clone(),
+            letter: letter.to_string(),
+            steps: number(&br.items, &format!("{num}{letter}.")),
+        };
+        out.push(match item {
+            Item::Step { relation, note } => FlowItem::Step(FlowStep {
+                relation: relation.clone(),
+                number: num.clone(),
+                note: note.clone(),
+            }),
+            Item::Opt(br) => FlowItem::Opt(OptBlock {
+                number: num.clone(),
+                branch: branch(br, 'a'),
+            }),
+            Item::Alt(brs) | Item::Par(brs) => {
+                let branches = brs.iter().zip('a'..='z').map(|(br, l)| branch(br, l)).collect();
+                let b = Branches {
+                    number: num.clone(),
+                    branches,
+                };
+                if matches!(item, Item::Alt(_)) {
+                    FlowItem::Alt(b)
+                } else {
+                    FlowItem::Par(b)
+                }
+            }
+        });
+    }
+    out
 }

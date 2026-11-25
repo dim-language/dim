@@ -1,13 +1,19 @@
-//! Memuat file yang di-`import` atau di-`amends` (SPEC §11.1) dan menentukan urutan penerapannya.
+//! Memuat proyek (SPEC §5.1, §11): `dim.config` di folder file utama, lalu file yang di-`amends` dan di-`import`,
+//! dalam urutan penerapan (SPEC §11.4). Di sini juga diperiksa deklarasi versi (E006) dan posisi `amends` dan
+//! `import` (E603, E604).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::ast::{FileRef, Stmt};
-use crate::diag::{Diagnostic, SourceFile};
-use crate::{lexer, parser};
+use crate::ast::{Stmt, Text};
+use crate::diag::{Diagnostic, SourceFile, Span};
+use crate::model::VERSION;
+use crate::{lexer, literal, parser};
 
-/// Sumber isi file. Path yang diminta sudah dinormalisasi relatif terhadap file utama.
+/// Nama file konfigurasi proyek.
+pub const CONFIG_FILE: &str = "dim.config";
+
+/// Sumber isi file. Path yang diminta sudah dinormalisasi relatif terhadap folder file utama.
 pub trait Loader {
     fn load(&self, path: &str) -> Result<String, String>;
 }
@@ -29,6 +35,14 @@ pub struct MemLoader {
     pub files: HashMap<String, String>,
 }
 
+impl MemLoader {
+    pub fn new<K: Into<String>, V: Into<String>>(files: impl IntoIterator<Item = (K, V)>) -> Self {
+        MemLoader {
+            files: files.into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+        }
+    }
+}
+
 impl Loader for MemLoader {
     fn load(&self, path: &str) -> Result<String, String> {
         self.files
@@ -38,12 +52,19 @@ impl Loader for MemLoader {
     }
 }
 
-/// Satu file yang sudah di-parse, siap dianalisis.
+/// Satu file `.dim` yang sudah di-parse, siap dianalisis.
 pub struct Unit {
     pub file: u32,
     pub stmts: Vec<Stmt>,
-    /// File ini diawali `amends`, jadi `extend` boleh menimpa dan `remove` boleh dipakai.
+    /// File ini memakai `amends`, jadi `extend` boleh menimpa dan `remove`/`unset` boleh dipakai.
     pub amends: bool,
+}
+
+pub struct Project {
+    /// File `.dim` dalam urutan penerapan: dependensi selalu sebelum file yang memakainya.
+    pub units: Vec<Unit>,
+    /// `dim.config`, kalau ada.
+    pub config: Option<Unit>,
 }
 
 /// Gabungkan direktori file pengimpor dengan path relatif, lalu rapikan `.` dan `..`.
@@ -80,7 +101,8 @@ fn push_part<'a>(parts: &mut Vec<&'a str>, seg: &'a str, absolute: bool) {
     }
 }
 
-pub(crate) fn relative_to_main(main: &str, path: &str) -> String {
+/// Path `path` dilihat dari folder file utama `main`.
+pub fn relative_to_main(main: &str, path: &str) -> String {
     let absolute = main.starts_with('/');
     let main_dir = main.rsplit_once('/').map_or("", |(dir, _)| dir);
     let base = normalized_parts(main_dir, absolute);
@@ -99,66 +121,170 @@ enum State {
     Done,
 }
 
-/// Lex dan parse file utama (`files[0]`) beserta semua yang di-import atau di-amends.
-/// Hasilnya berurutan: dependensi selalu sebelum file yang memakainya.
-pub fn load_all(files: &mut Vec<SourceFile>, loader: &dyn Loader, diags: &mut Vec<Diagnostic>) -> Vec<Unit> {
-    let entry_key = join_path("", &files[0].name);
+/// Lex dan parse file utama (`files[0]`), `dim.config` di foldernya, dan semua yang di-`amends` atau di-`import`.
+pub fn load_project(files: &mut Vec<SourceFile>, loader: &dyn Loader, diags: &mut Vec<Diagnostic>) -> Project {
+    let main = files[0].name.clone();
+    let entry_key = join_path("", &main);
     let mut l = Load {
         files,
         loader,
         diags,
+        main,
         entry_key,
         state: Vec::new(),
         units: Vec::new(),
     };
     l.visit(0);
-    l.units
+    let config = l.config();
+    Project { units: l.units, config }
 }
 
 struct Load<'a> {
     files: &'a mut Vec<SourceFile>,
     loader: &'a dyn Loader,
     diags: &'a mut Vec<Diagnostic>,
+    main: String,
     entry_key: String,
     state: Vec<State>,
     units: Vec<Unit>,
 }
 
 impl Load<'_> {
+    fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
+        self.diags.push(Diagnostic::error(code, span, msg));
+    }
+
+    fn parse(&mut self, file: usize) -> Vec<Stmt> {
+        let tokens = lexer::lex(file as u32, &self.files[file].text, self.diags);
+        let stmts = parser::parse(tokens, self.diags);
+        self.check_version(file, &stmts);
+        stmts
+    }
+
+    fn config(&mut self) -> Option<Unit> {
+        let name = join_path(&self.main, CONFIG_FILE);
+        match self.loader.load(&name) {
+            Ok(text) => {
+                self.files.push(SourceFile::new(&name, &text));
+                let file = self.files.len() - 1;
+                let stmts = self.parse(file);
+                Some(Unit {
+                    file: file as u32,
+                    stmts,
+                    amends: false,
+                })
+            }
+            Err(_) => {
+                self.error(
+                    "E101",
+                    Span::new(0, 0, 0),
+                    format!("`{CONFIG_FILE}` tidak ditemukan di folder file utama; buat dengan `dim init`"),
+                );
+                None
+            }
+        }
+    }
+
+    /// E006: `dim "0.6";` wajib sekali, sebagai statement pertama.
+    fn check_version(&mut self, file: usize, stmts: &[Stmt]) {
+        match stmts.first() {
+            Some(Stmt::Version(..)) => {}
+            first => {
+                let span = first.map_or(Span::new(file as u32, 0, 0), Stmt::span);
+                self.error(
+                    "E006",
+                    span,
+                    format!("file harus diawali deklarasi versi `dim \"{VERSION}\";`"),
+                );
+            }
+        }
+        let mut seen = false;
+        for s in stmts {
+            if let Stmt::Version(v, span) = s {
+                if seen {
+                    self.error("E006", *span, "deklarasi versi hanya boleh ditulis sekali");
+                } else if v.value != VERSION {
+                    self.error(
+                        "E006",
+                        v.span,
+                        format!(
+                            "versi `{}` tidak didukung; versi yang didukung adalah `{VERSION}`",
+                            v.value
+                        ),
+                    );
+                }
+                seen = true;
+            }
+        }
+    }
+
     fn visit(&mut self, file: usize) {
         self.state.resize(self.files.len(), State::Done);
         self.state[file] = State::Loading;
-        let tokens = lexer::lex(file as u32, &self.files[file].text, self.diags);
-        let stmts = parser::parse(tokens, self.diags);
+        let stmts = self.parse(file);
 
-        let first = usize::from(matches!(stmts.first(), Some(Stmt::Version(_))));
-        let amends = matches!(stmts.get(first), Some(Stmt::Amends(_)));
-        for (i, s) in stmts.iter().enumerate() {
-            if let Stmt::Amends(r) = s
-                && i != first
-            {
-                self.diags.push(Diagnostic::error(
-                    "E043",
-                    r.span,
-                    "`amends` hanya boleh sekali, di awal file setelah deklarasi `dim` jika ada",
-                ));
+        let amends_at: Vec<usize> = stmts
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| matches!(s, Stmt::Amends(..)))
+            .map(|(i, _)| i)
+            .collect();
+        for (n, &i) in amends_at.iter().enumerate() {
+            if n > 0 {
+                self.error("E604", stmts[i].span(), "`amends` hanya boleh ditulis sekali");
+            } else if i > 1 && !stmts[1..i].iter().all(|s| matches!(s, Stmt::Import(..))) {
+                // Kalau yang mendahului hanya `import`, E603 untuk import-nya sudah cukup. Di indeks 0, deklarasi
+                // versinya yang hilang, dan itu sudah E006.
+                self.error(
+                    "E604",
+                    stmts[i].span(),
+                    "`amends` harus statement kedua, tepat setelah deklarasi versi",
+                );
             }
         }
-        for s in &stmts {
-            if let Stmt::Import(r) | Stmt::Amends(r) = s {
-                self.dependency(file, r);
+        if let Some(&first_amends) = amends_at.first() {
+            for s in &stmts[..first_amends] {
+                if let Stmt::Import(_, span) = s {
+                    self.error("E603", *span, "`import` harus ditulis setelah `amends`");
+                }
             }
         }
+
+        let amends: Vec<&Text> = stmts
+            .iter()
+            .filter_map(|s| if let Stmt::Amends(t, _) = s { Some(t) } else { None })
+            .collect();
+        let imports: Vec<&Text> = stmts
+            .iter()
+            .filter_map(|s| if let Stmt::Import(t, _) = s { Some(t) } else { None })
+            .collect();
+        for r in amends.iter().take(1).chain(&imports) {
+            self.dependency(file, r);
+        }
+        let is_amends = !amends.is_empty();
         self.state[file] = State::Done;
         self.units.push(Unit {
             file: file as u32,
             stmts,
-            amends,
+            amends: is_amends,
         });
     }
 
-    fn dependency(&mut self, from: usize, r: &FileRef) {
-        let name = join_path(&self.files[from].name, &r.path.value);
+    fn dependency(&mut self, from: usize, r: &Text) {
+        let has_parent = r.value.split('/').any(|s| s == "..");
+        let name = join_path(&self.files[from].name, &r.value);
+        if has_parent && relative_to_main(&self.main, &name).starts_with("..") {
+            self.error(
+                "E107",
+                r.span,
+                format!("`{}` ada di luar folder `{CONFIG_FILE}`", r.value),
+            );
+            return;
+        }
+        if let Err(e) = literal::file_path(&r.value) {
+            self.error("E007", r.span, format!("`{}` bukan {e}", r.value));
+            return;
+        }
         let existing = if name == self.entry_key {
             Some(0)
         } else {
@@ -166,11 +292,11 @@ impl Load<'_> {
         };
         if let Some(idx) = existing {
             if self.state.get(idx) == Some(&State::Loading) {
-                self.diags.push(Diagnostic::error(
-                    "E041",
-                    r.path.span,
-                    format!("import melingkar: `{name}` sedang dimuat dan kembali di-import di sini"),
-                ));
+                self.error(
+                    "E602",
+                    r.span,
+                    format!("import melingkar: `{name}` sedang dimuat dan di-import lagi di sini"),
+                );
             }
             // Sudah dimuat: satu file hanya diterapkan sekali.
             return;
@@ -180,18 +306,14 @@ impl Load<'_> {
                 self.files.push(SourceFile::new(&name, &text));
                 self.visit(self.files.len() - 1);
             }
-            Err(e) => self.diags.push(Diagnostic::error(
-                "E040",
-                r.path.span,
-                format!("tidak bisa membaca `{name}`: {e}"),
-            )),
+            Err(e) => self.error("E601", r.span, format!("tidak bisa membaca `{name}`: {e}")),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::join_path;
+    use super::{join_path, relative_to_main};
 
     #[test]
     fn joins_relative_to_importer() {
@@ -201,5 +323,15 @@ mod tests {
         assert_eq!(join_path("main.dim", "../shared/x.dim"), "../shared/x.dim");
         assert_eq!(join_path("a/b/c.dim", "/abs/x.dim"), "/abs/x.dim");
         assert_eq!(join_path("/main.dim", "../shared/x.dim"), "/shared/x.dim");
+        assert_eq!(
+            join_path("examples/shop/main.dim", "dim.config"),
+            "examples/shop/dim.config"
+        );
+    }
+
+    #[test]
+    fn relative_paths() {
+        assert_eq!(relative_to_main("main.dim", "../x.dim"), "../x.dim");
+        assert_eq!(relative_to_main("p/main.dim", "p/a/x.dim"), "a/x.dim");
     }
 }

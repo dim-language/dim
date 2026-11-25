@@ -52,10 +52,6 @@ impl Parser<'_> {
         self.peek() == tok
     }
 
-    fn at_word(&self, word: &str) -> bool {
-        matches!(self.peek(), Tok::Ident(w) if w == word)
-    }
-
     fn bump(&mut self) -> Token {
         let t = self.tokens[self.pos].clone();
         if !matches!(t.tok, Tok::Eof) {
@@ -124,6 +120,7 @@ impl Parser<'_> {
 
     fn stmt_inner(&mut self, top: bool) -> PResult<Stmt> {
         let word = match self.peek().clone() {
+            Tok::ColonColon => return self.relation_without_id(),
             Tok::Ident(w) => w,
             Tok::Semi => {
                 let span = self.bump().span;
@@ -134,6 +131,9 @@ impl Parser<'_> {
         };
         if matches!(self.peek_at(1), Tok::Colon) && !MEMBER_KEYWORDS.contains(&word.as_str()) {
             return self.relation().map(Stmt::Relation);
+        }
+        if matches!(self.peek_at(1), Tok::Dot | Tok::Arrow) && (word == "this" || !is_reserved(&word)) {
+            return self.relation_without_id();
         }
         if let Some(kind) = Kind::from_keyword(&word) {
             return self.element(kind).map(Stmt::Element);
@@ -167,16 +167,26 @@ impl Parser<'_> {
                 let kw = self.bump().span;
                 let target = self.path()?;
                 let body = self.block()?;
-                Ok(Stmt::Extend { span: kw.to(body.span), target, body })
+                Ok(Stmt::Extend {
+                    span: kw.to(body.span),
+                    target,
+                    body,
+                })
             }
             "remove" | "omit" => {
                 let kw = self.bump().span;
                 let target = self.path()?;
                 let semi = self.semi()?;
                 Ok(if word == "remove" {
-                    Stmt::Remove { target, span: kw.to(semi) }
+                    Stmt::Remove {
+                        target,
+                        span: kw.to(semi),
+                    }
                 } else {
-                    Stmt::Omit { container: target, span: kw.to(semi) }
+                    Stmt::Omit {
+                        container: target,
+                        span: kw.to(semi),
+                    }
                 })
             }
             "unset" => {
@@ -184,28 +194,50 @@ impl Parser<'_> {
                 let key = self.any_word("nama properti atau member")?;
                 let arg = if self.at(&Tok::Semi) { None } else { Some(self.value()?) };
                 let semi = self.semi()?;
-                Ok(Stmt::Unset { key, arg, span: kw.to(semi) })
+                Ok(Stmt::Unset {
+                    key,
+                    arg,
+                    span: kw.to(semi),
+                })
             }
             "flow" => {
                 let kw = self.bump().span;
                 let id = self.ident()?;
                 let name = self.opt_text();
                 let body = self.block()?;
-                Ok(Stmt::Flow { span: kw.to(body.span), id, name, body })
+                Ok(Stmt::Flow {
+                    span: kw.to(body.span),
+                    id,
+                    name,
+                    body,
+                })
             }
             "step" => {
                 let kw = self.bump().span;
                 let relation = self.ident()?;
                 let note = self.opt_text();
                 let semi = self.semi()?;
-                Ok(Stmt::Step { relation, note, span: kw.to(semi) })
+                Ok(Stmt::Step {
+                    relation,
+                    note,
+                    span: kw.to(semi),
+                })
             }
             "opt" | "case" | "lane" => {
                 let kw = self.bump().span;
-                let id = if matches!(self.peek(), Tok::Ident(_)) { Some(self.ident()?) } else { None };
+                let id = if matches!(self.peek(), Tok::Ident(_)) {
+                    Some(self.ident()?)
+                } else {
+                    None
+                };
                 let label = self.opt_text();
                 let body = self.block()?;
-                let branch = Branch { span: kw.to(body.span), id, label, body };
+                let branch = Branch {
+                    span: kw.to(body.span),
+                    id,
+                    label,
+                    body,
+                };
                 Ok(match word.as_str() {
                     "opt" => Stmt::Opt(branch),
                     "case" => Stmt::Case(branch),
@@ -216,14 +248,23 @@ impl Parser<'_> {
                 let kw = self.bump().span;
                 let body = self.block()?;
                 let span = kw.to(body.span);
-                Ok(if word == "alt" { Stmt::Alt { body, span } } else { Stmt::Par { body, span } })
+                Ok(if word == "alt" {
+                    Stmt::Alt { body, span }
+                } else {
+                    Stmt::Par { body, span }
+                })
             }
             "deploy" => {
                 let kw = self.bump().span;
                 let id = self.ident()?;
                 let container = self.path()?;
                 let (body, end) = self.block_or_semi()?;
-                Ok(Stmt::Deploy { id, container, body, span: kw.to(end) })
+                Ok(Stmt::Deploy {
+                    id,
+                    container,
+                    body,
+                    span: kw.to(end),
+                })
             }
             w if MEMBER_KEYWORDS.contains(&w) => self.member().map(Stmt::Member),
             w if is_reserved(w) => self.prop().map(Stmt::Prop),
@@ -250,7 +291,10 @@ impl Parser<'_> {
         }
         let span = self.prev_span();
         let found = self.peek().to_string();
-        self.error(Span::new(span.file, span.end, span.end), format!("`;` hilang sebelum {found}"));
+        self.error(
+            Span::new(span.file, span.end, span.end),
+            format!("`;` hilang sebelum {found}"),
+        );
         Err(Failed)
     }
 
@@ -276,7 +320,10 @@ impl Parser<'_> {
             let extra = self.bump().span;
             self.error(extra, "`;` berlebih setelah `}`");
         }
-        Ok(Block { stmts, span: open.to(close) })
+        Ok(Block {
+            stmts,
+            span: open.to(close),
+        })
     }
 
     fn block_or_semi(&mut self) -> PResult<(Option<Block>, Span)> {
@@ -304,7 +351,10 @@ impl Parser<'_> {
                     self.diags.push(Diagnostic::error(
                         "E005",
                         span,
-                        format!("id `{name}` harus ditulis camelCase, mis. `{}`", suggest_camel_case(&name)),
+                        format!(
+                            "id `{name}` harus ditulis camelCase, mis. `{}`",
+                            suggest_camel_case(&name)
+                        ),
                     ));
                 }
                 Ok(Ident { name, span })
@@ -343,7 +393,14 @@ impl Parser<'_> {
         let id = self.ident()?;
         let name = self.opt_text();
         let (body, end) = self.block_or_semi()?;
-        Ok(Element { kind, kind_span, id, name, body, span: kind_span.to(end) })
+        Ok(Element {
+            kind,
+            kind_span,
+            id,
+            name,
+            body,
+            span: kind_span.to(end),
+        })
     }
 
     fn relation(&mut self) -> PResult<Relation> {
@@ -354,7 +411,42 @@ impl Parser<'_> {
         let to = self.path()?;
         let label = self.opt_text();
         let (body, end) = self.block_or_semi()?;
-        Ok(Relation { span: id.span.to(end), id, from, to, label, body })
+        Ok(Relation {
+            span: id.span.to(end),
+            id,
+            from,
+            to,
+            label,
+            body,
+        })
+    }
+
+    /// `a -> b { … }` tanpa `<id>:`. Dibaca utuh supaya statement berikutnya tetap terbaca, lalu dilaporkan
+    /// sebagai E401. Relasinya dikembalikan dengan id kosong, yang dilewati analyzer.
+    fn relation_without_id(&mut self) -> PResult<Stmt> {
+        let from = self.path()?;
+        self.expect(Tok::Arrow, "`->`")?;
+        let to = self.path()?;
+        let label = self.opt_text();
+        let (body, end) = self.block_or_semi()?;
+        let span = from.span.to(end);
+        self.diags.push(Diagnostic::error(
+            "E401",
+            from.span.to(to.span),
+            "relasi wajib punya id: tulis `<id>: <dari> -> <ke>`",
+        ));
+        let id = Ident {
+            name: String::new(),
+            span: Span::new(span.file, span.start, span.start),
+        };
+        Ok(Stmt::Relation(Relation {
+            id,
+            from,
+            to,
+            label,
+            body,
+            span,
+        }))
     }
 
     fn decl(&mut self, kind: DeclKind) -> PResult<Decl> {
@@ -364,7 +456,13 @@ impl Parser<'_> {
             head.push(self.value()?);
         }
         let (body, end) = self.block_or_semi()?;
-        Ok(Decl { kind, kind_span, head, body, span: kind_span.to(end) })
+        Ok(Decl {
+            kind,
+            kind_span,
+            head,
+            body,
+            span: kind_span.to(end),
+        })
     }
 
     fn prop(&mut self) -> PResult<Prop> {
@@ -377,7 +475,11 @@ impl Parser<'_> {
                 key,
                 values: Vec::new(),
                 block: None,
-                json: Some(Text { value: text, span, multiline: false }),
+                json: Some(Text {
+                    value: text,
+                    span,
+                    multiline: false,
+                }),
             });
         }
         let mut values = Vec::new();
@@ -386,10 +488,22 @@ impl Parser<'_> {
         }
         if self.at(&Tok::LBrace) {
             let block = self.block()?;
-            return Ok(Prop { span: key.span.to(block.span), key, values, block: Some(block), json: None });
+            return Ok(Prop {
+                span: key.span.to(block.span),
+                key,
+                values,
+                block: Some(block),
+                json: None,
+            });
         }
         let semi = self.semi()?;
-        Ok(Prop { span: key.span.to(semi), key, values, block: None, json: None })
+        Ok(Prop {
+            span: key.span.to(semi),
+            key,
+            values,
+            block: None,
+            json: None,
+        })
     }
 
     /// `meta { … }` berakhir di `}`, tanpa `;`.
@@ -404,7 +518,10 @@ impl Parser<'_> {
     fn member(&mut self) -> PResult<Member> {
         let key = self.any_word("member")?;
         let mut values = Vec::new();
-        while !matches!(self.peek(), Tok::Semi | Tok::Colon | Tok::LBrace | Tok::RBrace | Tok::Eof) {
+        while !matches!(
+            self.peek(),
+            Tok::Semi | Tok::Colon | Tok::LBrace | Tok::RBrace | Tok::Eof
+        ) {
             values.push(self.value()?);
         }
         let (ty, note) = if self.at(&Tok::Colon) {
@@ -415,7 +532,13 @@ impl Parser<'_> {
             (None, None)
         };
         let semi = self.semi()?;
-        Ok(Member { span: key.span.to(semi), key, values, ty, note })
+        Ok(Member {
+            span: key.span.to(semi),
+            key,
+            values,
+            ty,
+            note,
+        })
     }
 
     fn value(&mut self) -> PResult<Value> {
@@ -437,7 +560,11 @@ impl Parser<'_> {
                 self.expect(Tok::Comma, "`,`")?;
                 let value = self.type_expr()?;
                 let end = self.expect(Tok::Gt, "`>`")?;
-                TypeExpr::Map { key: Box::new(key), value: Box::new(value), span: start.to(end) }
+                TypeExpr::Map {
+                    key: Box::new(key),
+                    value: Box::new(value),
+                    span: start.to(end),
+                }
             }
             Tok::Ident(w) if PRIMITIVES.contains(&w.as_str()) && !matches!(self.peek_at(1), Tok::Dot) => {
                 let span = self.bump().span;
@@ -485,7 +612,11 @@ impl Parser<'_> {
             segments.push(self.any_word("nama setelah `.`")?);
         }
         let end = segments.last().map_or(first, |s| s.span);
-        Ok(Path { start, segments, span: first.to(end) })
+        Ok(Path {
+            start,
+            segments,
+            span: first.to(end),
+        })
     }
 }
 

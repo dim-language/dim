@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::map::{FlowStep, Geometry, Layout, LiftedEdge, MapBox, Pt, Tree, geometry};
+use crate::map::tree::{LiftedItem, lifted_steps};
+use crate::map::{Geometry, Layout, LiftedEdge, MapBox, Pt, Tree, geometry};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectedRoute {
@@ -26,7 +27,9 @@ pub struct Badge {
 pub struct MapProjection {
     pub layout: Layout,
     pub routes: Vec<ProjectedRoute>,
-    pub flow_steps: Vec<FlowStep>,
+    /// Isi flow yang disorot di level ini, dengan cabangnya.
+    pub flow: Vec<LiftedItem>,
+    /// Jumlah step asli yang tidak tampil karena relasinya internal di level ini.
     pub hidden_steps: usize,
     pub badges: Vec<Badge>,
 }
@@ -40,18 +43,19 @@ pub fn project_map(tree: &Tree, layout: Layout, expanded: &HashSet<String>, flow
         .collect();
     let lifted = tree.lift_edges(expanded);
     let flow = flow.and_then(|id| tree.flow(id));
-    let flow_steps = flow.map(|f| tree.lift_flow(f, &lifted)).unwrap_or_default();
+    let items = flow.map(|f| tree.lift_flow(f, &lifted)).unwrap_or_default();
+    let steps = lifted_steps(&items);
     let hidden_steps = flow.map_or(0, |f| {
-        f.steps.len() - flow_steps.iter().map(|s| s.steps.len()).sum::<usize>()
+        f.all_steps().len() - steps.iter().map(|s| s.parts.len()).sum::<usize>()
     });
-    let mut numbers = vec![Vec::new(); lifted.len()];
+    let mut numbers: Vec<Vec<&str>> = vec![Vec::new(); lifted.len()];
     let mut flow_routes = Vec::new();
-    for (i, step) in flow_steps.iter().enumerate() {
+    for step in &steps {
         let list = &mut numbers[step.route];
         if list.is_empty() {
             flow_routes.push(step.route);
         }
-        list.push(i + 1);
+        list.push(&step.number);
     }
     let routes: Vec<_> = lifted
         .into_iter()
@@ -70,24 +74,20 @@ pub fn project_map(tree: &Tree, layout: Layout, expanded: &HashSet<String>, flow
     MapProjection {
         layout,
         routes,
-        flow_steps,
+        flow: items,
         hidden_steps,
         badges,
     }
 }
 
-fn place_badges(routes: &[ProjectedRoute], flow_routes: Vec<usize>, numbers: &[Vec<usize>]) -> Vec<Badge> {
+fn place_badges(routes: &[ProjectedRoute], flow_routes: Vec<usize>, numbers: &[Vec<&str>]) -> Vec<Badge> {
     let mut badges: Vec<Badge> = Vec::new();
     for route in flow_routes {
         let Some(geometry) = routes[route].geometry else {
             continue;
         };
-        let text = numbers[route]
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join(",");
-        let width = 12.0 + text.len() as f32 * 7.0;
+        let text = numbers[route].join(",");
+        let width = 12.0 + text.chars().count() as f32 * 7.0;
         let mut at = geometry.mid;
         while badges
             .iter()

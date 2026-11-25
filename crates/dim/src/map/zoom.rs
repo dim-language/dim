@@ -31,15 +31,24 @@ impl ZoomLayout {
             .enumerate()
             .map(|(index, rect)| (rect.id.clone(), index))
             .collect();
+        // Isi tiap kotak di layout penuh: anak, atau baris kartu (termasuk field yang bukan elemen).
+        let mut inner: HashMap<&str, Vec<&MapBox>> = HashMap::new();
+        for rect in &full.boxes {
+            let owner = rect
+                .member
+                .as_deref()
+                .or_else(|| tree.node(&rect.id).and_then(|n| n.parent()));
+            if let Some(owner) = owner {
+                inner.entry(owner).or_default().push(rect);
+            }
+        }
         let thresholds = full
             .boxes
             .iter()
             .filter_map(|rect| {
-                let children = tree.children(Some(&rect.id));
+                let children = inner.get(rect.id.as_str())?;
                 let narrowest = children
                     .iter()
-                    .filter_map(|id| indices.get(*id))
-                    .map(|&i| &full.boxes[i])
                     .map(|child| {
                         if child.member.is_some() {
                             child.h * ROW_AS_WIDTH
@@ -82,10 +91,10 @@ impl ZoomLayout {
     /// Minimum scale that reveals an element by opening all of its ancestors.
     pub fn reveal_scale(&self, tree: &Tree, id: &str) -> f32 {
         let mut scale: f32 = 0.0;
-        let mut next = tree.node(id).and_then(|n| n.parent.as_deref());
+        let mut next = tree.node(id).and_then(|n| n.parent());
         while let Some(id) = next {
             scale = scale.max(self.opening_scale(id));
-            next = tree.node(id).and_then(|n| n.parent.as_deref());
+            next = tree.node(id).and_then(|n| n.parent());
         }
         scale
     }
@@ -131,8 +140,13 @@ impl ZoomLayout {
             .boxes
             .iter()
             .filter_map(|rect| {
+                // Baris field tampil selama kartunya terlihat dan terbuka.
+                if rect.field.is_some() {
+                    let card = rect.member.as_deref()?;
+                    return (tree.visible(expanded, card) == card && expanded.contains(card)).then(|| rect.clone());
+                }
                 let node = tree.node(&rect.id)?;
-                if tree.visible(expanded, &node.id) != node.id {
+                if tree.visible(expanded, node.id()) != node.id() {
                     return None;
                 }
                 let mut rect = rect.clone();

@@ -1,387 +1,436 @@
-//! Pass 2: relasi, atribut relasi, dan aliran data (SPEC §4.4, §6.2, §6.3, §9).
+//! Relasi (SPEC §9, §7.5, §13.5): id, `op`, ujung, dan arah data.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use super::{Analyzer, DataAttr, EdgeData, INTERACTION_OPS, RelAttrs, STRUCTURAL_OPS};
-use crate::ast::{Attribute, Kind, Relation, Stmt, Value};
-use crate::code;
-use crate::diag::Span;
-use crate::http;
-use crate::model::{DataFlow, Dir};
-use crate::vocab;
+use serde_json::{Map, Value as Json};
 
-impl Analyzer<'_, '_> {
-    pub(super) fn relations(&mut self) -> Vec<EdgeData> {
-        let mut edges = Vec::new();
-        let mut explicit_ids: HashSet<String> = HashSet::new();
-        let rels = std::mem::take(&mut self.rels);
+use super::check::Proto;
+use super::resolve::Lookup;
+use super::values::{meta, one_text, one_word, word};
+use super::{Analyzer, repeatable};
+use crate::ast::{Kind, Path, Prop, TypeExpr, Value};
+use crate::model::{ContainerRole, Dir, Op};
 
-        'rels: for entry in &rels {
-            let (r, scope) = (entry.rel, entry.scope);
-
-            // Dihapus lewat `remove <id>`: tidak divalidasi ulang, hanya dihitung untuk id default.
-            if let Some(id) = &r.id
-                && self.id_removed(&id.name, entry.seq)
-            {
-                let valid_from = self.check_this(&r.from, scope);
-                let valid_to = self.check_this(&r.to, scope);
-                if !valid_from || !valid_to {
-                    continue;
-                }
-                if let (Ok(from), Ok(to)) = (self.lookup(&r.from, scope), self.lookup(&r.to, scope)) {
-                    edges.push(EdgeData::removed(from.node, to.node));
-                }
-                continue;
-            }
-
-            let from = self.resolve(&r.from, scope);
-            let to = self.resolve(&r.to, scope);
-            let attrs = self.relation_attrs(r);
-            // Relasi ke endpoint mengambil bagian yang tidak ditulis dari kontrak endpoint (SPEC §13.5).
-            let contract = to.and_then(|t| self.contract(t));
-            // Dihitung sebelum cek ujung relasi supaya error atribut tetap dilaporkan walau path gagal.
-            let op = match (&attrs.op, &contract) {
-                (Some((o, _)), _) => o.clone(),
-                (None, Some(_)) => "call".to_string(),
-                (None, None) => "use".to_string(),
-            };
-            let structural = STRUCTURAL_OPS.contains(&op.as_str());
-            let data = if structural {
-                if let Some(d) = attrs.data.first() {
-                    self.error(
-                        "E038",
-                        d.span,
-                        format!("relasi struktural `op {op}` tidak punya aliran data; hapus `data`"),
-                    );
-                }
-                Vec::new()
-            } else {
-                match &contract {
-                    Some(c) if attrs.data.is_empty() && !c.data.is_empty() => c.data.clone(),
-                    _ => self.resolve_data(&op, &attrs),
-                }
-            };
-            let label = r
-                .label
-                .as_ref()
-                .map(|l| l.value.clone())
-                .or_else(|| contract.map(|c| c.label));
-
-            if let Some(id) = &r.id
-                && !explicit_ids.insert(id.name.clone())
-            {
-                self.error("E023", id.span, format!("id relasi `{}` sudah dipakai", id.name));
-            }
-
-            let (Some(from), Some(to)) = (from, to) else { continue };
-            for (end, path) in [(from, &r.from), (to, &r.to)] {
-                let Some(removed_at) = self.removed_since(end, entry.seq) else {
-                    continue;
-                };
-                if removed_at > entry.seq {
-                    // Ujungnya dihapus belakangan: relasi ikut hilang, begitu juga step yang merujuknya.
-                    if let Some(id) = &r.id {
-                        self.removed_ids.entry(id.name.clone()).or_insert(removed_at);
-                    }
-                } else {
-                    let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[end].path);
-                    self.error("E020", path.span, msg);
-                }
-                continue 'rels;
-            }
-            if structural && (self.nodes[from].kind != Kind::Code || self.nodes[to].kind != Kind::Code) {
-                self.error(
-                    "E037",
-                    r.span,
-                    format!("`op {op}` hanya boleh antara dua elemen `code`"),
-                );
-                continue;
-            }
-            if structural && (self.is_endpoint(from) || self.is_endpoint(to)) {
-                self.error(
-                    "E037",
-                    r.span,
-                    format!("`op {op}` menggambarkan bentuk kode, jadi tidak berlaku untuk endpoint"),
-                );
-                continue;
-            }
-            if from == to {
-                // Rekursi langsung: satu-satunya relasi ke diri sendiri yang bermakna.
-                if !(self.nodes[from].kind == Kind::Code && op == "call") {
-                    self.error(
-                        "E021",
-                        r.span,
-                        format!(
-                            "relasi ke diri sendiri (`{}`) hanya boleh untuk rekursi: elemen `code` dengan `op call`",
-                            self.nodes[from].path
-                        ),
-                    );
-                    continue;
-                }
-            } else if self.is_ancestor(from, to) || self.is_ancestor(to, from) {
-                self.error(
-                    "E022",
-                    r.span,
-                    format!(
-                        "relasi antara `{}` dan `{}` tidak boleh: salah satunya leluhur yang lain, jadi relasi ini selalu hilang saat zoom out",
-                        self.nodes[from].path, self.nodes[to].path
-                    ),
-                );
-                continue;
-            }
-
-            self.check_person_ui(from, to, r.span);
-
-            edges.push(EdgeData {
-                id: r.id.as_ref().map(|i| i.name.clone()).unwrap_or_default(),
-                from,
-                to,
-                label,
-                op,
-                data,
-                tech: attrs.tech,
-                description: attrs.description,
-                tags: attrs.tags,
-                span: r.span,
-                explicit: r.id.is_some(),
-                removed: false,
-            });
-        }
-
-        // Id default `<from>-><to>#<k>`, k dihitung atas semua relasi dengan pasangan sama (SPEC §9),
-        // termasuk yang dihapus, supaya id relasi lain tidak bergeser di model turunan.
-        let mut counts: HashMap<(usize, usize), usize> = HashMap::new();
-        for e in &mut edges {
-            let k = counts.entry((e.from, e.to)).or_insert(0);
-            if e.id.is_empty() {
-                e.id = format!("{}->{}#{}", self.nodes[e.from].path, self.nodes[e.to].path, k);
-            }
-            *k += 1;
-        }
-        edges.retain(|e| !e.removed);
-        edges
-    }
-
-    pub(super) fn relation_attrs(&mut self, r: &Relation) -> RelAttrs {
-        let mut out = RelAttrs::default();
-        for stmt in &r.body {
-            let a = match stmt {
-                Stmt::Attribute(a) => a,
-                Stmt::Version(_) | Stmt::Unset(_) => continue,
-                Stmt::Element(e) => {
-                    self.error("E034", e.span, "elemen tidak boleh dideklarasikan di dalam blok relasi");
-                    continue;
-                }
-                Stmt::Relation(x) => {
-                    self.error("E034", x.span, "relasi tidak boleh ditulis di dalam blok relasi");
-                    continue;
-                }
-                other => {
-                    self.error("E034", other.span(), "blok relasi hanya berisi atribut");
-                    continue;
-                }
-            };
-            let key = a.key.name.as_str();
-            match key {
-                k if vocab::RELATION_ATTRS.contains(&k) => {}
-                k if vocab::ELEMENT_ATTRS.contains(&k)
-                    || code::CODE_ATTRS.contains(&k)
-                    || http::ENDPOINT_ATTRS.contains(&k)
-                    || http::SCOPE_ATTRS.contains(&k) =>
-                {
-                    self.error(
-                        "E031",
-                        a.key.span,
-                        format!("atribut `{key}` hanya berlaku untuk elemen"),
-                    );
-                    continue;
-                }
-                _ => {
-                    self.error("E030", a.key.span, format!("atribut `{key}` tidak dikenal"));
-                    continue;
-                }
-            }
-            if key != "data" && !out.seen.insert(key.to_string()) {
-                self.error("E033", a.key.span, format!("atribut `{key}` ditulis lebih dari sekali"));
-                continue;
-            }
-            match key {
-                "op" => {
-                    if let Some(op) = self.one_ident(a) {
-                        if !INTERACTION_OPS.contains(&op.name.as_str()) && !STRUCTURAL_OPS.contains(&op.name.as_str()) {
-                            let known = [INTERACTION_OPS, STRUCTURAL_OPS].concat().join(", ");
-                            self.warning(
-                                "W002",
-                                op.span,
-                                format!("op `{}` tidak dikenal (dikenal: {known})", op.name),
-                            );
-                        }
-                        out.op = Some((op.name, op.span));
-                    }
-                }
-                "data" => {
-                    if let Some(d) = self.data_attr(a) {
-                        out.data.push(d);
-                    }
-                }
-                "tech" => out.tech = self.one_string(a),
-                "description" => out.description = self.one_string(a),
-                "tags" => out.tags = self.strings(a).unwrap_or_default(),
-                _ => unreachable!(),
-            }
-        }
-        out
-    }
-
-    /// `data [push|pull] "payload"...` (SPEC §6.3).
-    pub(super) fn data_attr(&mut self, a: &Attribute) -> Option<DataAttr> {
-        if a.values.is_empty() {
-            self.error(
-                "E032",
-                a.span,
-                "`data` butuh arah (`push`/`pull`), payload, atau keduanya",
-            );
-            return None;
-        }
-        let mut dir = None;
-        let mut payload = Vec::new();
-        let mut ok = true;
-        for (i, v) in a.values.iter().enumerate() {
-            match v {
-                Value::Ident(id) if i == 0 => match id.name.as_str() {
-                    "push" => dir = Some((Dir::Push, id.span)),
-                    "pull" => dir = Some((Dir::Pull, id.span)),
-                    other => {
-                        self.error(
-                            "E032",
-                            id.span,
-                            format!("arah data harus `push` atau `pull`, bukan `{other}`"),
-                        );
-                        ok = false;
-                    }
-                },
-                Value::Ident(id) => {
-                    self.error(
-                        "E032",
-                        id.span,
-                        format!(
-                            "payload `data` harus string (tulis \"{}\"), dan arah hanya boleh di posisi pertama",
-                            id.name
-                        ),
-                    );
-                    ok = false;
-                }
-                Value::Str(s) => payload.push(s.value.clone()),
-                Value::Int(n) => {
-                    self.error(
-                        "E032",
-                        n.span,
-                        format!("payload `data` harus string (tulis \"{}\")", n.value),
-                    );
-                    ok = false;
-                }
-            }
-        }
-        ok.then_some(DataAttr {
-            dir,
-            payload,
-            span: a.span,
-        })
-    }
-
-    pub(super) fn resolve_data(&mut self, op: &str, attrs: &RelAttrs) -> Vec<DataFlow> {
-        let default = default_dir(op);
-        if attrs.data.is_empty() {
-            return default
-                .map(|dir| {
-                    vec![DataFlow {
-                        dir,
-                        payload: Vec::new(),
-                        refs: Vec::new(),
-                    }]
-                })
-                .unwrap_or_default();
-        }
-        let mut out = Vec::new();
-        for DataAttr {
-            dir: explicit,
-            payload,
-            span,
-        } in &attrs.data
-        {
-            let dir = match (explicit, default) {
-                (Some((d, dspan)), Some(def)) => {
-                    if *d != def {
-                        self.warning(
-                            "W003",
-                            *dspan,
-                            format!(
-                                "arah `{}` bertentangan dengan `op {op}` (defaultnya `{}`)",
-                                d.as_str(),
-                                def.as_str()
-                            ),
-                        );
-                    }
-                    *d
-                }
-                (Some((d, _)), None) => *d,
-                (None, Some(def)) => def,
-                (None, None) => {
-                    self.error(
-                        "E035",
-                        *span,
-                        format!(
-                            "arah `data` wajib ditulis (`push` atau `pull`) karena `op {op}` tidak punya arah default"
-                        ),
-                    );
-                    continue;
-                }
-            };
-            out.push(DataFlow {
-                dir,
-                payload: payload.clone(),
-                refs: Vec::new(),
-            });
-        }
-        out
-    }
-
-    /// W010: person yang terhubung ke elemen di dalam container tanpa penanda `ui`.
-    pub(super) fn check_person_ui(&mut self, from: usize, to: usize, span: Span) {
-        for (person, other) in [(from, to), (to, from)] {
-            if self.nodes[person].kind != Kind::Person {
-                continue;
-            }
-            if matches!(self.nodes[other].kind, Kind::Person | Kind::System) {
-                continue;
-            }
-            let mut cur = Some(other);
-            let mut has_ui = false;
-            while let Some(n) = cur {
-                if self.nodes[n].ui {
-                    has_ui = true;
-                    break;
-                }
-                if self.nodes[n].kind == Kind::Container {
-                    break;
-                }
-                cur = self.nodes[n].parent;
-            }
-            if !has_ui {
-                let msg = format!(
-                    "`{}` (person) terhubung ke `{}`, tapi tidak ada container/component bertanda `ui` di jalurnya",
-                    self.nodes[person].path, self.nodes[other].path
-                );
-                self.warning("W010", span, msg);
-            }
-        }
-    }
+/// Relasi yang lolos resolusi ujungnya.
+pub(crate) struct RelInfo {
+    /// Indeks di `Analyzer::rels`.
+    pub rel: usize,
+    pub from: usize,
+    pub to: usize,
+    pub op: Op,
+    pub data: Vec<(Dir, TypeExpr)>,
+    pub techs: Vec<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub meta: Option<Map<String, Json>>,
 }
 
-fn default_dir(op: &str) -> Option<Dir> {
-    match op {
-        "read" | "subscribe" => Some(Dir::Pull),
-        "write" | "publish" => Some(Dir::Push),
-        _ => None,
+enum End {
+    Ok(usize),
+    /// Ujungnya dihapus `remove` yang ditulis setelah relasi ini, jadi relasinya ikut hilang.
+    Dropped,
+    Failed,
+}
+
+impl Analyzer<'_> {
+    fn rel_end(&mut self, r: usize, path: &Path) -> End {
+        let scope = self.rels[r].scope;
+        match self.lookup(scope, path) {
+            Lookup::Found(i) => {
+                self.refs.push((path.span, i));
+                End::Ok(i)
+            }
+            Lookup::Removed(i) => {
+                if self.nodes[i].removed.is_some_and(|at| self.rels[r].seq < at) {
+                    End::Dropped
+                } else {
+                    let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path);
+                    self.error("E208", path.span, msg);
+                    End::Failed
+                }
+            }
+            other => {
+                self.report_lookup(other);
+                End::Failed
+            }
+        }
+    }
+
+    pub(crate) fn check_relations(&mut self) -> Vec<RelInfo> {
+        let mut out = Vec::new();
+        let mut seen: HashMap<String, usize> = HashMap::new();
+        for r in 0..self.rels.len() {
+            if self.rels[r].removed {
+                continue;
+            }
+            let id = self.rels[r].id.clone();
+            if seen.contains_key(&id.name) {
+                self.error(
+                    "E401",
+                    id.span,
+                    format!("id relasi `{}` sudah dipakai; id relasi unik di seluruh model", id.name),
+                );
+                continue;
+            }
+            let (from_path, to_path) = (self.rels[r].from.clone(), self.rels[r].to.clone());
+            let (from, to) = (self.rel_end(r, &from_path), self.rel_end(r, &to_path));
+            if matches!(from, End::Dropped) || matches!(to, End::Dropped) {
+                self.rels[r].removed = true;
+                self.removed_rels.insert(id.name.clone());
+                continue;
+            }
+            seen.insert(id.name.clone(), r);
+            let Some(info) = self.rel_props(r) else { continue };
+            let (End::Ok(from), End::Ok(to)) = (from, to) else {
+                continue;
+            };
+            let Some(op) = info.0 else { continue };
+            let rel = RelInfo {
+                rel: r,
+                from,
+                to,
+                op,
+                data: info.1,
+                techs: info.2,
+                description: info.3,
+                tags: info.4,
+                meta: info.5,
+            };
+            let ok = if self.rels[r].env {
+                self.check_infra_relation(&rel)
+            } else {
+                self.check_ends(&rel)
+            };
+            if ok {
+                out.push(rel);
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn rel_props(
+        &mut self,
+        r: usize,
+    ) -> Option<(
+        Option<Op>,
+        Vec<(Dir, TypeExpr)>,
+        Vec<String>,
+        Option<String>,
+        Vec<String>,
+        Option<Map<String, Json>>,
+    )> {
+        let props: Vec<Prop> = self.rels[r].props.clone();
+        let env = self.rels[r].env;
+        let mut seen: Vec<&str> = Vec::new();
+        let (mut op, mut data, mut techs, mut description, mut tags, mut meta_out) =
+            (None, Vec::new(), Vec::new(), None, Vec::new(), None);
+        let mut has_op = false;
+        for p in &props {
+            let key = p.key.name.as_str();
+            if !repeatable(key) && seen.contains(&key) {
+                self.error("E206", p.key.span, format!("`{key}` ditulis lebih dari sekali"));
+                continue;
+            }
+            seen.push(key);
+            match key {
+                "op" => {
+                    has_op = true;
+                    if let Some((w, span)) = one_word(p, self.diags, "op") {
+                        match Op::parse(w) {
+                            Some(o) => op = Some(o),
+                            None => self.error(
+                                "E207",
+                                span,
+                                format!("op `{w}` tidak dikenal; pakai {}", Op::WORDS.join(", ")),
+                            ),
+                        }
+                    }
+                }
+                "data" if !env => {
+                    if let Some(d) = self.data(p) {
+                        data.push(d);
+                    }
+                }
+                "tech" => techs = self.rel_refs(p, "tech"),
+                "tags" => tags = self.rel_refs(p, "tag"),
+                "description" => description = one_text(p, self.diags).map(|t| t.value.clone()),
+                "meta" => meta_out = meta(p, self.diags),
+                _ => {
+                    let msg = if env {
+                        format!(
+                            "`{key}` tidak berlaku di relasi infra; yang berlaku: `op`, `tech`, `description`, `tags`, `meta`"
+                        )
+                    } else {
+                        format!(
+                            "`{key}` tidak berlaku di relasi; yang berlaku: `op`, `data`, `tech`, `description`, `tags`, `meta`"
+                        )
+                    };
+                    self.error("E204", p.key.span, msg);
+                }
+            }
+        }
+        if !has_op {
+            let span = self.rels[r].id.span;
+            self.error("E402", span, "relasi wajib punya `op`, mis. `{ op call; }`");
+        }
+        Some((op, data, techs, description, tags, meta_out))
+    }
+
+    fn rel_refs(&mut self, p: &Prop, what: &'static str) -> Vec<String> {
+        let Some(ws) = super::values::words(p, self.diags, what) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (w, span) in ws {
+            let known = if what == "tag" {
+                self.project.has_tag(w)
+            } else {
+                self.project.has_tech(w)
+            };
+            if known {
+                out.push(w.to_string());
+            } else {
+                self.error(
+                    "E104",
+                    span,
+                    format!("{what} `{w}` tidak dideklarasikan di `dim.config`"),
+                );
+            }
+        }
+        out
+    }
+
+    fn data(&mut self, p: &Prop) -> Option<(Dir, TypeExpr)> {
+        match p.values.as_slice() {
+            [d, Value::Type(t)] if word(d).and_then(|(w, _)| Dir::parse(w)).is_some() => {
+                Some((word(d).and_then(|(w, _)| Dir::parse(w))?, t.clone()))
+            }
+            [Value::Type(t)] if t.word().and_then(Dir::parse).is_none() => {
+                self.error(
+                    "E406",
+                    p.span,
+                    "arah data wajib ditulis: `data push <tipe>;` atau `data pull <tipe>;`",
+                );
+                None
+            }
+            _ => {
+                self.error("E207", p.span, "tulis `data push <tipe>;` atau `data pull <tipe>;`");
+                None
+            }
+        }
+    }
+
+    fn container_role(&self, idx: usize) -> Option<ContainerRole> {
+        self.ancestor_or_self(idx, Kind::Container)
+            .and_then(|c| self.info[c].container_role)
+    }
+
+    fn is_storage(&self, idx: usize) -> bool {
+        matches!(
+            self.container_role(idx),
+            Some(ContainerRole::Database | ContainerRole::Storage | ContainerRole::Cache)
+        )
+    }
+
+    fn is_queue(&self, idx: usize) -> bool {
+        self.container_role(idx) == Some(ContainerRole::Queue)
+    }
+
+    fn describe(&self, idx: usize) -> String {
+        format!("`{}` ({})", self.nodes[idx].path, self.kind(idx).as_str())
+    }
+
+    /// Aturan ujung relasi software (SPEC §9.4, §7.5, §9.5).
+    fn check_ends(&mut self, r: &RelInfo) -> bool {
+        let (from, to, op) = (r.from, r.to, r.op);
+        let (fk, tk) = (self.kind(from), self.kind(to));
+        let span = self.rels[r.rel].id.span;
+        if fk.is_deployment() || tk.is_deployment() {
+            self.error("E405", span, "relasi software tidak bisa menunjuk elemen deployment");
+            return false;
+        }
+        if from == to {
+            if !(op == Op::Call && matches!(fk, Kind::Function | Kind::Method)) {
+                self.error(
+                    "E403",
+                    span,
+                    "relasi ke diri sendiri hanya boleh untuk rekursi: `call` dari `function` atau `method`",
+                );
+                return false;
+            }
+        } else if self.is_ancestor(from, to) || self.is_ancestor(to, from) {
+            self.error(
+                "E404",
+                span,
+                "relasi antara elemen dan leluhur atau keturunannya selalu hilang saat zoom keluar",
+            );
+            return false;
+        }
+        let mut ok = true;
+        if op.is_structural() {
+            let fits = match op {
+                Op::Inherits => matches!(
+                    (fk, tk),
+                    (Kind::Class, Kind::Class) | (Kind::Interface, Kind::Interface)
+                ),
+                Op::Implements => (fk, tk) == (Kind::Class, Kind::Interface),
+                _ => {
+                    matches!(fk, Kind::Class | Kind::Record)
+                        && matches!(
+                            tk,
+                            Kind::Class | Kind::Interface | Kind::Record | Kind::Enum | Kind::Union | Kind::Alias
+                        )
+                }
+            };
+            if !fits {
+                let msg = format!(
+                    "`{}` dari {} ke {} tidak ada di tabel relasi struktural",
+                    op.as_str(),
+                    self.describe(from),
+                    self.describe(to)
+                );
+                self.error("E407", span, msg);
+                ok = false;
+            }
+        } else if let Some(msg) = self.end_rule(op, from, to) {
+            self.error("E405", span, msg);
+            ok = false;
+        }
+        for (dir, _) in &r.data {
+            let bad = if op.is_structural() {
+                Some("relasi struktural tidak punya `data`".to_string())
+            } else if tk == Kind::Endpoint {
+                Some("relasi ke endpoint tidak menulis `data`; datanya diambil dari kontrak endpoint".to_string())
+            } else {
+                match (op, dir) {
+                    (Op::Read | Op::Subscribe, Dir::Push) => Some(format!("`{}` hanya `pull`", op.as_str())),
+                    (Op::Write | Op::Publish, Dir::Pull) => Some(format!("`{}` hanya `push`", op.as_str())),
+                    _ => None,
+                }
+            };
+            if let Some(msg) = bad {
+                let p = self.rels[r.rel]
+                    .props
+                    .iter()
+                    .find(|p| p.key.name == "data")
+                    .map_or(span, |p| p.span);
+                self.error("E406", p, msg);
+                ok = false;
+                break;
+            }
+        }
+        ok
+    }
+
+    /// Pesan pelanggaran aturan ujung untuk `op` interaksi, atau `None`.
+    fn end_rule(&self, op: Op, from: usize, to: usize) -> Option<String> {
+        let (fk, tk) = (self.kind(from), self.kind(to));
+        let name = op.as_str();
+        if fk == Kind::Person {
+            if tk == Kind::Person {
+                return Some("relasi dari `person` ke `person` tidak diizinkan".into());
+            }
+            if op != Op::Use {
+                return Some(format!(
+                    "`person` tidak bisa memulai `{name}`; orang memakai aplikasi lewat `op use`"
+                ));
+            }
+            if !(tk == Kind::System || self.container_role(to) == Some(ContainerRole::App)) {
+                return Some(format!(
+                    "`person` hanya memakai `system`, container ber-`role app`, atau elemen di dalamnya, bukan {}",
+                    self.describe(to)
+                ));
+            }
+            return None;
+        }
+        let endpoint = (tk == Kind::Endpoint)
+            .then(|| self.info[to].protocol.as_ref())
+            .flatten();
+        let event = matches!(endpoint, Some(Proto::Event { .. }));
+        match op {
+            Op::Use => {
+                if tk == Kind::Endpoint {
+                    return Some(
+                        "relasi ke endpoint memakai `call` (HTTP, gRPC, GraphQL) atau `publish`/`subscribe` (event)"
+                            .into(),
+                    );
+                }
+                if self.is_storage(to) || self.is_queue(to) {
+                    return Some(format!(
+                        "`use` tidak boleh menunjuk penyimpanan atau antrian; pakai `read`, `write`, `publish`, atau `subscribe` ke {}",
+                        self.describe(to)
+                    ));
+                }
+            }
+            Op::Call => {
+                if tk == Kind::Person {
+                    return Some("`call` tidak bisa menunjuk `person`".into());
+                }
+                if event {
+                    return Some("endpoint event dipanggil dengan `publish` atau `subscribe`, bukan `call`".into());
+                }
+                if self.is_storage(to) || self.is_queue(to) {
+                    return Some(format!(
+                        "`call` tidak boleh menunjuk penyimpanan atau antrian {}",
+                        self.describe(to)
+                    ));
+                }
+            }
+            Op::Read | Op::Write => {
+                if !self.is_storage(to) {
+                    return Some(format!(
+                        "`{name}` hanya menunjuk penyimpanan (container ber-`role database`, `storage`, atau `cache`, atau isinya), bukan {}",
+                        self.describe(to)
+                    ));
+                }
+            }
+            Op::Publish | Op::Subscribe => {
+                let queue = tk == Kind::Container && self.info[to].container_role == Some(ContainerRole::Queue);
+                if !(queue || event) {
+                    return Some(format!(
+                        "`{name}` hanya menunjuk container ber-`role queue` atau endpoint event, bukan {}",
+                        self.describe(to)
+                    ));
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Relasi infra (SPEC §13.5, E704).
+    fn check_infra_relation(&mut self, r: &RelInfo) -> bool {
+        let span = self.rels[r.rel].id.span;
+        let (fk, tk) = (self.kind(r.from), self.kind(r.to));
+        let end_ok = |k: Kind| matches!(k, Kind::Infra | Kind::Deploy);
+        if !end_ok(fk) || !end_ok(tk) {
+            self.error("E704", span, "ujung relasi di environment harus `infra` atau `deploy`");
+            return false;
+        }
+        if fk != Kind::Infra && tk != Kind::Infra {
+            self.error("E704", span, "relasi di environment butuh minimal satu ujung `infra`; relasi antar-deploy diturunkan dari model software");
+            return false;
+        }
+        if !matches!(r.op, Op::Use | Op::Call) {
+            self.error(
+                "E704",
+                span,
+                "relasi di environment hanya boleh `op use` atau `op call`",
+            );
+            return false;
+        }
+        let env_of = |a: &Self, i: usize| {
+            let mut cur = i;
+            while let Some(p) = a.nodes[cur].parent {
+                cur = p;
+            }
+            cur
+        };
+        if env_of(self, r.from) != env_of(self, r.to) {
+            self.error("E704", span, "kedua ujung relasi infra harus di environment yang sama");
+            return false;
+        }
+        true
     }
 }

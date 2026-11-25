@@ -1,110 +1,199 @@
-//! Resolusi path (SPEC §7).
+//! Resolusi path (SPEC §6.9): relatif terhadap scope tempat path ditulis, absolut dengan `::`, atau dari `this`.
 
-use super::{Analyzer, Found};
-use crate::ast::{Ident, Path};
+use super::Analyzer;
+use crate::ast::{Kind, Path, PathStart};
 use crate::diag::Span;
 
-impl Analyzer<'_, '_> {
-    pub(super) fn resolve(&mut self, path: &Path, scope: Option<usize>) -> Option<usize> {
-        if !self.check_this(path, scope) {
+pub(crate) enum Lookup {
+    Found(usize),
+    /// Path menunjuk elemen yang sudah dihapus dengan `remove`.
+    Removed(usize),
+    /// E208.
+    Missing {
+        span: Span,
+        msg: String,
+    },
+    /// E209.
+    Shadowed {
+        span: Span,
+        msg: String,
+    },
+    /// E210.
+    This {
+        span: Span,
+        msg: String,
+    },
+}
+
+impl Analyzer<'_> {
+    /// Anak dengan id tertentu; yang tidak dihapus didahulukan.
+    fn child_any(&self, parent: Option<usize>, env: bool, name: &str) -> Option<usize> {
+        let list = match parent {
+            Some(p) => &self.nodes[p].children,
+            None if env => &self.envs,
+            None => &self.roots,
+        };
+        let named = |i: &&usize| self.nodes[**i].id.name == name;
+        list.iter()
+            .filter(named)
+            .find(|&&i| self.live(i))
+            .or_else(|| list.iter().find(named))
+            .copied()
+    }
+
+    fn scope_name(&self, scope: Option<usize>) -> String {
+        match scope {
+            Some(s) => format!("`{}`", self.nodes[s].path),
+            None => "tingkat atas".to_string(),
+        }
+    }
+
+    /// Scope di luar `scope`: induknya, atau tingkat atas. `None` kalau sudah paling luar.
+    fn outer(&self, scope: Option<usize>, env: bool) -> Option<Option<usize>> {
+        let s = scope?;
+        if env && self.nodes[s].kind == Kind::Environment {
             return None;
         }
-        match self.lookup(path, scope) {
-            Ok(found) => {
-                if !path.absolute {
-                    self.check_shadowing(&path.segments[0], found.found_in, found.first);
+        Some(self.nodes[s].parent)
+    }
+
+    pub(crate) fn lookup(&self, scope: Option<usize>, path: &Path) -> Lookup {
+        if let Some(s) = path.segments.iter().find(|s| s.name == "this") {
+            return Lookup::This {
+                span: s.span,
+                msg: "`this` hanya boleh di awal path".into(),
+            };
+        }
+        let env = scope.is_some_and(|s| self.nodes[s].env);
+        let (mut cur, rest) = match path.start {
+            PathStart::This => match scope {
+                Some(s) => (s, &path.segments[..]),
+                None => {
+                    return Lookup::This {
+                        span: path.span,
+                        msg: "`this` tidak boleh dipakai di tingkat atas file".into(),
+                    };
                 }
-                Some(found.node)
+            },
+            PathStart::Absolute => {
+                let p1 = &path.segments[0];
+                match self.child_any(None, false, &p1.name) {
+                    Some(c) => (c, &path.segments[1..]),
+                    None => {
+                        return Lookup::Missing {
+                            span: p1.span,
+                            msg: format!("tidak ada elemen tingkat atas `{}`", p1.name),
+                        };
+                    }
+                }
             }
-            Err((span, msg)) => {
-                self.error("E020", span, msg);
+            PathStart::Relative => {
+                let p1 = &path.segments[0];
+                let mut s = scope;
+                let (found, found_scope) = loop {
+                    if let Some(c) = self.child_any(s, env, &p1.name) {
+                        break (c, s);
+                    }
+                    match self.outer(s, env) {
+                        Some(o) => s = o,
+                        None => {
+                            let msg = format!(
+                                "`{}` tidak ditemukan dari {} sampai tingkat atas",
+                                p1.name,
+                                self.scope_name(scope)
+                            );
+                            return Lookup::Missing { span: p1.span, msg };
+                        }
+                    }
+                };
+                let mut o = found_scope;
+                while let Some(next) = self.outer(o, env) {
+                    if let Some(other) = self.child_any(next, env, &p1.name)
+                        && self.live(other)
+                    {
+                        let msg = format!(
+                            "`{}` bisa berarti `{}` atau `{}`; tulis path dari scope yang dimaksud, pakai `this`, atau path absolut `::`",
+                            p1.name, self.nodes[found].path, self.nodes[other].path
+                        );
+                        return Lookup::Shadowed { span: p1.span, msg };
+                    }
+                    o = next;
+                }
+                (found, &path.segments[1..])
+            }
+        };
+        for seg in rest {
+            match self.child_any(Some(cur), env, &seg.name) {
+                Some(c) => cur = c,
+                None => {
+                    let msg = format!("`{}` tidak punya anak `{}`", self.nodes[cur].path, seg.name);
+                    return Lookup::Missing { span: seg.span, msg };
+                }
+            }
+        }
+        if self.live(cur) {
+            Lookup::Found(cur)
+        } else {
+            Lookup::Removed(cur)
+        }
+    }
+
+    /// Path yang segmen pertamanya id environment.
+    pub(crate) fn lookup_env_path(&self, path: &Path) -> Lookup {
+        let p1 = &path.segments[0];
+        let Some(mut cur) = self.child_any(None, true, &p1.name) else {
+            return Lookup::Missing {
+                span: p1.span,
+                msg: format!("tidak ada environment `{}`", p1.name),
+            };
+        };
+        for seg in &path.segments[1..] {
+            match self.child_any(Some(cur), true, &seg.name) {
+                Some(c) => cur = c,
+                None => {
+                    let msg = format!("`{}` tidak punya anak `{}`", self.nodes[cur].path, seg.name);
+                    return Lookup::Missing { span: seg.span, msg };
+                }
+            }
+        }
+        if self.live(cur) {
+            Lookup::Found(cur)
+        } else {
+            Lookup::Removed(cur)
+        }
+    }
+
+    pub(crate) fn report_lookup(&mut self, lookup: Lookup) {
+        match lookup {
+            Lookup::Found(_) => {}
+            Lookup::Removed(i) => {
+                let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path);
+                let span = self.nodes[i].id.span;
+                // Laporan menunjuk rujukannya, bukan elemen yang dihapus; pemanggil yang punya span rujukan
+                // memakai [`Analyzer::resolve`].
+                self.error("E208", span, msg);
+            }
+            Lookup::Missing { span, msg } => self.error("E208", span, msg),
+            Lookup::Shadowed { span, msg } => self.error("E209", span, msg),
+            Lookup::This { span, msg } => self.error("E210", span, msg),
+        }
+    }
+
+    /// Resolve dan laporkan kegagalannya.
+    pub(crate) fn resolve(&mut self, scope: Option<usize>, path: &Path) -> Option<usize> {
+        match self.lookup(scope, path) {
+            Lookup::Found(i) => {
+                self.refs.push((path.span, i));
+                Some(i)
+            }
+            Lookup::Removed(i) => {
+                let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path);
+                self.error("E208", path.span, msg);
                 None
             }
-        }
-    }
-
-    pub(super) fn check_this(&mut self, path: &Path, scope: Option<usize>) -> bool {
-        for (i, segment) in path.segments.iter().enumerate() {
-            if segment.name != "this" {
-                continue;
-            }
-            if path.absolute || i != 0 {
-                self.error("E024", segment.span, "`this` hanya boleh di awal path tanpa `::`");
-                return false;
-            }
-            if scope.is_none() {
-                self.error(
-                    "E024",
-                    segment.span,
-                    "`this` hanya boleh dipakai di dalam blok elemen atau `extend`",
-                );
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Cari elemen tanpa mencatat diagnostik. Elemen yang sudah dihapus tetap ditemukan;
-    /// pemanggil yang memutuskan apa artinya.
-    pub(super) fn lookup(&self, path: &Path, scope: Option<usize>) -> Result<Found, (Span, String)> {
-        let first = &path.segments[0];
-        let start = if path.starts_with_this() {
-            scope.map(|n| (n, None))
-        } else if path.absolute {
-            self.roots.get(&first.name).map(|&n| (n, None))
-        } else {
-            let mut s = scope;
-            loop {
-                if let Some(&n) = self.children_of(s).get(&first.name) {
-                    break Some((n, s));
-                }
-                match s {
-                    Some(n) => s = self.nodes[n].parent,
-                    None => break None,
-                }
-            }
-        };
-        let Some((first_node, found_in)) = start else {
-            let msg = if path.absolute {
-                format!("tidak ada elemen top-level bernama `{}`", first.name)
-            } else {
-                format!("`{}` tidak ditemukan di scope ini maupun scope di atasnya", first.name)
-            };
-            return Err((first.span, msg));
-        };
-        let mut cur = first_node;
-        for seg in &path.segments[1..] {
-            match self.nodes[cur].children.get(&seg.name) {
-                Some(&next) => cur = next,
-                None => {
-                    let msg = format!("`{}` tidak punya anak bernama `{}`", self.nodes[cur].path, seg.name);
-                    return Err((seg.span, msg));
-                }
-            }
-        }
-        Ok(Found {
-            node: cur,
-            first: first_node,
-            found_in,
-        })
-    }
-
-    /// W011: nama yang ditemukan di scope dalam menutupi nama yang sama di scope luar.
-    pub(super) fn check_shadowing(&mut self, first: &Ident, found_in: Option<usize>, found: usize) {
-        let Some(mut s) = found_in else { return };
-        loop {
-            let outer = self.nodes[s].parent;
-            if let Some(&shadowed) = self.children_of(outer).get(&first.name) {
-                let msg = format!(
-                    "`{}` di sini merujuk ke `{}` dan menutupi `{}`; pakai `::{}` kalau maksudnya yang itu",
-                    first.name, self.nodes[found].path, self.nodes[shadowed].path, self.nodes[shadowed].path
-                );
-                self.warning("W011", first.span, msg);
-                return;
-            }
-            match outer {
-                Some(o) => s = o,
-                None => return,
+            other => {
+                self.report_lookup(other);
+                None
             }
         }
     }

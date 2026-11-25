@@ -108,11 +108,15 @@ fn reply(v: &Value) -> (bool, String) {
     }
 }
 
+const MAIN: &str = "dim \"0.6\";\n\nimport \"lain.dim\";\n\nperson a \"A\" { description \"Orang.\"; }\n";
+const LAIN: &str = "dim \"0.6\";\n\nsystem b \"B\" { description \"Sistem.\"; }\n";
+
 fn local_fixture() -> Disk {
     let mut disk = Disk::default();
     disk.dirs.insert("app:/data/proyek".into());
-    disk.put("app:/data/proyek/main.dim", "import \"lain.dim\";\nperson a \"A\";\n");
-    disk.put("app:/data/proyek/lain.dim", "system b \"B\";\n");
+    disk.put("app:/data/proyek/dim.config", "dim \"0.6\";\n");
+    disk.put("app:/data/proyek/main.dim", MAIN);
+    disk.put("app:/data/proyek/lain.dim", LAIN);
     disk.put("app:/data/proyek/catatan.txt", "bukan dim");
     disk
 }
@@ -132,7 +136,8 @@ fn a_new_local_project_starts_with_the_example() {
     let p = project_for_tests(&src);
     assert_eq!(p.kind, Kind::Local);
     assert_eq!(p.entry, "main.dim");
-    assert_eq!(p.files.len(), 4);
+    assert_eq!(p.files.len(), 5);
+    assert!(disk.files.contains_key("app:/data/proyek/dim.config"));
     assert!(disk.files.contains_key("app:/data/proyek/to-be.dim"));
     assert!(!p.unsaved());
 
@@ -162,22 +167,22 @@ fn rename_delete_and_undo_reach_the_disk() {
     let (ok, message) = reply(&ask(&mut src, &mut disk, "renameFile", &[s("lain.dim"), s("toko")]));
     assert!(ok, "{message}");
     assert!(!disk.files.contains_key("app:/data/proyek/lain.dim"));
-    assert_eq!(disk.files["app:/data/proyek/toko.dim"].0, "system b \"B\";\n");
+    assert_eq!(disk.files["app:/data/proyek/toko.dim"].0, LAIN);
     assert!(disk.files["app:/data/proyek/main.dim"]
         .0
-        .starts_with("import \"toko.dim\";"));
+        .contains("\nimport \"toko.dim\";\n"));
 
     let (ok, _) = reply(&ask(&mut src, &mut disk, "deleteFile", &[s("toko.dim")]));
     assert!(ok);
     assert!(!disk.files.contains_key("app:/data/proyek/toko.dim"));
-    assert_eq!(disk.files["app:/data/proyek/main.dim"].0, "person a \"A\";\n");
+    assert!(!disk.files["app:/data/proyek/main.dim"].0.contains("import"));
 
     let (ok, _) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
     assert!(ok);
-    assert_eq!(disk.files["app:/data/proyek/toko.dim"].0, "system b \"B\";\n");
+    assert_eq!(disk.files["app:/data/proyek/toko.dim"].0, LAIN);
     assert!(disk.files["app:/data/proyek/main.dim"]
         .0
-        .starts_with("import \"toko.dim\";"));
+        .contains("\nimport \"toko.dim\";\n"));
 
     let (ok, message) = reply(&ask(&mut src, &mut disk, "deleteFile", &[s("main.dim")]));
     assert!(!ok && message.contains("main file"), "{message}");
@@ -188,7 +193,7 @@ fn a_map_edit_preserves_invalid_typing_and_is_undoable() {
     let (mut src, mut disk) = (DimEditor::default(), local_fixture());
     ask(&mut src, &mut disk, "load", &[]);
     let edit = |src: &mut DimEditor, disk: &mut Disk, op: &str, a: &str, b: &str, c: &str| {
-        reply(&ask(src, disk, "editMap", &[s(op), s(a), s(b), s(c)]))
+        reply(&ask(src, disk, "editMap", &[s(op), s(a), s(b), s(c), s("")]))
     };
 
     // An edit writes through to local storage.
@@ -196,7 +201,11 @@ fn a_map_edit_preserves_invalid_typing_and_is_undoable() {
     assert!(ok, "{focus}");
     assert_eq!(focus, "b.gudang");
     let p = project_for_tests(&src);
-    assert!(p.files["lain.dim"].text.contains("container gudang \"Gudang\";"));
+    assert!(
+        p.files["lain.dim"].text.contains("container gudang \"Gudang\""),
+        "{}",
+        p.files["lain.dim"].text
+    );
     assert_eq!(disk.files["app:/data/proyek/lain.dim"].0, p.files["lain.dim"].text);
 
     // A wrong edit is refused, and says why.
@@ -209,15 +218,12 @@ fn a_map_edit_preserves_invalid_typing_and_is_undoable() {
         &mut src,
         &mut disk,
         "putText",
-        &[
-            s("main.dim"),
-            s("import \"lain.dim\";\nperson a \"A\";\nsystem rusak {\n"),
-        ],
+        &[s("main.dim"), s(&format!("{MAIN}system rusak {{\n"))],
     );
     let (ok, message) = edit(&mut src, &mut disk, "rename", "b", "Toko", "");
     assert!(ok, "{message}");
     let p = project_for_tests(&src);
-    assert!(p.files["lain.dim"].text.starts_with("system b \"Toko\""));
+    assert!(p.files["lain.dim"].text.contains("system b \"Toko\""));
     assert!(p.files["main.dim"].text.ends_with("system rusak {\n"));
 
     // Undo and redo both write through to local storage.
@@ -225,12 +231,12 @@ fn a_map_edit_preserves_invalid_typing_and_is_undoable() {
     assert!(ok, "{message}");
     assert!(project_for_tests(&src).files["lain.dim"]
         .text
-        .starts_with("system b \"B\" {"));
+        .contains("system b \"B\" {"));
     let (ok, _) = reply(&ask(&mut src, &mut disk, "redoLast", &[]));
     assert!(ok);
     assert!(project_for_tests(&src).files["lain.dim"]
         .text
-        .starts_with("system b \"Toko\""));
+        .contains("system b \"Toko\""));
     assert_eq!(
         disk.files["app:/data/proyek/lain.dim"].0,
         project_for_tests(&src).files["lain.dim"].text
@@ -245,7 +251,7 @@ fn a_map_edit_in_the_local_project_is_written_at_once() {
         &mut src,
         &mut disk,
         "editMap",
-        &[s("delete"), s("shop.reports"), s(""), s("")],
+        &[s("delete"), s("shop.reports"), s(""), s(""), s("")],
     ));
     assert!(ok, "{focus}");
     let shop = &disk.files[&format!("{LOCAL_ROOT}/shop.dim")].0;
@@ -258,14 +264,40 @@ fn a_map_edit_in_the_local_project_is_written_at_once() {
 }
 
 #[test]
-fn a_type_rename_updates_two_files_and_one_undo_restores_both() {
-    let main =
-        "dim \"0.5\";\nimport \"types.dim\";\nextend shop.api.orders { code find { returns \"Option<Order>\"; } }\n";
-    let types = "system shop { container api { component orders { code order \"Order\" { form struct } } } }\n";
+fn moving_a_type_updates_two_files_and_one_undo_restores_both() {
+    let types = r#"dim "0.6";
+
+system shop "Shop" {
+  description "Toko.";
+
+  container api "API" {
+    description "API.";
+    role service;
+    paradigm procedural;
+
+    component orders "Orders" {
+      description "Pesanan.";
+
+      record order "Order" { description "Satu pesanan."; }
+    }
+
+    component billing "Billing" { description "Tagihan."; }
+  }
+}
+"#;
+    let main = r#"dim "0.6";
+
+import "types.dim";
+
+extend shop.api.billing {
+  function charge "charge()" { description "Tagih pesanan."; param order: shop.api.orders.order; }
+}
+"#;
     let (mut src, mut disk) = (DimEditor::default(), Disk::default());
     disk.dirs.insert(LOCAL_ROOT.into());
     let main_path = format!("{LOCAL_ROOT}/main.dim");
     let type_path = format!("{LOCAL_ROOT}/types.dim");
+    disk.put(&format!("{LOCAL_ROOT}/dim.config"), "dim \"0.6\";\n");
     disk.put(&main_path, main);
     disk.put(&type_path, types);
     ask(&mut src, &mut disk, "load", &[]);
@@ -273,14 +305,66 @@ fn a_type_rename_updates_two_files_and_one_undo_restores_both() {
         &mut src,
         &mut disk,
         "editMap",
-        &[s("rename"), s("shop.api.orders.order"), s("Purchase"), s("")],
+        &[
+            s("move"),
+            s("shop.api.orders.order"),
+            s("shop.api.billing"),
+            s(""),
+            s(""),
+        ],
     ));
     assert!(ok, "{reason}");
-    assert!(disk.files[&type_path].0.contains("\"Purchase\""));
-    assert!(disk.files[&main_path].0.contains("Option<Purchase>"));
+    assert_eq!(reason, "shop.api.billing.order");
+    assert!(
+        !disk.files[&main_path].0.contains("orders.order"),
+        "{}",
+        disk.files[&main_path].0
+    );
+    assert_ne!(disk.files[&type_path].0, types);
 
     let (ok, reason) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
     assert!(ok, "{reason}");
     assert_eq!(disk.files[&main_path].0, main);
     assert_eq!(disk.files[&type_path].0, types);
+}
+
+#[test]
+fn an_arrow_takes_an_operation_the_language_allows() {
+    let (mut src, mut disk) = (DimEditor::default(), local_fixture());
+    ask(&mut src, &mut disk, "load", &[]);
+    // Compile once, so the operations come from a valid model.
+    let main = project_for_tests(&src).files["main.dim"].text.clone();
+    src.query(
+        "compile",
+        &[
+            s("main.dim"),
+            s(&main),
+            Value::Number(1.0),
+            s(""),
+            Value::Number(0.0),
+            s("en"),
+        ],
+    )
+    .unwrap();
+    let ops = src.query("relationOps", &[s("a"), s("b"), Value::Number(0.0)]).unwrap();
+    let Value::List(ops) = ops else { panic!("{ops:?}") };
+    let ops: Vec<&str> = ops.iter().filter_map(Value::as_str).collect();
+    assert_eq!(ops, ["use"]);
+
+    let (ok, message) = reply(&ask(
+        &mut src,
+        &mut disk,
+        "editMap",
+        &[s("relate"), s("a"), s("b"), s("write"), s("")],
+    ));
+    assert!(!ok, "{message}");
+    let (ok, message) = reply(&ask(
+        &mut src,
+        &mut disk,
+        "editMap",
+        &[s("relate"), s("a"), s("b"), s("use"), s("Belanja")],
+    ));
+    assert!(ok, "{message}");
+    let main = &disk.files["app:/data/proyek/main.dim"].0;
+    assert!(main.contains("-> ::b \"Belanja\" { op use; }"), "{main}");
 }

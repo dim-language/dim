@@ -1,19 +1,18 @@
 //! SDK Rust untuk `dim`: parser dan analyzer bahasa, plus peta zoom (`map`) dan edit lewat peta (`edit`).
-//! Spesifikasi: `docs/src/content/docs/referensi/spesifikasi.md`.
+//! Spesifikasi: `docs/src/content/docs/referensi/spesifikasi.md` (v0.6).
 //!
 //! Semua logika dan teks untuk pengguna ada di sini. Binding lain (WASM di `dim-web`, `@dim/sdk` untuk
 //! TypeScript) hanya membungkus crate ini.
 
 pub mod analyze;
 pub mod ast;
-pub mod code;
 pub mod diag;
 #[cfg(feature = "edit")]
 pub mod edit;
 pub mod format;
-pub mod http;
 pub mod i18n;
 pub mod lexer;
+pub mod literal;
 pub mod load;
 #[cfg(feature = "map")]
 pub mod map;
@@ -21,27 +20,28 @@ pub mod model;
 pub mod parser;
 pub mod vocab;
 
-use diag::{Diagnostic, SourceFile, Span};
+use diag::{Diagnostic, SourceFile};
 use load::{Loader, MemLoader};
 use model::Model;
 
 pub struct Output {
-    /// `None` kalau ada minimal satu error.
+    /// `None` kalau ada minimal satu error (SPEC §15).
     pub model: Option<Model>,
-    /// Error dan warning, diurutkan berdasarkan posisi di sumber.
+    /// Diagnostik, diurutkan berdasarkan file dan posisi.
     pub diagnostics: Vec<Diagnostic>,
+    /// File utama di indeks 0, lalu file lain sesuai urutan dimuat (termasuk `dim.config`).
     pub files: Vec<SourceFile>,
-    /// Occurrences of resolved type names in explicitly written type strings.
-    pub type_references: Vec<TypeReference>,
+    /// Setiap path elemen di sumber yang berhasil di-resolve, urut per file dan posisi. Dipakai edit lewat
+    /// peta untuk menulis ulang rujukan saat elemen dipindah.
+    pub references: Vec<Reference>,
 }
 
+/// Satu path elemen di sumber (ujung relasi, tipe, `extend`, `deploy`, ...) dan path penuh elemen yang
+/// ditunjuknya.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TypeReference {
+pub struct Reference {
+    pub span: diag::Span,
     pub target: String,
-    /// Element with the type attribute, or `None` for relation data.
-    pub owner: Option<String>,
-    /// The byte range of the individual name, excluding the string delimiters.
-    pub span: Span,
 }
 
 impl Output {
@@ -59,24 +59,24 @@ impl Output {
     }
 }
 
-/// Lex, parse, dan analisis satu file `.dim` tanpa akses ke file lain (`import` akan gagal dengan E040).
-/// `name` dipakai di `span.file` dan pesan diagnostik.
+/// Compile satu file tanpa akses ke file lain. Karena `dim.config` tidak bisa dibaca, hasilnya selalu E101;
+/// pakai [`compile_with`] untuk proyek sungguhan.
 pub fn compile(name: &str, text: &str) -> Output {
     compile_with(name, text, &MemLoader::default())
 }
 
-/// Seperti [`compile`], tapi file yang di-`import` atau di-`amends` dibaca lewat `loader`.
-/// Path import di-resolve relatif terhadap file pengimpornya, dimulai dari `name`.
+/// Compile proyek dengan file utama `name`. `dim.config` di folder file utama, dan file yang di-`import` atau
+/// di-`amends`, dibaca lewat `loader` (path relatif terhadap folder file utama).
 pub fn compile_with(name: &str, text: &str, loader: &dyn Loader) -> Output {
     let mut files = vec![SourceFile::new(name, text)];
     let mut diagnostics = Vec::new();
-    let units = load::load_all(&mut files, loader, &mut diagnostics);
-    let (model, type_references) = analyze::analyze_with_references(&units, &files, &mut diagnostics);
+    let project = load::load_project(&mut files, loader, &mut diagnostics);
+    let (model, references) = analyze::analyze(&project, &files, &mut diagnostics);
     diagnostics.sort_by_key(|d| (d.span.file, d.span.start));
     Output {
         model,
         diagnostics,
         files,
-        type_references,
+        references,
     }
 }

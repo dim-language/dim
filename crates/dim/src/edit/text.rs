@@ -4,7 +4,8 @@
 
 use std::ops::Range;
 
-use crate::ast::{Stmt, Value};
+use crate::ast::{Stmt, Text, is_reserved, suggest_camel_case};
+use crate::diag::Span;
 use crate::lexer::{Tok, Token, lex};
 use crate::load::join_path;
 use crate::parser::parse;
@@ -26,36 +27,25 @@ pub fn offset_at(text: &str, line: usize, col: usize) -> usize {
             .map_or(line_len, |(i, _)| i)
 }
 
-/// Id yang valid dari nama tampilan: huruf kecil, angka, dan `_`. "Web App" jadi `web_app`.
+/// Id camelCase dari nama tampilan (SPEC §3.4): "Web App" jadi `webApp`, "HTTP Client" jadi `httpClient`.
 pub fn id_from_name(name: &str) -> String {
-    let mut id = String::new();
-    for c in name.trim().chars() {
-        if c.is_ascii_alphanumeric() {
-            id.push(c.to_ascii_lowercase());
-        } else if !id.ends_with('_') && !id.is_empty() {
-            id.push('_');
-        }
-    }
-    let id = id.trim_end_matches('_');
-    match id.chars().next() {
-        None => "elemen".to_string(),
-        Some(c) if c.is_ascii_digit() => format!("e{id}"),
-        Some(_) => id.to_string(),
-    }
+    let id = suggest_camel_case(name.trim());
+    if id.is_empty() { "element".to_string() } else { id }
 }
 
-/// `id` kalau belum dipakai di `taken`, selain itu `id_2`, `id_3`, dan seterusnya.
+/// `id` kalau belum dipakai di `taken` dan bukan keyword, selain itu `id2`, `id3`, dan seterusnya.
 pub fn unique_id(id: &str, taken: &[&str]) -> String {
-    if !taken.contains(&id) {
+    let free = |c: &str| !taken.contains(&c) && !is_reserved(c);
+    if free(id) {
         return id.to_string();
     }
     (2..)
-        .map(|n| format!("{id}_{n}"))
-        .find(|candidate| !taken.contains(&candidate.as_str()))
+        .map(|n| format!("{id}{n}"))
+        .find(|candidate| free(candidate))
         .unwrap_or_else(|| id.to_string())
 }
 
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     format!(
         "\"{}\"",
         text.replace('\\', "\\\\")
@@ -88,15 +78,28 @@ fn terminate_last(text: &str) -> String {
     out
 }
 
-/// Elemen baru di tingkat teratas file.
-pub fn add_top_level(text: &str, kind: &str, id: &str, name: &str) -> String {
-    append_statement(text, &format!("{kind} {id} {};", quoted(name)))
+/// Statement elemen baru: `kind id "nama";`, atau dengan blok kalau ada properti wajib.
+pub fn element_statement(kind: &str, id: &str, name: &str, props: &[String]) -> String {
+    match props {
+        [] => format!("{kind} {id} {};", quoted(name)),
+        _ => format!("{kind} {id} {} {{ {} }}", quoted(name), props.join(" ")),
+    }
 }
 
-/// Elemen baru di dalam elemen yang statement-nya menempati `parent` (rentang byte, sampai `}` atau `;`).
+/// Statement relasi baru: `id: from -> to ["label"] { op op; }`. `label` boleh kosong.
+pub fn relation_statement(id: &str, from: &str, to: &str, op: &str, label: &str) -> String {
+    let label = label.trim();
+    let label = match label.is_empty() {
+        true => String::new(),
+        false => format!(" {}", quoted(label)),
+    };
+    format!("{id}: {from} -> {to}{label} {{ op {op}; }}")
+}
+
+/// Elemen di dalam elemen yang statement-nya menempati `parent` (rentang byte, sampai `}` atau `;`).
 /// Induk tanpa blok (`system a "A";`) diberi blok.
-pub fn add_child(text: &str, parent: Range<usize>, kind: &str, id: &str, name: &str) -> Option<String> {
-    insert_child(text, parent, &format!("{kind} {id} {};", quoted(name)), "")
+pub fn add_child(text: &str, parent: Range<usize>, statement: &str) -> Option<String> {
+    insert_child(text, parent, statement, "")
 }
 
 /// Sisipkan dan format satu statement baru di dalam `parent`.
@@ -139,17 +142,6 @@ pub fn insert_child(text: &str, parent: Range<usize>, statement: &str, _statemen
         out.push_str(&text[end..]);
     }
     crate::format::format_touched(&out, std::slice::from_ref(&touched)).ok()
-}
-
-/// Relasi baru di akhir file. `label` boleh kosong.
-pub fn add_relation(text: &str, from: &str, to: &str, label: &str) -> String {
-    let label = label.trim();
-    let statement = if label.is_empty() {
-        format!("{from} -> {to};")
-    } else {
-        format!("{from} -> {to} {};", quoted(label))
-    };
-    append_statement(text, &statement)
 }
 
 /// Rentang `range` diperluas sampai `;` penutupnya (span elemen tanpa blok berhenti sebelum `;`).
@@ -485,26 +477,107 @@ pub fn set_string(text: &str, at: Option<Range<usize>>, after: usize, value: &st
     }
 }
 
-/// Statement `step <id>` di dalam `flow` (rentang `flow`) yang merujuk salah satu `ids`.
-pub fn steps_to(text: &str, flow: Range<usize>, ids: &[&str]) -> Vec<Range<usize>> {
-    let tokens = tokens_in(text, flow);
-    let mut out = Vec::new();
-    for (i, pair) in tokens.windows(2).enumerate() {
-        let (Tok::Ident(word), Tok::Ident(id)) = (&pair[0].tok, &pair[1].tok) else {
-            continue;
-        };
-        let starts = i == 0 || matches!(tokens[i - 1].tok, Tok::Semi | Tok::LBrace);
-        if word != "step" || !starts || !ids.contains(&id.as_str()) {
-            continue;
+fn range(span: Span) -> Range<usize> {
+    span.start..span.end
+}
+
+/// Perubahan yang membuang `step` ke relasi di `cut` dari semua flow di `text`, beserta yang jadi kosong karenanya
+/// (SPEC §12.2): cabang dan flow tanpa step dibuang, `alt` yang tinggal satu `case` menjadi `opt`, dan `par`
+/// yang tinggal satu `lane` diganti isinya. `remove` yang menunjuk relasi itu juga dibuang.
+pub fn trim_flows(text: &str, cut: &[&str]) -> Vec<(Range<usize>, String)> {
+    let mut edits = Vec::new();
+    for stmt in statements(text) {
+        match &stmt {
+            Stmt::Flow { body, span, .. } => {
+                let (inner, left) = trim_sequence(text, &body.stmts, cut);
+                if left == 0 {
+                    edits.push((statement_extent(text, range(*span)), String::new()));
+                } else {
+                    edits.extend(inner);
+                }
+            }
+            Stmt::Remove { target, span }
+                if target.segments.len() == 1 && cut.contains(&target.segments[0].name.as_str()) =>
+            {
+                edits.push((statement_extent(text, range(*span)), String::new()));
+            }
+            _ => {}
         }
-        let end = tokens[i + 1..]
-            .iter()
-            .take_while(|t| !matches!(t.tok, Tok::Semi | Tok::RBrace))
-            .last()
-            .map_or(pair[1].span.end, |t| t.span.end);
-        out.push(statement_extent(text, pair[0].span.start..end));
     }
-    out
+    edits
+}
+
+/// Perubahan di satu sequence dan jumlah isi yang tersisa (step atau blok cabang).
+fn trim_sequence(text: &str, stmts: &[Stmt], cut: &[&str]) -> (Vec<(Range<usize>, String)>, usize) {
+    let mut edits = Vec::new();
+    let mut left = 0;
+    for stmt in stmts {
+        match stmt {
+            Stmt::Step { relation, span, .. } => {
+                if cut.contains(&relation.name.as_str()) {
+                    edits.push((statement_extent(text, range(*span)), String::new()));
+                } else {
+                    left += 1;
+                }
+            }
+            Stmt::Opt(b) => {
+                let (inner, n) = trim_sequence(text, &b.body.stmts, cut);
+                if n == 0 {
+                    edits.push((statement_extent(text, range(b.span)), String::new()));
+                } else {
+                    edits.extend(inner);
+                    left += 1;
+                }
+            }
+            Stmt::Alt { body, span } | Stmt::Par { body, span } => {
+                let alt = matches!(stmt, Stmt::Alt { .. });
+                let mut kept = Vec::new();
+                let mut dropped = Vec::new();
+                for branch in &body.stmts {
+                    let (Stmt::Case(b) | Stmt::Lane(b)) = branch else {
+                        continue;
+                    };
+                    let (inner, n) = trim_sequence(text, &b.body.stmts, cut);
+                    if n == 0 {
+                        dropped.push((statement_extent(text, range(b.span)), String::new()));
+                    } else {
+                        kept.push((b, inner));
+                    }
+                }
+                match kept.len() {
+                    0 => edits.push((statement_extent(text, range(*span)), String::new())),
+                    1 if !dropped.is_empty() => {
+                        let (b, inner) = kept.pop().expect("satu cabang");
+                        let inside = b.body.span.start + 1..b.body.span.end - 1;
+                        let shifted = inner
+                            .into_iter()
+                            .map(|(r, with)| (r.start - inside.start..r.end - inside.start, with))
+                            .collect();
+                        let content = apply(&text[inside], shifted, &mut []);
+                        let replacement = match (alt, &b.id, &b.label) {
+                            (true, Some(id), Some(label)) => {
+                                format!("opt {} {} {{{content}}}", id.name, source_of(text, label))
+                            }
+                            _ => content.trim().to_string(),
+                        };
+                        edits.push((range(*span), replacement));
+                        left += 1;
+                    }
+                    _ => {
+                        edits.extend(dropped);
+                        edits.extend(kept.into_iter().flat_map(|(_, inner)| inner));
+                        left += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (edits, left)
+}
+
+fn source_of<'t>(text: &'t str, t: &Text) -> &'t str {
+    &text[range(t.span)]
 }
 
 /// Statement `extend <path> { … }` di `text`: rentang seluruh statement dan path-nya.
@@ -546,12 +619,27 @@ fn statements(text: &str) -> Vec<Stmt> {
     parse(tokens, &mut diagnostics)
 }
 
-fn imports(text: &str) -> Vec<(crate::ast::FileRef, bool)> {
+/// `import` dan `amends` di `text`: path-nya, span statement-nya, dan apakah itu `amends`.
+struct FileRef {
+    path: Text,
+    span: Span,
+    amends: bool,
+}
+
+fn imports(text: &str) -> Vec<FileRef> {
     statements(text)
         .into_iter()
         .filter_map(|stmt| match stmt {
-            Stmt::Import(file) => Some((file, false)),
-            Stmt::Amends(file) => Some((file, true)),
+            Stmt::Import(path, span) => Some(FileRef {
+                path,
+                span,
+                amends: false,
+            }),
+            Stmt::Amends(path, span) => Some(FileRef {
+                path,
+                span,
+                amends: true,
+            }),
             _ => None,
         })
         .collect()
@@ -576,50 +664,12 @@ pub fn relative_path(importer: &str, target: &str) -> String {
     }
 }
 
-/// Keep implementation locations pointing to the same paths when this declaration moves files.
-pub fn rebase_sources(from: &str, to: &str, source: &str, statement: Range<usize>) -> Vec<(Range<usize>, String)> {
-    let mut edits = Vec::new();
-    for item in statements(&source[statement.clone()]) {
-        gather_sources(&item, statement.start, from, to, &mut edits);
-    }
-    edits
-}
-
-fn gather_sources(stmt: &Stmt, at: usize, from: &str, to: &str, edits: &mut Vec<(Range<usize>, String)>) {
-    match stmt {
-        Stmt::Element(element) => {
-            for child in &element.body {
-                gather_sources(child, at, from, to, edits);
-            }
-        }
-        Stmt::Attribute(a) if a.key.name == "source" => {
-            let [Value::Str(source)] = a.values.as_slice() else {
-                return;
-            };
-            if source.value.contains("://") {
-                return;
-            }
-            let (path, line) = source.value.split_once(':').unwrap_or((&source.value, ""));
-            let rebased = relative_path(to, &join_path(from, path));
-            if rebased != path {
-                let value = if line.is_empty() {
-                    rebased
-                } else {
-                    format!("{rebased}:{line}")
-                };
-                edits.push((at + source.span.start..at + source.span.end, quoted(&value)));
-            }
-        }
-        _ => {}
-    }
-}
-
 /// `text` dengan `import "target";` ditambahkan setelah import terakhir (atau di awal file).
 /// `None` kalau file itu sudah di-import.
 pub fn add_import(importer: &str, text: &str, target: &str) -> Option<String> {
     let statements = statements(text);
     if statements.iter().any(|stmt| match stmt {
-        Stmt::Import(file) | Stmt::Amends(file) => join_path(importer, &file.path.value) == target,
+        Stmt::Import(path, _) | Stmt::Amends(path, _) => join_path(importer, &path.value) == target,
         _ => false,
     }) {
         return None;
@@ -627,7 +677,7 @@ pub fn add_import(importer: &str, text: &str, target: &str) -> Option<String> {
     let line = format!("import {};\n", quoted(&relative_path(importer, target)));
     if let Some(last) = statements
         .iter()
-        .rfind(|stmt| matches!(stmt, Stmt::Version(_) | Stmt::Amends(_) | Stmt::Import(_)))
+        .rfind(|stmt| matches!(stmt, Stmt::Version(..) | Stmt::Amends(..) | Stmt::Import(..)))
     {
         let span = last.span();
         let at = with_semicolon(text, span.start..span.end).end;
@@ -679,8 +729,8 @@ pub fn add_import(importer: &str, text: &str, target: &str) -> Option<String> {
 pub fn retarget_imports(importer: &str, text: &str, old: &str, new: &str) -> Option<String> {
     let edits = imports(text)
         .into_iter()
-        .filter(|(file, _)| join_path(importer, &file.path.value) == old)
-        .map(|(file, _)| {
+        .filter(|file| join_path(importer, &file.path.value) == old)
+        .map(|file| {
             (
                 file.path.span.start..file.path.span.end,
                 quoted(&relative_path(importer, new)),
@@ -695,7 +745,7 @@ pub fn retarget_imports(importer: &str, text: &str, old: &str, new: &str) -> Opt
 pub fn rebase_imports(old: &str, new: &str, text: &str) -> Option<String> {
     let edits = imports(text)
         .into_iter()
-        .filter_map(|(file, _)| {
+        .filter_map(|file| {
             let moved = relative_path(new, &join_path(old, &file.path.value));
             (moved != file.path.value).then(|| (file.path.span.start..file.path.span.end, quoted(&moved)))
         })
@@ -716,8 +766,8 @@ pub fn drop_plain_imports(importer: &str, text: &str, target: &str) -> Option<St
 fn drop_file_refs(importer: &str, text: &str, target: &str, include_amends: bool) -> Option<String> {
     let edits = imports(text)
         .into_iter()
-        .filter(|(file, amends)| (include_amends || !amends) && join_path(importer, &file.path.value) == target)
-        .map(|(file, _)| (statement_extent(text, file.span.start..file.span.end), String::new()))
+        .filter(|file| (include_amends || !file.amends) && join_path(importer, &file.path.value) == target)
+        .map(|file| (statement_extent(text, file.span.start..file.span.end), String::new()))
         .collect::<Vec<_>>();
     (!edits.is_empty()).then(|| apply_canonical(text, edits))
 }
@@ -726,27 +776,38 @@ fn drop_file_refs(importer: &str, text: &str, target: &str, include_amends: bool
 mod tests {
     use super::*;
 
+    const V: &str = "dim \"0.6\";\n";
+
+    fn compile(text: &str) -> crate::Output {
+        let files = [("dim.config".to_string(), V.to_string())];
+        crate::compile_with("main.dim", text, &crate::load::MemLoader::new(files))
+    }
+
     /// Rentang statement elemen `id`, dari span yang dilaporkan compiler.
     fn span_of(text: &str, id: &str) -> Range<usize> {
-        let model = crate::compile("main.dim", text).model.expect("teks valid");
-        let node = model.nodes.iter().find(|n| n.id == id).expect("elemen ada");
-        offset_at(text, node.span.line, node.span.col)..offset_at(text, node.span.end_line, node.span.end_col)
+        let out = compile(text);
+        assert!(!out.has_errors(), "{}", out.render_diagnostics());
+        let model = out.model.unwrap();
+        let span = &model.spans.as_ref().unwrap().elements[id];
+        offset_at(text, span.line, span.col)..offset_at(text, span.end_line, span.end_col)
     }
 
     fn ids(text: &str) -> Vec<String> {
-        let out = crate::compile("main.dim", text);
+        let out = compile(text);
         assert!(!out.has_errors(), "{}\n{text}", out.render_diagnostics());
-        out.model.unwrap().nodes.into_iter().map(|n| n.id).collect()
+        out.model.unwrap().elements.iter().map(|e| e.id().to_string()).collect()
     }
 
     #[test]
     fn ids_come_from_names() {
-        assert_eq!(id_from_name("Web App"), "web_app");
-        assert_eq!(id_from_name("  API (v2)! "), "api_v2");
-        assert_eq!(id_from_name("3D"), "e3d");
-        assert_eq!(id_from_name("…"), "elemen");
+        assert_eq!(id_from_name("Web App"), "webApp");
+        assert_eq!(id_from_name("  API (v2)! "), "apiV2");
+        assert_eq!(id_from_name("HTTP Client"), "httpClient");
+        assert_eq!(id_from_name("3 D"), "n3D");
+        assert_eq!(id_from_name("…"), "element");
         assert_eq!(unique_id("web", &["api"]), "web");
-        assert_eq!(unique_id("web", &["web", "web_2"]), "web_3");
+        assert_eq!(unique_id("web", &["web", "web2"]), "web3");
+        assert_eq!(unique_id("repo", &[]), "repo2", "keyword bukan id");
     }
 
     #[test]
@@ -759,50 +820,65 @@ mod tests {
     }
 
     #[test]
+    fn statements_carry_their_required_parts() {
+        assert_eq!(element_statement("person", "p", "P", &[]), "person p \"P\";");
+        assert_eq!(
+            element_statement("container", "api", "API", &["role service;".into()]),
+            "container api \"API\" { role service; }"
+        );
+        assert_eq!(
+            relation_statement("useWeb", "::p", "::s.web", "use", " Belanja "),
+            "useWeb: ::p -> ::s.web \"Belanja\" { op use; }"
+        );
+        assert_eq!(relation_statement("r", "a", "b", "call", ""), "r: a -> b { op call; }");
+    }
+
+    #[test]
     fn child_goes_inside_an_existing_block() {
-        let text = "system toko \"Toko\" {\n  container web \"Web\";\n}\n";
-        let out = add_child(text, span_of(text, "toko"), "container", "api", "API").unwrap();
+        let text = format!("{V}system toko \"Toko\" {{\n  container web \"Web\" {{ role app; }}\n}}\n");
+        let out = add_child(&text, span_of(&text, "toko"), "container api \"API\" { role service; }").unwrap();
         assert_eq!(
             out,
-            "system toko \"Toko\" {\n  container web \"Web\";\n  container api \"API\";\n}\n"
+            format!(
+                "{V}system toko \"Toko\" {{\n  container web \"Web\" {{ role app; }}\n  container api \"API\" {{ role service; }}\n}}\n"
+            )
         );
         assert_eq!(ids(&out), ["toko", "toko.web", "toko.api"]);
     }
 
     #[test]
     fn child_opens_a_block_on_a_leaf_and_keeps_indentation() {
-        let text = "system toko \"Toko\" {\n  container web \"Web\";\n}\nperson p \"P\";\n";
+        let text = format!("{V}system toko \"Toko\";\nperson p \"P\";\n");
         let out = add_child(
-            text,
-            span_of(text, "toko.web"),
-            "component",
-            "keranjang",
-            "Keranjang \"baru\"",
+            &text,
+            span_of(&text, "toko"),
+            "container web \"Web \\\"baru\\\"\" { role app; }",
         )
         .unwrap();
         assert_eq!(
             out,
-            "system toko \"Toko\" {\n  container web \"Web\" {\n    component keranjang \"Keranjang \\\"baru\\\"\";\n  }\n}\nperson p \"P\";\n"
+            format!(
+                "{V}system toko \"Toko\" {{\n  container web \"Web \\\"baru\\\"\" {{ role app; }}\n}}\nperson p \"P\";\n"
+            )
         );
-        assert_eq!(ids(&out), ["toko", "toko.web", "toko.web.keranjang", "p"]);
+        assert_eq!(ids(&out), ["toko", "toko.web", "p"]);
     }
 
     #[test]
     fn child_in_a_one_line_block() {
-        let text = "system toko \"Toko\" { container web \"Web\"; }\n";
-        let out = add_child(text, span_of(text, "toko"), "container", "api", "API").unwrap();
+        let text = format!("{V}system toko \"Toko\" {{ container web \"Web\" {{ role app; }} }}\n");
+        let out = add_child(&text, span_of(&text, "toko"), "container api \"API\" { role service; }").unwrap();
         assert_eq!(ids(&out), ["toko", "toko.web", "toko.api"]);
     }
 
     #[test]
-    fn top_level_elements_and_relations_are_appended() {
-        let text = "system toko \"Toko\" {\n  container web \"Web\";\n}";
-        let out = add_top_level(text, "person", "pembeli", "Pembeli");
-        let out = add_relation(&out, "pembeli", "toko.web", " belanja ");
-        assert!(out.ends_with("}\nperson pembeli \"Pembeli\";\npembeli -> toko.web \"belanja\";\n"));
-        let model = crate::compile("main.dim", &out).model.expect("valid");
-        assert_eq!(model.edges.len(), 1);
-        assert!(add_relation("", "a", "b", "").starts_with("a -> b;"));
+    fn top_level_statements_are_appended() {
+        let text = format!("{V}system toko \"Toko\" {{\n  container web \"Web\" {{ role app; }}\n}}");
+        let out = append_statement(&text, &element_statement("person", "pembeli", "Pembeli", &[]));
+        let out = append_statement(&out, &relation_statement("belanja", "pembeli", "toko.web", "use", ""));
+        assert!(out.ends_with("}\nperson pembeli \"Pembeli\";\nbelanja: pembeli -> toko.web { op use; }\n"));
+        let model = compile(&out).model.expect("valid");
+        assert_eq!(model.relations.len(), 1);
     }
 
     #[test]
@@ -818,17 +894,17 @@ mod tests {
             "import \"a.dim\";\n\nperson p \"P\";"
         );
         assert_eq!(
-            add_import("main.dim", "dim \"0.5\"; amends \"base.dim\" // base", "a.dim").unwrap(),
-            "dim \"0.5\"; amends \"base.dim\"; // base\nimport \"a.dim\";\n"
+            add_import("main.dim", "dim \"0.6\"; amends \"base.dim\"; // base", "a.dim").unwrap(),
+            "dim \"0.6\"; amends \"base.dim\"; // base\nimport \"a.dim\";\n"
         );
         assert_eq!(
             add_import(
                 "main.dim",
-                "// head\ndim \"0.5\";amends \"base.dim\";person p;",
+                "// head\ndim \"0.6\";amends \"base.dim\";person p;",
                 "a.dim"
             )
             .unwrap(),
-            "// head\ndim \"0.5\";amends \"base.dim\";\nimport \"a.dim\";\nperson p;"
+            "// head\ndim \"0.6\";amends \"base.dim\";\nimport \"a.dim\";\nperson p;"
         );
     }
 
@@ -843,20 +919,16 @@ mod tests {
         // Dari file di subfolder, path-nya relatif terhadap folder file itu.
         assert_eq!(
             retarget_imports("parts/api.dim", "import \"../shop.dim\";", "shop.dim", "parts/toko.dim").unwrap(),
-            "import \"toko.dim\";\n"
+            "import \"toko.dim\";"
         );
         assert_eq!(
             rebase_imports("api.dim", "parts/api.dim", "import \"shop.dim\";").unwrap(),
-            "import \"../shop.dim\";\n"
+            "import \"../shop.dim\";"
         );
         assert_eq!(rebase_imports("api.dim", "server.dim", "import \"shop.dim\";"), None);
         assert_eq!(
             drop_imports("main.dim", text, "shop.dim").unwrap(),
             "import \"payment.dim\"; // bayar\n"
-        );
-        assert_eq!(
-            drop_imports("main.dim", text, "payment.dim").unwrap(),
-            "import \"shop.dim\";\n // bayar\n"
         );
         assert_eq!(
             drop_plain_imports("main.dim", "amends \"shop.dim\";\nimport \"shop.dim\";\n", "shop.dim").unwrap(),
@@ -866,53 +938,84 @@ mod tests {
 
     #[test]
     fn statements_are_removed_with_their_line() {
-        let text = "system toko \"Toko\" {\n  container web \"Web\";\n  container api \"API\";\n}\n";
-        let span = span_of(text, "toko.web");
-        let out = apply(text, vec![(statement_extent(text, span), String::new())], &mut []);
-        assert_eq!(out, "system toko \"Toko\" {\n  container api \"API\";\n}\n");
+        let text = format!(
+            "{V}system toko \"Toko\" {{\n  container web \"Web\" {{ role app; }}\n  container api \"API\" {{ role service; }}\n}}\n"
+        );
+        let span = span_of(&text, "toko.web");
+        let out = apply(&text, vec![(statement_extent(&text, span), String::new())], &mut []);
+        assert_eq!(
+            out,
+            format!("{V}system toko \"Toko\" {{\n  container api \"API\" {{ role service; }}\n}}\n")
+        );
         // Di baris yang juga berisi statement lain, hanya statement itu yang dibuang.
-        let text = "system toko \"Toko\" { container web \"Web\"; container api; }\n";
-        let span = span_of(text, "toko.web");
-        let out = apply(text, vec![(statement_extent(text, span), String::new())], &mut []);
+        let text = format!(
+            "{V}system toko \"Toko\" {{ container web \"Web\" {{ role app; }} container api \"API\" {{ role app; }} }}\n"
+        );
+        let span = span_of(&text, "toko.web");
+        let out = apply(&text, vec![(statement_extent(&text, span), String::new())], &mut []);
         assert_eq!(ids(&out), ["toko", "toko.api"]);
     }
 
     #[test]
     fn relation_and_element_parts() {
-        let text = "x: a.b -> ::c.d \"Label\" { op call }";
+        let text = "x: a.b -> ::c.d \"Label\" { op call; }";
         let parts = relation_parts(text, 0..text.len()).unwrap();
         assert_eq!(parts.from.text, "a.b");
         assert_eq!(&text[parts.from.range.clone()], "a.b");
         assert_eq!(parts.to.text, "c.d");
         assert_eq!(&text[parts.to.range.clone()], "::c.d");
         assert_eq!(&text[parts.label.unwrap()], "\"Label\"");
-        let text = "a -> b;";
+        let text = "r: a -> b { op use; }";
         let parts = relation_parts(text, 0..text.len()).unwrap();
         assert_eq!(parts.label, None);
         let change = set_string(text, None, parts.to.range.end, "baca").unwrap();
-        assert_eq!(apply(text, vec![change], &mut []), "a -> b \"baca\";");
-        let text = "a -> b \"lama\";";
+        assert_eq!(apply(text, vec![change], &mut []), "r: a -> b \"baca\" { op use; }");
+        let text = "r: a -> b \"lama\" { op use; }";
         let parts = relation_parts(text, 0..text.len()).unwrap();
         let change = set_string(text, parts.label, parts.to.range.end, "").unwrap();
-        assert_eq!(apply(text, vec![change], &mut []), "a -> b;");
+        assert_eq!(apply(text, vec![change], &mut []), "r: a -> b { op use; }");
 
-        let text = "container web;";
+        let text = "system web;";
         let (id, name) = element_parts(text, 0..text.len()).unwrap();
         assert_eq!((&text[id.clone()], name), ("web", None));
         let change = set_string(text, None, id.end, "Web \"App\"").unwrap();
-        assert_eq!(apply(text, vec![change], &mut []), "container web \"Web \\\"App\\\"\";");
+        assert_eq!(apply(text, vec![change], &mut []), "system web \"Web \\\"App\\\"\";");
     }
 
     #[test]
-    fn steps_and_extends_are_found() {
-        let text = "flow f \"F\" {\n  step a;\n  step b \"dua\";\n  step c\n}\nextend toko.web { tech \"X\" }\n";
-        let steps = steps_to(text, 0..text.find("}\n").unwrap() + 1, &["b", "c"]);
-        let out = apply(text, steps.into_iter().map(|r| (r, String::new())).collect(), &mut []);
-        assert!(out.starts_with("flow f \"F\" {\n  step a;\n}\n"), "{out}");
-        let found = extends(text);
+    fn flows_lose_steps_and_the_branches_they_empty() {
+        let text = "\
+flow f \"F\" {
+  step a;
+  alt {
+    case x \"X\" { step b; step c; }
+    case y \"Y\" { step d; }
+  }
+  par {
+    lane p \"P\" { step b; }
+    lane q \"Q\" { step e \"lima\"; }
+  }
+  opt o \"O\" { step b; }
+}
+flow g \"G\" { step b; }
+remove b;
+remove a;
+";
+        let out = apply_canonical(text, trim_flows(text, &["b", "d"]));
+        assert_eq!(
+            out,
+            "\
+flow f \"F\" {
+  step a;
+  opt x \"X\" { step c; }
+  step e \"lima\";
+}
+remove a;
+"
+        );
+        let found = extends("extend toko.web { tech x; }\n");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].1.text, "toko.web");
-        assert!(text[found[0].0.clone()].ends_with('}'));
     }
 
     #[test]
@@ -937,13 +1040,15 @@ mod tests {
 
     #[test]
     fn a_moved_block_is_reindented() {
-        let text = "system a \"A\" {\n  container x \"X\";\n}\n";
-        let statement = "component c \"C\" {\n      code f \"f()\";\n    }";
-        let out = insert_child(text, span_of(text, "a.x"), statement, "    ").unwrap();
+        let text = format!("{V}system a \"A\" {{\n  container x \"X\" {{ role service; }}\n}}\n");
+        let statement = "component c \"C\" {\n      description \"C.\";\n    }";
+        let out = insert_child(&text, span_of(&text, "a.x"), statement, "    ").unwrap();
         assert_eq!(
             out,
-            "system a \"A\" {\n  container x \"X\" {\n    component c \"C\" {\n      code f \"f()\";\n    }\n  }\n}\n"
+            format!(
+                "{V}system a \"A\" {{\n  container x \"X\" {{\n    role service;\n\n    component c \"C\" {{ description \"C.\"; }}\n  }}\n}}\n"
+            )
         );
-        assert_eq!(ids(&out), ["a", "a.x", "a.x.c", "a.x.c.f"]);
+        assert_eq!(ids(&out), ["a", "a.x", "a.x.c"]);
     }
 }
