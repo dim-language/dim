@@ -32,6 +32,11 @@ pub struct Localized {
     pub id: String,
 }
 
+/// Pesan dua bahasa: Inggris lalu Indonesia. Dipakai di semua diagnostik compiler.
+pub fn tr(en: impl Into<String>, id: impl Into<String>) -> Localized {
+    Localized::new(en, id)
+}
+
 impl Localized {
     pub fn new(en: impl Into<String>, id: impl Into<String>) -> Self {
         Self {

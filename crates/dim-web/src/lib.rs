@@ -19,7 +19,10 @@ struct WebDiagnostic<'a> {
     file: &'a str,
     severity: &'static str,
     code: &'static str,
+    /// Pesan dalam bahasa Inggris.
     message: &'a str,
+    /// Pesan yang sama dalam bahasa Indonesia.
+    message_id: &'a str,
     line: usize,
     col: usize,
     end_line: usize,
@@ -37,6 +40,7 @@ fn diagnostic<'a>(d: &'a Diagnostic, file: &'a SourceFile) -> WebDiagnostic<'a> 
         },
         code: d.code,
         message: &d.message,
+        message_id: &d.message_id,
         line,
         col,
         end_line,
@@ -63,7 +67,8 @@ struct Compiled<'a> {
 pub fn compile_project(entry: &str, files: &str) -> Result<String, JsError> {
     let files: HashMap<String, String> = from_json(files)?;
     let Some(text) = files.get(entry).cloned() else {
-        let message = format!("file `{entry}` tidak bisa dibaca");
+        let message = format!("can't read file `{entry}`");
+        let message_id = format!("file `{entry}` tidak bisa dibaca");
         return json(Compiled {
             model: None,
             diagnostics: vec![WebDiagnostic {
@@ -71,6 +76,7 @@ pub fn compile_project(entry: &str, files: &str) -> Result<String, JsError> {
                 severity: "error",
                 code: "E601",
                 message: &message,
+                message_id: &message_id,
                 line: 1,
                 col: 1,
                 end_line: 1,

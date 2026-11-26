@@ -1,5 +1,6 @@
 //! Deployment (SPEC §13): environment, node, infra, `deploy`, `omit`, dan relasi infra.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use super::Analyzer;
@@ -25,7 +26,11 @@ impl Analyzer<'_> {
         match lookup {
             Lookup::Found(c) if self.kind(c) == Kind::Container => {
                 if self.is_external(c) {
-                    let msg = format!("`{}` eksternal, jadi tidak di-deploy atau di-omit", self.nodes[c].path);
+                    let shown = &self.nodes[c].path;
+                    let msg = tr(
+                        format!("`{shown}` is external, so it isn't deployed or omitted"),
+                        format!("`{shown}` eksternal, jadi tidak di-deploy atau di-omit"),
+                    );
                     self.error("E701", path.span, msg);
                     Target::Failed
                 } else {
@@ -33,17 +38,21 @@ impl Analyzer<'_> {
                 }
             }
             Lookup::Found(c) => {
-                let msg = format!(
-                    "`{what}` harus menunjuk container, bukan `{}` ({})",
-                    self.nodes[c].path,
-                    self.kind(c).as_str()
+                let (shown, kind) = (&self.nodes[c].path, self.kind(c).as_str());
+                let msg = tr(
+                    format!("`{what}` must point to a container, not `{shown}` ({kind})"),
+                    format!("`{what}` harus menunjuk container, bukan `{shown}` ({kind})"),
                 );
                 self.error("E702", path.span, msg);
                 Target::Failed
             }
             Lookup::Removed(c) if self.nodes[c].removed.is_some_and(|at| seq < at) => Target::Dropped,
             Lookup::Removed(c) => {
-                let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[c].path);
+                let shown = &self.nodes[c].path;
+                let msg = tr(
+                    format!("`{shown}` was already removed with `remove`"),
+                    format!("`{shown}` sudah dihapus dengan `remove`"),
+                );
                 self.error("E208", path.span, msg);
                 Target::Failed
             }
@@ -144,16 +153,18 @@ impl Analyzer<'_> {
                 let is_omitted = omitted.iter().find(|(o, _)| *o == c);
                 match (deployed.contains_key(&c), is_omitted) {
                     (false, None) => {
-                        let msg = format!(
-                            "container `{}` belum di-`deploy` atau di-`omit` di environment `{env_name}`",
-                            self.nodes[c].path
+                        let shown = &self.nodes[c].path;
+                        let msg = tr(
+                            format!("container `{shown}` is neither deployed nor omitted in environment `{env_name}`"),
+                            format!("container `{shown}` belum di-`deploy` atau di-`omit` di environment `{env_name}`"),
                         );
                         self.error("E701", env_span, msg);
                     }
                     (true, Some((_, span))) => {
-                        let msg = format!(
-                            "container `{}` di-`deploy` sekaligus di-`omit` di environment `{env_name}`",
-                            self.nodes[c].path
+                        let shown = &self.nodes[c].path;
+                        let msg = tr(
+                            format!("container `{shown}` is both deployed and omitted in environment `{env_name}`"),
+                            format!("container `{shown}` di-`deploy` sekaligus di-`omit` di environment `{env_name}`"),
                         );
                         self.error("E701", *span, msg);
                     }

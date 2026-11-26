@@ -1,6 +1,7 @@
 //! Properti dan member setiap elemen (SPEC §6.3–§6.8, §7.3–§7.4, §10, §13), lalu aturan yang butuh pohon utuh:
 //! paradigma (E213, E301, E304, E305), `external` (E201, E212), `source` (E211), dan endpoint (E503, E510).
 
+use crate::i18n::tr;
 use serde_json::{Map, Value as Json};
 
 use super::Analyzer;
@@ -244,7 +245,14 @@ impl Analyzer<'_> {
         match check(&t.value) {
             Ok(()) => Some(t.value.clone()),
             Err(e) => {
-                self.error("E007", t.span, format!("`{}` bukan {e}", t.value));
+                self.error(
+                    "E007",
+                    t.span,
+                    tr(
+                        format!("`{}` isn't {}", t.value, e.en),
+                        format!("`{}` bukan {}", t.value, e.id),
+                    ),
+                );
                 None
             }
         }
@@ -269,12 +277,22 @@ impl Analyzer<'_> {
                     self.error(
                         "E204",
                         p.key.span,
-                        format!("`{key}` tidak berlaku di `{}`; berlaku di {list}", kind.as_str()),
+                        tr(
+                            format!("`{key}` doesn't apply to `{}`; it applies to {list}", kind.as_str()),
+                            format!("`{key}` tidak berlaku di `{}`; berlaku di {list}", kind.as_str()),
+                        ),
                     );
                     continue;
                 }
                 None => {
-                    self.error("E204", p.key.span, format!("`{key}` bukan properti elemen"));
+                    self.error(
+                        "E204",
+                        p.key.span,
+                        tr(
+                            format!("`{key}` isn't an element property"),
+                            format!("`{key}` bukan properti elemen"),
+                        ),
+                    );
                     continue;
                 }
             }
@@ -291,9 +309,9 @@ impl Analyzer<'_> {
                                 None => self.error(
                                     "E207",
                                     span,
-                                    format!(
+                                    tr(format!("unknown paradigm `{w}`; use `procedural`, `functional`, or `oop`"), format!(
                                         "paradigma `{w}` tidak dikenal; pakai `procedural`, `functional`, atau `oop`"
-                                    ),
+                                    )),
                                 ),
                             }
                         }
@@ -311,7 +329,14 @@ impl Analyzer<'_> {
                     if let Some(t) = one_text(p, self.diags) {
                         match literal::http_path(&t.value) {
                             Ok(_) => info.prefix = Some((t.value.clone(), p.key.span)),
-                            Err(e) => self.error("E007", t.span, format!("`{}` bukan {e}", t.value)),
+                            Err(e) => self.error(
+                                "E007",
+                                t.span,
+                                tr(
+                                    format!("`{}` isn't {}", t.value, e.en),
+                                    format!("`{}` bukan {}", t.value, e.id),
+                                ),
+                            ),
                         }
                     }
                 }
@@ -325,7 +350,10 @@ impl Analyzer<'_> {
                             self.error(
                                 "E508",
                                 p.span,
-                                format!("`rate {}` ditulis dua kali di elemen ini", r.key.as_str()),
+                                tr(
+                                    format!("`rate {}` is written twice on this element", r.key.as_str()),
+                                    format!("`rate {}` ditulis dua kali di elemen ini", r.key.as_str()),
+                                ),
                             );
                         } else {
                             info.rates.push((r, p.span));
@@ -341,7 +369,14 @@ impl Analyzer<'_> {
                 }
                 "handler" => match p.values.as_slice() {
                     [v] if path(v).is_some() => info.handler = path(v).cloned(),
-                    _ => self.error("E207", p.span, "`handler` butuh satu path ke `function` atau `method`"),
+                    _ => self.error(
+                        "E207",
+                        p.span,
+                        tr(
+                            "`handler` takes one path to a `function` or `method`",
+                            "`handler` butuh satu path ke `function` atau `method`",
+                        ),
+                    ),
                 },
                 "request" | "payload" => {
                     proto_only.push((if key == "request" { "request" } else { "payload" }, p.key.span));
@@ -354,7 +389,11 @@ impl Analyzer<'_> {
                                 info.payload = t
                             }
                         }
-                        _ => self.error("E207", p.span, format!("`{key}` butuh satu tipe")),
+                        _ => self.error(
+                            "E207",
+                            p.span,
+                            tr(format!("`{key}` takes one type"), format!("`{key}` butuh satu tipe")),
+                        ),
                     }
                 }
                 "stream" => {
@@ -365,7 +404,10 @@ impl Analyzer<'_> {
                             None => self.error(
                                 "E207",
                                 span,
-                                format!("`stream {w}` tidak dikenal; pakai `client`, `server`, atau `bidi`"),
+                                tr(
+                                    format!("unknown `stream {w}`; use `client`, `server`, or `bidi`"),
+                                    format!("`stream {w}` tidak dikenal; pakai `client`, `server`, atau `bidi`"),
+                                ),
                             ),
                         }
                     }
@@ -386,18 +428,26 @@ impl Analyzer<'_> {
                     if let Some((w, span)) = one_word(p, self.diags, "visibility") {
                         match Visibility::parse(w) {
                             Some(v) => info.visibility = Some((v, p.key.span)),
-                            None => self.error("E207", span, format!("visibility `{w}` tidak dikenal; pakai `public`, `private`, `protected`, atau `internal`")),
+                            None => self.error("E207", span, tr(format!("unknown visibility `{w}`; use `public`, `private`, `protected`, or `internal`"), format!("visibility `{w}` tidak dikenal; pakai `public`, `private`, `protected`, atau `internal`"))),
                         }
                     }
                 }
                 "type" => match p.values.as_slice() {
                     [v] if type_value(v).is_some() => info.alias_type = type_value(v).cloned(),
-                    _ => self.error("E207", p.span, "`type` butuh satu ekspresi tipe"),
+                    _ => self.error(
+                        "E207",
+                        p.span,
+                        tr("`type` takes one type expression", "`type` butuh satu ekspresi tipe"),
+                    ),
                 },
                 "replicas" => {
                     if let Some((n, span)) = one_int(p, self.diags) {
                         if n < 1 {
-                            self.error("E703", span, "`replicas` minimal 1");
+                            self.error(
+                                "E703",
+                                span,
+                                tr("`replicas` must be at least 1", "`replicas` minimal 1"),
+                            );
                         } else {
                             info.replicas = Some(n);
                         }
@@ -413,12 +463,22 @@ impl Analyzer<'_> {
                 0 => self.error(
                     "E501",
                     id_span,
-                    "endpoint butuh tepat satu baris protokol: `http`, `grpc`, `graphql`, atau `event`",
+                    tr(
+                        "an endpoint needs exactly one protocol line: `http`, `grpc`, `graphql`, or `event`",
+                        "endpoint butuh tepat satu baris protokol: `http`, `grpc`, `graphql`, atau `event`",
+                    ),
                 ),
                 1 => {}
                 _ => {
                     for span in &protocol_spans[1..] {
-                        self.error("E501", *span, "endpoint hanya boleh punya satu baris protokol");
+                        self.error(
+                            "E501",
+                            *span,
+                            tr(
+                                "an endpoint can have only one protocol line",
+                                "endpoint hanya boleh punya satu baris protokol",
+                            ),
+                        );
                     }
                 }
             }
@@ -431,7 +491,14 @@ impl Analyzer<'_> {
                         _ => name == "event",
                     };
                     if !ok {
-                        self.error("E502", *span, format!("`{key}` tidak berlaku untuk endpoint `{name}`"));
+                        self.error(
+                            "E502",
+                            *span,
+                            tr(
+                                format!("`{key}` doesn't apply to a `{name}` endpoint"),
+                                format!("`{key}` tidak berlaku untuk endpoint `{name}`"),
+                            ),
+                        );
                     }
                 }
             }
@@ -441,26 +508,49 @@ impl Analyzer<'_> {
             self.error(
                 "E205",
                 id_span,
-                format!("`{}` wajib punya `description`", kind.as_str()),
+                tr(
+                    format!("a `{}` must have a `description`", kind.as_str()),
+                    format!("`{}` wajib punya `description`", kind.as_str()),
+                ),
             );
         }
         if matches!(kind, Kind::Container | Kind::Infra) && self.prop(idx, "role").is_none() {
-            let hint = if kind == Kind::Container {
-                "app, service, database, queue, storage, atau cache"
+            let (hint_en, hint) = if kind == Kind::Container {
+                (
+                    "app, service, database, queue, storage, or cache",
+                    "app, service, database, queue, storage, atau cache",
+                )
             } else {
-                "loadBalancer, cdn, dns, firewall, atau apiGateway"
+                (
+                    "loadBalancer, cdn, dns, firewall, or apiGateway",
+                    "loadBalancer, cdn, dns, firewall, atau apiGateway",
+                )
             };
             self.error(
                 "E205",
                 id_span,
-                format!("`{}` wajib punya `role` ({hint})", kind.as_str()),
+                tr(
+                    format!("a `{}` must have a `role` ({hint_en})", kind.as_str()),
+                    format!("`{}` wajib punya `role` ({hint})", kind.as_str()),
+                ),
             );
         }
         if kind == Kind::Alias && self.prop(idx, "type").is_none() {
-            self.error("E205", id_span, "`alias` wajib punya `type`");
+            self.error(
+                "E205",
+                id_span,
+                tr("an `alias` must have a `type`", "`alias` wajib punya `type`"),
+            );
         }
         if kind == Kind::Deploy && self.prop(idx, "replicas").is_none() {
-            self.error("E703", id_span, "`deploy` wajib punya `replicas` (minimal 1)");
+            self.error(
+                "E703",
+                id_span,
+                tr(
+                    "a `deploy` must have `replicas` (at least 1)",
+                    "`deploy` wajib punya `replicas` (minimal 1)",
+                ),
+            );
         }
 
         let members = self.nodes[idx].members.clone();
@@ -490,7 +580,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E104",
                     span,
-                    format!("{what} `{w}` tidak dideklarasikan di `dim.config`"),
+                    tr(
+                        format!("{what} `{w}` isn't declared in `dim.config`"),
+                        format!("{what} `{w}` tidak dideklarasikan di `dim.config`"),
+                    ),
                 );
             }
         }
@@ -507,9 +600,12 @@ impl Analyzer<'_> {
                 None => self.error(
                     "E207",
                     span,
-                    format!(
-                        "role container `{w}` tidak dikenal; pakai {}",
-                        ContainerRole::WORDS.join(", ")
+                    tr(
+                        format!("unknown container role `{w}`; use {}", ContainerRole::WORDS.join(", ")),
+                        format!(
+                            "role container `{w}` tidak dikenal; pakai {}",
+                            ContainerRole::WORDS.join(", ")
+                        ),
                     ),
                 ),
             }
@@ -519,7 +615,10 @@ impl Analyzer<'_> {
                 None => self.error(
                     "E207",
                     span,
-                    format!("role infra `{w}` tidak dikenal; pakai {}", InfraRole::WORDS.join(", ")),
+                    tr(
+                        format!("unknown infra role `{w}`; use {}", InfraRole::WORDS.join(", ")),
+                        format!("role infra `{w}` tidak dikenal; pakai {}", InfraRole::WORDS.join(", ")),
+                    ),
                 ),
             }
         }
@@ -530,12 +629,19 @@ impl Analyzer<'_> {
             self.error(
                 "E207",
                 p.span,
-                "tulis `source { root <root>; path \"<path>\"; line <n>; }`",
+                tr(
+                    "write `source { root <root>; path \"<path>\"; line <n>; }`",
+                    "tulis `source { root <root>; path \"<path>\"; line <n>; }`",
+                ),
             );
             return None;
         };
         if !p.values.is_empty() {
-            self.error("E207", p.values[0].span(), "`source` hanya berisi blok");
+            self.error(
+                "E207",
+                p.values[0].span(),
+                tr("`source` takes only a block", "`source` hanya berisi blok"),
+            );
         }
         let (mut root, mut file, mut line) = (None, None, None);
         let mut seen: Vec<&str> = Vec::new();
@@ -544,7 +650,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E204",
                     stmt.span(),
-                    "blok `source` hanya berisi `root`, `path`, dan `line`",
+                    tr(
+                        "a `source` block holds only `root`, `path`, and `line`",
+                        "blok `source` hanya berisi `root`, `path`, dan `line`",
+                    ),
                 );
                 continue;
             };
@@ -553,12 +662,22 @@ impl Analyzer<'_> {
                 self.error(
                     "E204",
                     q.key.span,
-                    format!("`{key}` tidak berlaku di `source`; pakai `root`, `path`, atau `line`"),
+                    tr(
+                        format!("`{key}` doesn't apply in `source`; use `root`, `path`, or `line`"),
+                        format!("`{key}` tidak berlaku di `source`; pakai `root`, `path`, atau `line`"),
+                    ),
                 );
                 continue;
             }
             if seen.contains(&key) {
-                self.error("E206", q.key.span, format!("`{key}` ditulis lebih dari sekali"));
+                self.error(
+                    "E206",
+                    q.key.span,
+                    tr(
+                        format!("`{key}` is written more than once"),
+                        format!("`{key}` ditulis lebih dari sekali"),
+                    ),
+                );
                 continue;
             }
             seen.push(key);
@@ -568,7 +687,14 @@ impl Analyzer<'_> {
                         if self.project.has_root(w) {
                             root = Some(w.to_string());
                         } else {
-                            self.error("E104", span, format!("root `{w}` tidak dideklarasikan di `dim.config`"));
+                            self.error(
+                                "E104",
+                                span,
+                                tr(
+                                    format!("root `{w}` isn't declared in `dim.config`"),
+                                    format!("root `{w}` tidak dideklarasikan di `dim.config`"),
+                                ),
+                            );
                         }
                     }
                 }
@@ -580,7 +706,7 @@ impl Analyzer<'_> {
                 _ => {
                     if let Some((n, span)) = one_int(q, self.diags) {
                         if n == 0 {
-                            self.error("E207", span, "`line` dimulai dari 1");
+                            self.error("E207", span, tr("`line` starts at 1", "`line` dimulai dari 1"));
                         } else {
                             line = Some(n);
                         }
@@ -589,7 +715,11 @@ impl Analyzer<'_> {
             }
         }
         if !seen.contains(&"path") {
-            self.error("E205", p.key.span, "`source` wajib punya `path`");
+            self.error(
+                "E205",
+                p.key.span,
+                tr("`source` must have a `path`", "`source` wajib punya `path`"),
+            );
         }
         Some(SourceDecl {
             root,
@@ -605,7 +735,10 @@ impl Analyzer<'_> {
             self.error(
                 "E207",
                 p.span,
-                "tulis `auth <skema> [scope…]`, mis. `auth bearer ordersWrite;` atau `auth none;`",
+                tr(
+                    "write `auth <scheme> [scope…]`, e.g. `auth bearer ordersWrite;` or `auth none;`",
+                    "tulis `auth <skema> [scope…]`, mis. `auth bearer ordersWrite;` atau `auth none;`",
+                ),
             );
             return None;
         };
@@ -613,9 +746,15 @@ impl Analyzer<'_> {
             self.error(
                 "E207",
                 span,
-                format!(
-                    "skema auth `{scheme_word}` tidak dikenal; pakai {}",
-                    AuthScheme::WORDS.join(", ")
+                tr(
+                    format!(
+                        "unknown auth scheme `{scheme_word}`; use {}",
+                        AuthScheme::WORDS.join(", ")
+                    ),
+                    format!(
+                        "skema auth `{scheme_word}` tidak dikenal; pakai {}",
+                        AuthScheme::WORDS.join(", ")
+                    ),
                 ),
             );
             return None;
@@ -623,15 +762,36 @@ impl Analyzer<'_> {
         let mut scopes = Vec::new();
         for v in vals {
             let Some((w, s)) = word(v) else {
-                self.error("E207", v.span(), "scope ditulis sebagai id dari `dim.config`");
+                self.error(
+                    "E207",
+                    v.span(),
+                    tr(
+                        "a scope is written as an id from `dim.config`",
+                        "scope ditulis sebagai id dari `dim.config`",
+                    ),
+                );
                 continue;
             };
             if scheme == AuthScheme::None {
-                self.error("E508", s, "`auth none` tidak boleh diikuti scope");
+                self.error(
+                    "E508",
+                    s,
+                    tr(
+                        "`auth none` can't be followed by scopes",
+                        "`auth none` tidak boleh diikuti scope",
+                    ),
+                );
                 continue;
             }
             if !self.project.has_scope(w) {
-                self.error("E104", s, format!("scope `{w}` tidak dideklarasikan di `dim.config`"));
+                self.error(
+                    "E104",
+                    s,
+                    tr(
+                        format!("scope `{w}` isn't declared in `dim.config`"),
+                        format!("scope `{w}` tidak dideklarasikan di `dim.config`"),
+                    ),
+                );
                 continue;
             }
             scopes.push(w.to_string());
@@ -640,18 +800,24 @@ impl Analyzer<'_> {
     }
 
     fn rate(&mut self, p: &Prop) -> Option<Rate> {
-        let usage = "tulis `rate <key> <jumlah> per <durasi>`, mis. `rate ip 100 per 1m;`";
+        let usage = tr(
+            "write `rate <key> <limit> per <duration>`, e.g. `rate ip 100 per 1m;`",
+            "tulis `rate <key> <jumlah> per <durasi>`, mis. `rate ip 100 per 1m;`",
+        );
         match p.values.as_slice() {
             [k, Value::Int(n, _), per, Value::Duration(ms, dspan)] if word(per).is_some_and(|(w, _)| w == "per") => {
                 let (kw, kspan) = word(k).or_else(|| {
-                    self.error("E207", k.span(), usage);
+                    self.error("E207", k.span(), usage.clone());
                     None
                 })?;
                 let Some(key) = RateKey::parse(kw) else {
                     self.error(
                         "E207",
                         kspan,
-                        format!("key rate `{kw}` tidak dikenal; pakai {}", RateKey::WORDS.join(", ")),
+                        tr(
+                            format!("unknown rate key `{kw}`; use {}", RateKey::WORDS.join(", ")),
+                            format!("key rate `{kw}` tidak dikenal; pakai {}", RateKey::WORDS.join(", ")),
+                        ),
                     );
                     return None;
                 };
@@ -663,7 +829,7 @@ impl Analyzer<'_> {
                 })
             }
             _ => {
-                self.error("E207", p.span, usage);
+                self.error("E207", p.span, usage.clone());
                 None
             }
         }
@@ -679,14 +845,24 @@ impl Analyzer<'_> {
                     self.error(
                         "E207",
                         mspan,
-                        format!(
-                            "method HTTP `{mw}` tidak dikenal; pakai {}",
-                            HttpMethod::WORDS.join(", ")
+                        tr(
+                            format!("unknown HTTP method `{mw}`; use {}", HttpMethod::WORDS.join(", ")),
+                            format!(
+                                "method HTTP `{mw}` tidak dikenal; pakai {}",
+                                HttpMethod::WORDS.join(", ")
+                            ),
                         ),
                     );
                 }
                 if let Err(e) = literal::http_path(&t.value) {
-                    self.error("E007", t.span, format!("`{}` bukan {e}", t.value));
+                    self.error(
+                        "E007",
+                        t.span,
+                        tr(
+                            format!("`{}` isn't {}", t.value, e.en),
+                            format!("`{}` bukan {}", t.value, e.id),
+                        ),
+                    );
                     return None;
                 }
                 Some(Proto::Http {
@@ -710,7 +886,10 @@ impl Analyzer<'_> {
                     self.error(
                         "E207",
                         ospan,
-                        format!("operasi GraphQL `{ow}` tidak dikenal; pakai query, mutation, atau subscription"),
+                        tr(
+                            format!("unknown GraphQL operation `{ow}`; use query, mutation, or subscription"),
+                            format!("operasi GraphQL `{ow}` tidak dikenal; pakai query, mutation, atau subscription"),
+                        ),
                     );
                 }
                 let field = self.checked(f, literal::external_name);
@@ -730,10 +909,10 @@ impl Analyzer<'_> {
                 let usage = match key {
                     "http" => "`http <method> \"<path>\";`",
                     "grpc" => "`grpc \"<service>\" \"<rpc>\";`",
-                    "graphql" => "`graphql <operasi> \"<field>\";`",
+                    "graphql" => "`graphql <operation> \"<field>\";`",
                     _ => "`event \"<nama>\" on <path-queue>;`",
                 };
-                self.error("E207", p.span, format!("tulis {usage}"));
+                self.error("E207", p.span, tr(format!("write {usage}"), format!("tulis {usage}")));
                 None
             }
         }
@@ -766,20 +945,26 @@ impl Analyzer<'_> {
                 self.error(
                     "E502",
                     m.key.span,
-                    format!("`{kw}` tidak berlaku untuk endpoint `{name}`"),
+                    tr(
+                        format!("`{kw}` doesn't apply to a `{name}` endpoint"),
+                        format!("`{kw}` tidak berlaku untuk endpoint `{name}`"),
+                    ),
                 );
             } else {
                 self.error(
                     "E302",
                     m.key.span,
-                    format!("member `{kw}` tidak berlaku di `{}`", kind.as_str()),
+                    tr(
+                        format!("member `{kw}` doesn't apply to a `{}`", kind.as_str()),
+                        format!("member `{kw}` tidak berlaku di `{}`", kind.as_str()),
+                    ),
                 );
             }
             return None;
         }
         let http = matches!(proto, Some(Proto::Http { .. }));
         let grpc = matches!(proto, Some(Proto::Grpc { .. }));
-        let usage = |s: &str| format!("tulis `{s}`");
+        let usage = |s: &str| tr(format!("write `{}`", english_placeholders(s)), format!("tulis `{s}`"));
         match kw {
             "field" | "param" | "query" | "variant" => {
                 let (id, note) = match m.values.as_slice() {
@@ -805,7 +990,10 @@ impl Analyzer<'_> {
                         self.error(
                             "E302",
                             m.span,
-                            "variant `enum` tidak bertipe; pakai `union` untuk pilihan yang membawa data",
+                            tr(
+                                "an `enum` variant has no type; use a `union` for choices that carry data",
+                                "variant `enum` tidak bertipe; pakai `union` untuk pilihan yang membawa data",
+                            ),
                         );
                         return None;
                     }
@@ -866,7 +1054,11 @@ impl Analyzer<'_> {
             },
             "returns" => {
                 if m.ty.is_some() {
-                    self.error("E207", m.span, "`returns` ditulis tanpa `:`");
+                    self.error(
+                        "E207",
+                        m.span,
+                        tr("`returns` is written without `:`", "`returns` ditulis tanpa `:`"),
+                    );
                     return None;
                 }
                 let (vals, note) = split_note(&m.values);
@@ -903,7 +1095,11 @@ impl Analyzer<'_> {
             }
             "throws" => {
                 if m.ty.is_some() {
-                    self.error("E207", m.span, "`throws` ditulis tanpa `:`");
+                    self.error(
+                        "E207",
+                        m.span,
+                        tr("`throws` is written without `:`", "`throws` ditulis tanpa `:`"),
+                    );
                     return None;
                 }
                 let (vals, note) = split_note(&m.values);
@@ -925,7 +1121,14 @@ impl Analyzer<'_> {
                         [c, t] if word(c).is_some() && type_value(t).is_some() => {
                             let (cw, cspan) = word(c)?;
                             let Some(code) = GrpcCode::parse(cw) else {
-                                self.error("E504", cspan, format!("kode status gRPC `{cw}` tidak dikenal"));
+                                self.error(
+                                    "E504",
+                                    cspan,
+                                    tr(
+                                        format!("unknown gRPC status code `{cw}`"),
+                                        format!("kode status gRPC `{cw}` tidak dikenal"),
+                                    ),
+                                );
                                 return None;
                             };
                             Some(Mem::Throws {
@@ -962,7 +1165,14 @@ impl Analyzer<'_> {
                     [t, Value::Text(n)] if word(t).is_some() && m.ty.is_none() => {
                         let (tw, tspan) = word(t)?;
                         let Some(target) = SetsTarget::parse(tw) else {
-                            self.error("E207", tspan, "`sets` diikuti `cookie` atau `header`");
+                            self.error(
+                                "E207",
+                                tspan,
+                                tr(
+                                    "`sets` is followed by `cookie` or `header`",
+                                    "`sets` diikuti `cookie` atau `header`",
+                                ),
+                            );
                             return None;
                         };
                         let check = if target == SetsTarget::Header {
@@ -986,7 +1196,14 @@ impl Analyzer<'_> {
         if (lo..=hi).contains(&n) {
             Some(Some(n as u16))
         } else {
-            self.error("E504", span, format!("status `{what}` HTTP harus {lo}–{hi}"));
+            self.error(
+                "E504",
+                span,
+                tr(
+                    format!("an HTTP `{what}` status must be {lo}–{hi}"),
+                    format!("status `{what}` HTTP harus {lo}–{hi}"),
+                ),
+            );
             None
         }
     }
@@ -1000,10 +1217,24 @@ impl Analyzer<'_> {
             .filter(|m| m.key.name == "variant")
             .count();
         if kind == Kind::Enum && written_variants == 0 {
-            self.error("E302", id_span, "`enum` butuh minimal satu `variant`");
+            self.error(
+                "E302",
+                id_span,
+                tr(
+                    "an `enum` needs at least one `variant`",
+                    "`enum` butuh minimal satu `variant`",
+                ),
+            );
         }
         if kind == Kind::Union && written_variants < 2 && variants == written_variants {
-            self.error("E302", id_span, "`union` butuh minimal dua `variant`");
+            self.error(
+                "E302",
+                id_span,
+                tr(
+                    "a `union` needs at least two `variant`s",
+                    "`union` butuh minimal dua `variant`",
+                ),
+            );
         }
         if kind != Kind::Endpoint {
             return;
@@ -1013,7 +1244,14 @@ impl Analyzer<'_> {
         match &info.protocol {
             Some(Proto::Http { method, .. }) => {
                 if !has("returns") {
-                    self.error("E205", id_span, "endpoint HTTP wajib punya `returns <status> [<tipe>]`");
+                    self.error(
+                        "E205",
+                        id_span,
+                        tr(
+                            "an HTTP endpoint must have `returns <status> [<type>]`",
+                            "endpoint HTTP wajib punya `returns <status> [<tipe>]`",
+                        ),
+                    );
                 }
                 if matches!(method, HttpMethod::Get | HttpMethod::Head)
                     && let Some(b) = self.nodes[idx].members.iter().find(|m| m.key.name == "body")
@@ -1022,23 +1260,54 @@ impl Analyzer<'_> {
                     self.error(
                         "E509",
                         span,
-                        format!("endpoint `{}` tidak boleh punya `body`", method.as_str()),
+                        tr(
+                            format!("a `{}` endpoint can't have a `body`", method.as_str()),
+                            format!("endpoint `{}` tidak boleh punya `body`", method.as_str()),
+                        ),
                     );
                 }
             }
             Some(Proto::Grpc { .. }) => {
                 if self.prop(idx, "request").is_none() {
-                    self.error("E205", id_span, "endpoint gRPC wajib punya `request`");
+                    self.error(
+                        "E205",
+                        id_span,
+                        tr(
+                            "a gRPC endpoint must have a `request`",
+                            "endpoint gRPC wajib punya `request`",
+                        ),
+                    );
                 }
                 if !has("returns") {
-                    self.error("E205", id_span, "endpoint gRPC wajib punya `returns`");
+                    self.error(
+                        "E205",
+                        id_span,
+                        tr(
+                            "a gRPC endpoint must have `returns`",
+                            "endpoint gRPC wajib punya `returns`",
+                        ),
+                    );
                 }
             }
             Some(Proto::Graphql { .. }) if !has("returns") => {
-                self.error("E205", id_span, "endpoint GraphQL wajib punya `returns`");
+                self.error(
+                    "E205",
+                    id_span,
+                    tr(
+                        "a GraphQL endpoint must have `returns`",
+                        "endpoint GraphQL wajib punya `returns`",
+                    ),
+                );
             }
             Some(Proto::Event { .. }) if self.prop(idx, "payload").is_none() => {
-                self.error("E205", id_span, "endpoint event wajib punya `payload`");
+                self.error(
+                    "E205",
+                    id_span,
+                    tr(
+                        "an event endpoint must have a `payload`",
+                        "endpoint event wajib punya `payload`",
+                    ),
+                );
             }
             _ => {}
         }
@@ -1085,12 +1354,15 @@ impl Analyzer<'_> {
                 self.error(
                     "E212",
                     span,
-                    "container ini sudah eksternal lewat sistemnya; hapus `external`",
+                    tr(
+                        "this container is already external through its system; remove `external`",
+                        "container ini sudah eksternal lewat sistemnya; hapus `external`",
+                    ),
                 );
             }
             if kind.is_code() && !kind.is_data_type() && parent.is_some_and(|p| self.is_external(p)) {
                 let span = self.nodes[i].id.span;
-                self.error("E201", span, format!("elemen eksternal hanya boleh berisi tipe data (`record`, `enum`, `union`, `alias`), bukan `{}`", kind.as_str()));
+                self.error("E201", span, tr(format!("an external element can hold only data types (`record`, `enum`, `union`, `alias`), not `{}`", kind.as_str()), format!("elemen eksternal hanya boleh berisi tipe data (`record`, `enum`, `union`, `alias`), bukan `{}`", kind.as_str())));
             }
             self.check_paradigms(i);
             // `source` (SPEC §6.7)
@@ -1099,7 +1371,14 @@ impl Analyzer<'_> {
                 && !self.inherited_root(i).is_some()
             {
                 let span = src.span;
-                self.error("E211", span, "`source` butuh `root`, di elemen ini atau di leluhurnya");
+                self.error(
+                    "E211",
+                    span,
+                    tr(
+                        "`source` needs a `root`, on this element or one of its ancestors",
+                        "`source` butuh `root`, di elemen ini atau di leluhurnya",
+                    ),
+                );
             }
         }
         for &i in &order {
@@ -1134,7 +1413,7 @@ impl Analyzer<'_> {
                 .find(|&d| self.kind(d).is_code() && !self.kind(d).is_data_type());
             if let Some(d) = needs {
                 let what = self.kind(d).as_str();
-                self.error("E213", id_span, format!("container berisi `{what}`, jadi wajib menulis `paradigm` (procedural, functional, dan/atau oop)"));
+                self.error("E213", id_span, tr(format!("this container holds a `{what}`, so it must write `paradigm` (procedural, functional, and/or oop)"), format!("container berisi `{what}`, jadi wajib menulis `paradigm` (procedural, functional, dan/atau oop)")));
             }
         }
         if kind == Kind::Component && !self.info[i].paradigms.is_empty() {
@@ -1154,10 +1433,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E213",
                     span,
-                    format!(
+                    tr(format!("a component's `paradigm` can only narrow its ancestors' paradigms; `{}` isn't one of them", extra.join("`, `")), format!(
                         "`paradigm` komponen hanya boleh mempersempit paradigma leluhurnya; `{}` tidak ada di leluhur",
                         extra.join("`, `")
-                    ),
+                    )),
                 );
             }
         }
@@ -1173,14 +1452,21 @@ impl Analyzer<'_> {
                 _ => true,
             };
             if !ok {
-                let need = if matches!(kind, Kind::Module | Kind::Function) {
-                    "`procedural` atau `functional`"
+                let (need_en, need) = if matches!(kind, Kind::Module | Kind::Function) {
+                    ("`procedural` or `functional`", "`procedural` atau `functional`")
                 } else {
-                    "`oop`"
+                    ("`oop`", "`oop`")
                 };
                 let span = self.nodes[i].span;
                 let kspan = crate::diag::Span::new(span.file, span.start, id_span.end);
-                self.error("E301", kspan, format!("`{}` butuh paradigma {need}", kind.as_str()));
+                self.error(
+                    "E301",
+                    kspan,
+                    tr(
+                        format!("a `{}` needs the {need_en} paradigm", kind.as_str()),
+                        format!("`{}` butuh paradigma {need}", kind.as_str()),
+                    ),
+                );
             }
         }
         let info = &self.info[i];
@@ -1192,7 +1478,10 @@ impl Analyzer<'_> {
                     self.error(
                         "E304",
                         span,
-                        "fungsi di paradigma `functional` wajib menulis tepat satu dari `pure` atau `effects`",
+                        tr(
+                            "a function under the `functional` paradigm must write exactly one of `pure` or `effects`",
+                            "fungsi di paradigma `functional` wajib menulis tepat satu dari `pure` atau `effects`",
+                        ),
                     );
                 }
             } else {
@@ -1200,7 +1489,10 @@ impl Analyzer<'_> {
                     self.error(
                         "E304",
                         span,
-                        "`pure` dan `effects` hanya berlaku di paradigma `functional`",
+                        tr(
+                            "`pure` and `effects` apply only under the `functional` paradigm",
+                            "`pure` dan `effects` hanya berlaku di paradigma `functional`",
+                        ),
                     );
                 }
             }
@@ -1216,7 +1508,14 @@ impl Analyzer<'_> {
         .collect();
         if eff.is_some() && !has(Paradigm::Oop) {
             for (what, span) in oop_only {
-                self.error("E305", span, format!("`{what}` hanya berlaku di paradigma `oop`"));
+                self.error(
+                    "E305",
+                    span,
+                    tr(
+                        format!("`{what}` applies only under the `oop` paradigm"),
+                        format!("`{what}` hanya berlaku di paradigma `oop`"),
+                    ),
+                );
             }
         } else if kind == Kind::Method
             && let Some(span) = self.info[i].flag_span("abstract")
@@ -1228,7 +1527,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E305",
                     span,
-                    "method `abstract` hanya boleh di dalam `class` yang `abstract`",
+                    tr(
+                        "an `abstract` method is only allowed inside an `abstract` class",
+                        "method `abstract` hanya boleh di dalam `class` yang `abstract`",
+                    ),
                 );
             }
         }
@@ -1254,7 +1556,10 @@ impl Analyzer<'_> {
             self.error(
                 "E510",
                 span,
-                "`prefix` hanya berguna kalau ada endpoint HTTP di bawah elemen ini",
+                tr(
+                    "`prefix` only matters when there's an HTTP endpoint below this element",
+                    "`prefix` hanya berguna kalau ada endpoint HTTP di bawah elemen ini",
+                ),
             );
         }
         if let Some((_, span)) = &self.info[i].auth
@@ -1264,7 +1569,10 @@ impl Analyzer<'_> {
             self.error(
                 "E510",
                 span,
-                "`auth` hanya berguna kalau ada endpoint HTTP, gRPC, atau GraphQL di bawah elemen ini",
+                tr(
+                    "`auth` only matters when there's an HTTP, gRPC, or GraphQL endpoint below this element",
+                    "`auth` hanya berguna kalau ada endpoint HTTP, gRPC, atau GraphQL di bawah elemen ini",
+                ),
             );
         }
         if let Some((_, span)) = self.info[i].rates.first()
@@ -1274,7 +1582,10 @@ impl Analyzer<'_> {
             self.error(
                 "E510",
                 span,
-                "`rate` hanya berguna kalau ada endpoint HTTP, gRPC, atau GraphQL di bawah elemen ini",
+                tr(
+                    "`rate` only matters when there's an HTTP, gRPC, or GraphQL endpoint below this element",
+                    "`rate` hanya berguna kalau ada endpoint HTTP, gRPC, atau GraphQL di bawah elemen ini",
+                ),
             );
         }
     }
@@ -1321,12 +1632,22 @@ impl Analyzer<'_> {
                 self.error(
                     "E503",
                     span,
-                    format!("`{{{ph}}}` muncul lebih dari sekali di path penuh"),
+                    tr(
+                        format!("`{{{ph}}}` appears more than once in the full path"),
+                        format!("`{{{ph}}}` muncul lebih dari sekali di path penuh"),
+                    ),
                 );
             }
             seen.push(ph);
             if !params.iter().any(|(p, _)| p == ph) {
-                self.error("E503", span, format!("`{{{ph}}}` di path butuh `param {ph}: <tipe>;`"));
+                self.error(
+                    "E503",
+                    span,
+                    tr(
+                        format!("`{{{ph}}}` in the path needs `param {ph}: <type>;`"),
+                        format!("`{{{ph}}}` di path butuh `param {ph}: <tipe>;`"),
+                    ),
+                );
             }
         }
         for (p, pspan) in &params {
@@ -1334,7 +1655,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E503",
                     *pspan,
-                    format!("`param {p}` tidak punya `{{{p}}}` di path penuh"),
+                    tr(
+                        format!("`param {p}` has no `{{{p}}}` in the full path"),
+                        format!("`param {p}` tidak punya `{{{p}}}` di path penuh"),
+                    ),
                 );
             }
         }
@@ -1347,4 +1671,19 @@ fn split_note(values: &[Value]) -> (&[Value], Option<String>) {
         Some((Value::Text(t), rest)) => (rest, Some(t.value.clone())),
         _ => (values, None),
     }
+}
+
+/// Bentuk penulisan dengan placeholder bahasa Inggris, untuk pesan `tulis …` dalam dua bahasa.
+fn english_placeholders(form: &str) -> String {
+    [
+        ("<tipe>", "<type>"),
+        ("<catatan>", "<note>"),
+        ("<nama>", "<name>"),
+        ("<kode>", "<code>"),
+        ("<jumlah>", "<limit>"),
+        ("<durasi>", "<duration>"),
+        ("<operasi>", "<operation>"),
+    ]
+    .iter()
+    .fold(form.to_string(), |acc, (id, en)| acc.replace(id, en))
 }

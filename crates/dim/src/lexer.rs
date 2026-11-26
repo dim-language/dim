@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::diag::{Diagnostic, Span};
+use crate::i18n::tr;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
@@ -52,6 +53,21 @@ impl fmt::Display for Tok {
             Tok::Colon => write!(f, "`:`"),
             Tok::Semi => write!(f, "`;`"),
             Tok::Eof => write!(f, "akhir file"),
+        }
+    }
+}
+
+impl Tok {
+    /// Nama token untuk pesan diagnostik: Inggris lalu Indonesia.
+    pub fn describe(&self) -> (String, String) {
+        let both = |s: String| (s.clone(), s);
+        match self {
+            Tok::Int(n) => (format!("the number `{n}`"), format!("bilangan `{n}`")),
+            Tok::Duration(_) => ("a duration".into(), "durasi".into()),
+            Tok::Json(_) => ("a JSON object".into(), "objek JSON".into()),
+            Tok::Str(_) | Tok::MultiStr(_) => ("a string".into(), "string".into()),
+            Tok::Eof => ("the end of the file".into(), "akhir file".into()),
+            other => both(other.to_string()),
         }
     }
 }
@@ -108,7 +124,7 @@ impl Lexer<'_, '_> {
         self.tokens.push(Token { tok, span });
     }
 
-    fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
+    fn error(&mut self, code: &'static str, span: Span, msg: crate::i18n::Localized) {
         self.diags.push(Diagnostic::error(code, span, msg));
     }
 
@@ -147,7 +163,14 @@ impl Lexer<'_, '_> {
                         self.push(Tok::Arrow, start);
                     } else {
                         let span = self.span(start);
-                        self.error("E001", span, "`-` harus diikuti `>` (maksudnya `->`?)");
+                        self.error(
+                            "E001",
+                            span,
+                            tr(
+                                "`-` must be followed by `>` (did you mean `->`?)",
+                                "`-` harus diikuti `>` (maksudnya `->`?)",
+                            ),
+                        );
                     }
                 }
                 '"' => self.string(),
@@ -156,7 +179,14 @@ impl Lexer<'_, '_> {
                 c => {
                     self.bump();
                     let span = self.span(start);
-                    self.error("E001", span, format!("karakter tidak dikenal `{c}`"));
+                    self.error(
+                        "E001",
+                        span,
+                        tr(
+                            format!("unknown character `{c}`"),
+                            format!("karakter tidak dikenal `{c}`"),
+                        ),
+                    );
                 }
             }
         }
@@ -190,7 +220,14 @@ impl Lexer<'_, '_> {
             None => {
                 self.pos = self.src.len();
                 let span = Span::new(self.file, start, start + 2);
-                self.error("E001", span, "komentar blok tidak ditutup (`*/` tidak ditemukan)");
+                self.error(
+                    "E001",
+                    span,
+                    tr(
+                        "unterminated block comment (no closing `*/`)",
+                        "komentar blok tidak ditutup (`*/` tidak ditemukan)",
+                    ),
+                );
             }
         }
     }
@@ -248,7 +285,11 @@ impl Lexer<'_, '_> {
             }
         }
         let span = Span::new(self.file, start, start + 1);
-        self.error("E009", span, "objek `meta` tidak ditutup");
+        self.error(
+            "E009",
+            span,
+            tr("unterminated `meta` object", "objek `meta` tidak ditutup"),
+        );
     }
 
     /// `INT` atau `DURATION` (SPEC §3.8). Nol di depan, atau huruf lain setelah angka, dibaca utuh lalu
@@ -266,7 +307,14 @@ impl Lexer<'_, '_> {
         let text = self.src[start..self.pos].to_string();
         let digits = &self.src[start..digits_end];
         if digits.len() > 1 && digits.starts_with('0') {
-            self.error("E008", span, format!("bilangan `{text}` tidak boleh diawali nol"));
+            self.error(
+                "E008",
+                span,
+                tr(
+                    format!("the number `{text}` can't start with a zero"),
+                    format!("bilangan `{text}` tidak boleh diawali nol"),
+                ),
+            );
         }
         let unit = &self.src[digits_end..self.pos];
         let scale = match unit {
@@ -280,7 +328,14 @@ impl Lexer<'_, '_> {
                 self.error(
                     "E008",
                     span,
-                    format!("`{text}` bukan bilangan atau durasi; satuan durasi adalah `ms`, `s`, `m`, `h`, atau `d`"),
+                    tr(
+                        format!(
+                            "`{text}` isn't a number or a duration; duration units are `ms`, `s`, `m`, `h`, or `d`"
+                        ),
+                        format!(
+                            "`{text}` bukan bilangan atau durasi; satuan durasi adalah `ms`, `s`, `m`, `h`, atau `d`"
+                        ),
+                    ),
                 );
                 None
             }
@@ -289,7 +344,14 @@ impl Lexer<'_, '_> {
             (Ok(v), Some(scale)) => self.push(Tok::Duration(v.saturating_mul(scale)), start),
             (Ok(v), None) if v <= u64::from(u32::MAX) => self.push(Tok::Int(v as u32), start),
             _ => {
-                self.error("E008", span, format!("bilangan `{text}` terlalu besar"));
+                self.error(
+                    "E008",
+                    span,
+                    tr(
+                        format!("the number `{text}` is too large"),
+                        format!("bilangan `{text}` terlalu besar"),
+                    ),
+                );
                 self.push(Tok::Int(0), start);
             }
         }
@@ -311,7 +373,14 @@ impl Lexer<'_, '_> {
             match self.peek() {
                 None | Some('\n') | Some('\r') => {
                     let span = self.span(start);
-                    self.error("E002", span, "string tidak ditutup sebelum akhir baris");
+                    self.error(
+                        "E002",
+                        span,
+                        tr(
+                            "unterminated string before the end of the line",
+                            "string tidak ditutup sebelum akhir baris",
+                        ),
+                    );
                     break;
                 }
                 Some('"') => {
@@ -329,7 +398,14 @@ impl Lexer<'_, '_> {
                                 Some(e) => out.push(e),
                                 None => {
                                     let span = self.span(esc_start);
-                                    self.error("E002", span, format!("escape tidak dikenal `\\{c}`"));
+                                    self.error(
+                                        "E002",
+                                        span,
+                                        tr(
+                                            format!("unknown escape `\\{c}`"),
+                                            format!("escape tidak dikenal `\\{c}`"),
+                                        ),
+                                    );
                                     out.push(c);
                                 }
                             }
@@ -344,7 +420,14 @@ impl Lexer<'_, '_> {
         }
         if out.trim().is_empty() {
             let span = self.span(start);
-            self.error("E002", span, "string tidak boleh kosong atau hanya berisi spasi");
+            self.error(
+                "E002",
+                span,
+                tr(
+                    "a string can't be empty or only spaces",
+                    "string tidak boleh kosong atau hanya berisi spasi",
+                ),
+            );
         }
         self.push(Tok::Str(out), start);
     }
@@ -361,7 +444,14 @@ impl Lexer<'_, '_> {
             self.pos += 1;
         } else {
             let span = Span::new(self.file, start, start + 3);
-            self.error("E002", span, "`\"\"\"` pembuka harus langsung diikuti baris baru");
+            self.error(
+                "E002",
+                span,
+                tr(
+                    "an opening `\"\"\"` must be followed directly by a line break",
+                    "`\"\"\"` pembuka harus langsung diikuti baris baru",
+                ),
+            );
             let skip = rest.find('\n').map_or(rest.len(), |i| i + 1);
             self.pos += skip;
         }
@@ -375,7 +465,10 @@ impl Lexer<'_, '_> {
                 self.error(
                     "E002",
                     span,
-                    "string multi-baris tidak ditutup (`\"\"\"` penutup tidak ditemukan)",
+                    tr(
+                        "unterminated multiline string (no closing `\"\"\"`)",
+                        "string multi-baris tidak ditutup (`\"\"\"` penutup tidak ditemukan)",
+                    ),
                 );
                 self.push(Tok::MultiStr(String::new()), start);
                 return;
@@ -409,7 +502,10 @@ impl Lexer<'_, '_> {
                 self.error(
                     "E004",
                     span,
-                    "indentasi baris ini tidak sama dengan indentasi `\"\"\"` penutup",
+                    tr(
+                        "this line's indentation doesn't match the indentation of the closing `\"\"\"`",
+                        "indentasi baris ini tidak sama dengan indentasi `\"\"\"` penutup",
+                    ),
                 );
                 raw.push(line.trim_start().to_string());
             }
@@ -418,7 +514,14 @@ impl Lexer<'_, '_> {
         let span = self.span(start);
         let value = self.unescape(&joined, span);
         if value.trim().is_empty() {
-            self.error("E002", span, "string tidak boleh kosong atau hanya berisi spasi");
+            self.error(
+                "E002",
+                span,
+                tr(
+                    "a string can't be empty or only spaces",
+                    "string tidak boleh kosong atau hanya berisi spasi",
+                ),
+            );
         }
         self.push(Tok::MultiStr(value), start);
     }
@@ -435,7 +538,14 @@ impl Lexer<'_, '_> {
                 Some(n) => match escape(n) {
                     Some(e) => out.push(e),
                     None => {
-                        self.error("E002", span, format!("escape tidak dikenal `\\{n}`"));
+                        self.error(
+                            "E002",
+                            span,
+                            tr(
+                                format!("unknown escape `\\{n}`"),
+                                format!("escape tidak dikenal `\\{n}`"),
+                            ),
+                        );
                         out.push(n);
                     }
                 },

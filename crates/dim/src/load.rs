@@ -2,6 +2,7 @@
 //! dalam urutan penerapan (SPEC §11.4). Di sini juga diperiksa deklarasi versi (E006) dan posisi `amends` dan
 //! `import` (E603, E604).
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -48,7 +49,7 @@ impl Loader for MemLoader {
         self.files
             .get(path)
             .cloned()
-            .ok_or_else(|| "file tidak ditemukan".to_string())
+            .ok_or_else(|| "file not found".to_string())
     }
 }
 
@@ -150,7 +151,7 @@ struct Load<'a> {
 }
 
 impl Load<'_> {
-    fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
+    fn error(&mut self, code: &'static str, span: Span, msg: crate::i18n::Localized) {
         self.diags.push(Diagnostic::error(code, span, msg));
     }
 
@@ -178,7 +179,10 @@ impl Load<'_> {
                 self.error(
                     "E101",
                     Span::new(0, 0, 0),
-                    format!("`{CONFIG_FILE}` tidak ditemukan di folder file utama; buat dengan `dim init`"),
+                    tr(
+                        format!("`{CONFIG_FILE}` wasn't found in the main file's folder; create one with `dim init`"),
+                        format!("`{CONFIG_FILE}` tidak ditemukan di folder file utama; buat dengan `dim init`"),
+                    ),
                 );
                 None
             }
@@ -194,7 +198,10 @@ impl Load<'_> {
                 self.error(
                     "E006",
                     span,
-                    format!("file harus diawali deklarasi versi `dim \"{VERSION}\";`"),
+                    tr(
+                        format!("a file must start with the version declaration `dim \"{VERSION}\";`"),
+                        format!("file harus diawali deklarasi versi `dim \"{VERSION}\";`"),
+                    ),
                 );
             }
         }
@@ -202,14 +209,27 @@ impl Load<'_> {
         for s in stmts {
             if let Stmt::Version(v, span) = s {
                 if seen {
-                    self.error("E006", *span, "deklarasi versi hanya boleh ditulis sekali");
+                    self.error(
+                        "E006",
+                        *span,
+                        tr(
+                            "the version declaration can only be written once",
+                            "deklarasi versi hanya boleh ditulis sekali",
+                        ),
+                    );
                 } else if v.value != VERSION {
                     self.error(
                         "E006",
                         v.span,
-                        format!(
-                            "versi `{}` tidak didukung; versi yang didukung adalah `{VERSION}`",
-                            v.value
+                        tr(
+                            format!(
+                                "version `{}` isn't supported; the supported version is `{VERSION}`",
+                                v.value
+                            ),
+                            format!(
+                                "versi `{}` tidak didukung; versi yang didukung adalah `{VERSION}`",
+                                v.value
+                            ),
                         ),
                     );
                 }
@@ -231,21 +251,38 @@ impl Load<'_> {
             .collect();
         for (n, &i) in amends_at.iter().enumerate() {
             if n > 0 {
-                self.error("E604", stmts[i].span(), "`amends` hanya boleh ditulis sekali");
+                self.error(
+                    "E604",
+                    stmts[i].span(),
+                    tr(
+                        "`amends` can only be written once",
+                        "`amends` hanya boleh ditulis sekali",
+                    ),
+                );
             } else if i > 1 && !stmts[1..i].iter().all(|s| matches!(s, Stmt::Import(..))) {
                 // Kalau yang mendahului hanya `import`, E603 untuk import-nya sudah cukup. Di indeks 0, deklarasi
                 // versinya yang hilang, dan itu sudah E006.
                 self.error(
                     "E604",
                     stmts[i].span(),
-                    "`amends` harus statement kedua, tepat setelah deklarasi versi",
+                    tr(
+                        "`amends` must be the second statement, right after the version declaration",
+                        "`amends` harus statement kedua, tepat setelah deklarasi versi",
+                    ),
                 );
             }
         }
         if let Some(&first_amends) = amends_at.first() {
             for s in &stmts[..first_amends] {
                 if let Stmt::Import(_, span) = s {
-                    self.error("E603", *span, "`import` harus ditulis setelah `amends`");
+                    self.error(
+                        "E603",
+                        *span,
+                        tr(
+                            "`import` must come after `amends`",
+                            "`import` harus ditulis setelah `amends`",
+                        ),
+                    );
                 }
             }
         }
@@ -277,12 +314,22 @@ impl Load<'_> {
             self.error(
                 "E107",
                 r.span,
-                format!("`{}` ada di luar folder `{CONFIG_FILE}`", r.value),
+                tr(
+                    format!("`{}` is outside the `{CONFIG_FILE}` folder", r.value),
+                    format!("`{}` ada di luar folder `{CONFIG_FILE}`", r.value),
+                ),
             );
             return;
         }
         if let Err(e) = literal::file_path(&r.value) {
-            self.error("E007", r.span, format!("`{}` bukan {e}", r.value));
+            self.error(
+                "E007",
+                r.span,
+                tr(
+                    format!("`{}` isn't {}", r.value, e.en),
+                    format!("`{}` bukan {}", r.value, e.id),
+                ),
+            );
             return;
         }
         let existing = if name == self.entry_key {
@@ -295,7 +342,10 @@ impl Load<'_> {
                 self.error(
                     "E602",
                     r.span,
-                    format!("import melingkar: `{name}` sedang dimuat dan di-import lagi di sini"),
+                    tr(
+                        format!("circular import: `{name}` is still loading and is imported again here"),
+                        format!("import melingkar: `{name}` sedang dimuat dan di-import lagi di sini"),
+                    ),
                 );
             }
             // Sudah dimuat: satu file hanya diterapkan sekali.
@@ -306,7 +356,14 @@ impl Load<'_> {
                 self.files.push(SourceFile::new(&name, &text));
                 self.visit(self.files.len() - 1);
             }
-            Err(e) => self.error("E601", r.span, format!("tidak bisa membaca `{name}`: {e}")),
+            Err(e) => self.error(
+                "E601",
+                r.span,
+                tr(
+                    format!("can't read `{name}`: {e}"),
+                    format!("tidak bisa membaca `{name}`: {e}"),
+                ),
+            ),
         }
     }
 }

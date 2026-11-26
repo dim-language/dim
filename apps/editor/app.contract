@@ -64,6 +64,7 @@ shape Diag
   severity: string
   code: string
   message: string
+  messageId: string
   file: string
   line: number
   col: number
@@ -838,7 +839,7 @@ component Dim
                     button press=showAt(d.file, d.start, d.end) appearance="none" display="flex" flex-direction="row" align-items="flex-start" gap=8 padding=8 border-radius=6 text-align="start" font-size=12 testId=`problem-${d.file}-${d.line}`
                       image (d.severity == "error" ? "symbol:icon.error" : "symbol:icon.warning") width=16 height=16 flex-shrink=0 color=(d.severity == "error" ? "-exact-system-red" : "-exact-system-orange") aria-label=(d.severity == "error" ? t("error") : t("warning"))
                       column gap=2 flex=1 min-width=0
-                        text d.message lang="id"
+                        text (language == "id" ? d.messageId : d.message) lang=language
                         text t("lineInFile", file=d.file, line=d.line) font-size=11 color="-exact-secondary-label"
             button press=toggleProblems aria-expanded=problemsOpen appearance="none" height=36 flex-shrink=0 box-sizing="border-box" display="flex" flex-direction="row" align-items="center" gap=8 padding-left=16 padding-right=16 font-size=12 color="-exact-secondary-label" text-align="start" box-shadow="inset 0 1px 0 -exact-separator" testId="status-button"
               if map.diags.length == 0

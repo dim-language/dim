@@ -131,7 +131,8 @@ remove shop.reports;
 fn removed_relation_takes_its_steps_but_an_emptied_branch_is_an_error() {
     let out = derived("remove nightly;");
     assert_eq!(codes(&out), ["E612"], "{}", out.render_diagnostics());
-    assert!(out.diagnostics[0].message.contains("dihapus"));
+    assert!(out.diagnostics[0].message.contains("removed"));
+    assert!(out.diagnostics[0].message_id.contains("dihapus"));
     let m = ok(derived("remove nightly;\nremove checkout.report;"));
     assert!(m.relation("nightly").is_none());
 }

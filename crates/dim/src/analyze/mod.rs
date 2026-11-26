@@ -18,6 +18,7 @@ mod relations;
 mod resolve;
 mod values;
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use crate::Reference;
@@ -179,7 +180,7 @@ fn kind_list(kinds: &[Kind]) -> String {
 }
 
 impl Analyzer<'_> {
-    pub(crate) fn error(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
+    pub(crate) fn error(&mut self, code: &'static str, span: Span, msg: crate::i18n::Localized) {
         err(self.diags, code, span, msg);
     }
 
@@ -261,7 +262,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E102",
                     d.span,
-                    format!("`{kind}` hanya boleh dideklarasikan di `dim.config`"),
+                    tr(
+                        format!("`{kind}` can only be declared in `dim.config`"),
+                        format!("`{kind}` hanya boleh dideklarasikan di `dim.config`"),
+                    ),
                 );
             }
             Stmt::Element(e) => match e.kind {
@@ -272,7 +276,10 @@ impl Analyzer<'_> {
                     self.error(
                         "E201",
                         e.kind_span,
-                        format!("`{}` hanya boleh di dalam {parents}", k.as_str()),
+                        tr(
+                            format!("a `{}` is only allowed inside {parents}", k.as_str()),
+                            format!("`{}` hanya boleh di dalam {parents}", k.as_str()),
+                        ),
                     );
                 }
             },
@@ -282,26 +289,53 @@ impl Analyzer<'_> {
                 if self.amends {
                     self.remove(target, *span);
                 } else {
-                    self.error("E606", *span, "`remove` hanya boleh di file yang memakai `amends`");
+                    self.error(
+                        "E606",
+                        *span,
+                        tr(
+                            "`remove` is only allowed in a file that uses `amends`",
+                            "`remove` hanya boleh di file yang memakai `amends`",
+                        ),
+                    );
                 }
             }
             Stmt::Unset { span, .. } => {
                 if self.amends {
-                    self.error("E608", *span, "`unset` hanya boleh langsung di dalam blok `extend`");
+                    self.error(
+                        "E608",
+                        *span,
+                        tr(
+                            "`unset` is only allowed directly inside an `extend` block",
+                            "`unset` hanya boleh langsung di dalam blok `extend`",
+                        ),
+                    );
                 } else {
-                    self.error("E606", *span, "`unset` hanya boleh di file yang memakai `amends`");
+                    self.error(
+                        "E606",
+                        *span,
+                        tr(
+                            "`unset` is only allowed in a file that uses `amends`",
+                            "`unset` hanya boleh di file yang memakai `amends`",
+                        ),
+                    );
                 }
             }
             Stmt::Flow { id, name, body, span } => self.add_flow(id, name, body, *span),
             Stmt::Prop(p) => self.error(
                 "E001",
                 p.span,
-                format!("properti `{}` tidak boleh di tingkat atas file", p.key.name),
+                tr(
+                    format!("property `{}` isn't allowed at the top level of a file", p.key.name),
+                    format!("properti `{}` tidak boleh di tingkat atas file", p.key.name),
+                ),
             ),
             Stmt::Member(m) => self.error(
                 "E001",
                 m.span,
-                format!("member `{}` tidak boleh di tingkat atas file", m.key.name),
+                tr(
+                    format!("member `{}` isn't allowed at the top level of a file", m.key.name),
+                    format!("member `{}` tidak boleh di tingkat atas file", m.key.name),
+                ),
             ),
             Stmt::Step { span, .. }
             | Stmt::Alt { span, .. }
@@ -311,10 +345,27 @@ impl Analyzer<'_> {
             | Stmt::Lane(crate::ast::Branch { span, .. }) => self.error(
                 "E001",
                 *span,
-                "`step`, `opt`, `alt`, `case`, `par`, dan `lane` hanya boleh di dalam `flow`",
+                tr(
+                    "`step`, `opt`, `alt`, `case`, `par`, and `lane` are only allowed inside a `flow`",
+                    "`step`, `opt`, `alt`, `case`, `par`, dan `lane` hanya boleh di dalam `flow`",
+                ),
             ),
-            Stmt::Deploy { span, .. } => self.error("E201", *span, "`deploy` hanya boleh di dalam `node`"),
-            Stmt::Omit { span, .. } => self.error("E201", *span, "`omit` hanya boleh langsung di dalam `environment`"),
+            Stmt::Deploy { span, .. } => self.error(
+                "E201",
+                *span,
+                tr(
+                    "`deploy` is only allowed inside a `node`",
+                    "`deploy` hanya boleh di dalam `node`",
+                ),
+            ),
+            Stmt::Omit { span, .. } => self.error(
+                "E201",
+                *span,
+                tr(
+                    "`omit` is only allowed directly inside an `environment`",
+                    "`omit` hanya boleh langsung di dalam `environment`",
+                ),
+            ),
         }
     }
 
@@ -327,17 +378,36 @@ impl Analyzer<'_> {
             match stmt {
                 Stmt::Prop(p) => self.add_prop(owner, p, block, extend),
                 Stmt::Member(m) => self.add_member(owner, m, extend),
-                Stmt::Element(e) if e.kind == Kind::Environment => {
-                    self.error("E603", e.kind_span, "`environment` hanya boleh di tingkat atas file")
-                }
+                Stmt::Element(e) if e.kind == Kind::Environment => self.error(
+                    "E603",
+                    e.kind_span,
+                    tr(
+                        "`environment` is only allowed at the top level of a file",
+                        "`environment` hanya boleh di tingkat atas file",
+                    ),
+                ),
                 Stmt::Element(e) => self.add_element(Some(owner), e),
                 Stmt::Relation(r) => self.add_relation(Some(owner), r),
                 Stmt::Extend { target, body, .. } => self.extend(Some(owner), target, body),
                 Stmt::Unset { key, arg, span } => {
                     if !self.amends {
-                        self.error("E606", *span, "`unset` hanya boleh di file yang memakai `amends`");
+                        self.error(
+                            "E606",
+                            *span,
+                            tr(
+                                "`unset` is only allowed in a file that uses `amends`",
+                                "`unset` hanya boleh di file yang memakai `amends`",
+                            ),
+                        );
                     } else if !extend {
-                        self.error("E608", *span, "`unset` hanya boleh langsung di dalam blok `extend`");
+                        self.error(
+                            "E608",
+                            *span,
+                            tr(
+                                "`unset` is only allowed directly inside an `extend` block",
+                                "`unset` hanya boleh langsung di dalam blok `extend`",
+                            ),
+                        );
                     } else {
                         self.unset(owner, key, arg.as_ref(), *span);
                     }
@@ -351,7 +421,14 @@ impl Analyzer<'_> {
                     if self.kind(owner) == Kind::Node {
                         self.add_deploy(owner, id, container, body.as_ref(), *span);
                     } else {
-                        self.error("E201", *span, "`deploy` hanya boleh di dalam `node`");
+                        self.error(
+                            "E201",
+                            *span,
+                            tr(
+                                "`deploy` is only allowed inside a `node`",
+                                "`deploy` hanya boleh di dalam `node`",
+                            ),
+                        );
                     }
                 }
                 Stmt::Omit { container, span } => {
@@ -363,19 +440,71 @@ impl Analyzer<'_> {
                             span: *span,
                         });
                     } else {
-                        self.error("E201", *span, "`omit` hanya boleh langsung di dalam `environment`");
+                        self.error(
+                            "E201",
+                            *span,
+                            tr(
+                                "`omit` is only allowed directly inside an `environment`",
+                                "`omit` hanya boleh langsung di dalam `environment`",
+                            ),
+                        );
                     }
                 }
-                Stmt::Version(_, span) => self.error("E006", *span, "deklarasi versi hanya boleh di tingkat atas file"),
-                Stmt::Import(_, span) => self.error("E603", *span, "`import` hanya boleh di tingkat atas file"),
-                Stmt::Amends(_, span) => self.error("E603", *span, "`amends` hanya boleh di tingkat atas file"),
-                Stmt::Remove { span, .. } => self.error("E603", *span, "`remove` hanya boleh di tingkat atas file"),
-                Stmt::Flow { span, .. } => self.error("E603", *span, "`flow` hanya boleh di tingkat atas file"),
-                Stmt::Decl(d) => self.error("E102", d.span, "deklarasi konfigurasi hanya boleh di `dim.config`"),
+                Stmt::Version(_, span) => self.error(
+                    "E006",
+                    *span,
+                    tr(
+                        "the version declaration is only allowed at the top level of a file",
+                        "deklarasi versi hanya boleh di tingkat atas file",
+                    ),
+                ),
+                Stmt::Import(_, span) => self.error(
+                    "E603",
+                    *span,
+                    tr(
+                        "`import` is only allowed at the top level of a file",
+                        "`import` hanya boleh di tingkat atas file",
+                    ),
+                ),
+                Stmt::Amends(_, span) => self.error(
+                    "E603",
+                    *span,
+                    tr(
+                        "`amends` is only allowed at the top level of a file",
+                        "`amends` hanya boleh di tingkat atas file",
+                    ),
+                ),
+                Stmt::Remove { span, .. } => self.error(
+                    "E603",
+                    *span,
+                    tr(
+                        "`remove` is only allowed at the top level of a file",
+                        "`remove` hanya boleh di tingkat atas file",
+                    ),
+                ),
+                Stmt::Flow { span, .. } => self.error(
+                    "E603",
+                    *span,
+                    tr(
+                        "`flow` is only allowed at the top level of a file",
+                        "`flow` hanya boleh di tingkat atas file",
+                    ),
+                ),
+                Stmt::Decl(d) => self.error(
+                    "E102",
+                    d.span,
+                    tr(
+                        "configuration declarations are only allowed in `dim.config`",
+                        "deklarasi konfigurasi hanya boleh di `dim.config`",
+                    ),
+                ),
                 other => self.error(
                     "E001",
                     other.span(),
-                    "`step`, `opt`, `alt`, `case`, `par`, dan `lane` hanya boleh di dalam `flow`",
+                    tr(
+                        "`step`, `opt`, `alt`, `case`, `par`, and `lane` are only allowed inside a `flow`",
+                        "`step`, `opt`, `alt`, `case`, `par`, dan `lane` hanya boleh di dalam `flow`",
+                    ),
                 ),
             }
         }
@@ -431,10 +560,18 @@ impl Analyzer<'_> {
             Some(p) => allowed.contains(&self.kind(p)),
         };
         if !ok {
+            let kind = e.kind.as_str();
             let msg = if allowed.is_empty() {
-                format!("`{}` hanya boleh di tingkat atas file", e.kind.as_str())
+                tr(
+                    format!("a `{kind}` is only allowed at the top level of a file"),
+                    format!("`{kind}` hanya boleh di tingkat atas file"),
+                )
             } else {
-                format!("`{}` hanya boleh di dalam {}", e.kind.as_str(), kind_list(allowed))
+                let list = kind_list(allowed);
+                tr(
+                    format!("a `{kind}` is only allowed inside {list}"),
+                    format!("`{kind}` hanya boleh di dalam {list}"),
+                )
             };
             self.error("E201", e.kind_span, msg);
         }
@@ -442,23 +579,38 @@ impl Analyzer<'_> {
             self.error(
                 "E203",
                 e.id.span,
-                format!(
-                    "elemen `{}` wajib punya nama: `{} {} \"<nama>\"`",
-                    e.id.name,
-                    e.kind.as_str(),
-                    e.id.name
+                tr(
+                    format!(
+                        "element `{}` must have a name: `{} {} \"<name>\"`",
+                        e.id.name,
+                        e.kind.as_str(),
+                        e.id.name
+                    ),
+                    format!(
+                        "elemen `{}` wajib punya nama: `{} {} \"<nama>\"`",
+                        e.id.name,
+                        e.kind.as_str(),
+                        e.id.name
+                    ),
                 ),
             );
         }
         let env = parent.is_some_and(|p| self.nodes[p].env);
         if let Some(existing) = self.live_child(parent, env, &e.id.name) {
             let what = if parent.is_none() && self.nodes[existing].span.file != e.span.file {
-                format!(
-                    "`{}` sudah dideklarasikan di file lain; pakai `extend {}` untuk menambah isinya",
-                    e.id.name, self.nodes[existing].path
+                let (id, path) = (&e.id.name, &self.nodes[existing].path);
+                tr(
+                    format!("`{id}` is already declared in another file; use `extend {path}` to add to it"),
+                    format!("`{id}` sudah dideklarasikan di file lain; pakai `extend {path}` untuk menambah isinya"),
                 )
             } else {
-                format!("id `{}` sudah dipakai elemen lain di blok yang sama", e.id.name)
+                tr(
+                    format!(
+                        "id `{}` is already used by another element in the same block",
+                        e.id.name
+                    ),
+                    format!("id `{}` sudah dipakai elemen lain di blok yang sama", e.id.name),
+                )
             };
             self.error("E202", e.id.span, what);
             return;
@@ -474,14 +626,20 @@ impl Analyzer<'_> {
             self.error(
                 "E203",
                 e.id.span,
-                format!("environment `{}` wajib punya nama", e.id.name),
+                tr(
+                    format!("environment `{}` must have a name", e.id.name),
+                    format!("environment `{}` wajib punya nama", e.id.name),
+                ),
             );
         }
         if self.live_child(None, true, &e.id.name).is_some() {
             self.error(
                 "E705",
                 e.id.span,
-                format!("environment `{}` sudah dideklarasikan", e.id.name),
+                tr(
+                    format!("environment `{}` is already declared", e.id.name),
+                    format!("environment `{}` sudah dideklarasikan", e.id.name),
+                ),
             );
             return;
         }
@@ -496,7 +654,10 @@ impl Analyzer<'_> {
             self.error(
                 "E202",
                 id.span,
-                format!("id `{}` sudah dipakai elemen lain di blok yang sama", id.name),
+                tr(
+                    format!("id `{}` is already used by another element in the same block", id.name),
+                    format!("id `{}` sudah dipakai elemen lain di blok yang sama", id.name),
+                ),
             );
             return;
         }
@@ -513,14 +674,21 @@ impl Analyzer<'_> {
             && let Some(pos) = self.nodes[owner].props.iter().position(|e| e.prop.key.name == key)
         {
             if self.nodes[owner].props[pos].block == block {
-                self.error("E206", p.key.span, format!("`{key}` ditulis lebih dari sekali"));
+                self.error(
+                    "E206",
+                    p.key.span,
+                    tr(
+                        format!("`{key}` is written more than once"),
+                        format!("`{key}` ditulis lebih dari sekali"),
+                    ),
+                );
             } else if extend && self.amends {
                 self.nodes[owner].props[pos] = PropEntry { prop: p.clone(), block };
             } else {
                 self.error(
                     "E605",
                     p.key.span,
-                    format!("`{key}` sudah diisi; `extend` di file biasa hanya mengisi properti yang belum ada (ubah lewat file `amends`)"),
+                    tr(format!("`{key}` is already set; in an ordinary file, `extend` only fills in properties that aren't set yet (change it in an `amends` file)"), format!("`{key}` sudah diisi; `extend` di file biasa hanya mengisi properti yang belum ada (ubah lewat file `amends`)")),
                 );
             }
             return;
@@ -557,7 +725,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E303",
                     m.span,
-                    format!("`{} {shown}` sudah ada di elemen ini", m.key.name),
+                    tr(
+                        format!("`{} {shown}` already exists on this element", m.key.name),
+                        format!("`{} {shown}` sudah ada di elemen ini", m.key.name),
+                    ),
                 );
             }
             return;
@@ -574,7 +745,14 @@ impl Analyzer<'_> {
             for stmt in &body.stmts {
                 match stmt {
                     Stmt::Prop(p) => props.push(p.clone()),
-                    other => self.error("E204", other.span(), "blok relasi hanya berisi properti"),
+                    other => self.error(
+                        "E204",
+                        other.span(),
+                        tr(
+                            "a relation block holds only properties",
+                            "blok relasi hanya berisi properti",
+                        ),
+                    ),
                 }
             }
         }
@@ -595,10 +773,24 @@ impl Analyzer<'_> {
 
     fn add_flow(&mut self, id: &Ident, name: &Option<Text>, body: &Block, span: Span) {
         if name.is_none() {
-            self.error("E203", id.span, format!("flow `{}` wajib punya nama", id.name));
+            self.error(
+                "E203",
+                id.span,
+                tr(
+                    format!("flow `{}` must have a name", id.name),
+                    format!("flow `{}` wajib punya nama", id.name),
+                ),
+            );
         }
         if self.flows.iter().any(|f| !f.removed && f.id.name == id.name) {
-            self.error("E611", id.span, format!("flow `{}` sudah dideklarasikan", id.name));
+            self.error(
+                "E611",
+                id.span,
+                tr(
+                    format!("flow `{}` is already declared", id.name),
+                    format!("flow `{}` sudah dideklarasikan", id.name),
+                ),
+            );
             return;
         }
         self.flows.push(FlowDecl {
@@ -629,10 +821,17 @@ impl Analyzer<'_> {
             self.error(
                 "E607",
                 target.span,
-                format!(
-                    "`{}` cocok dengan elemen dan environment; tulis `::{}` untuk elemen",
-                    target.display(),
-                    target.display()
+                tr(
+                    format!(
+                        "`{}` matches both an element and an environment; write `::{}` for the element",
+                        target.display(),
+                        target.display()
+                    ),
+                    format!(
+                        "`{}` cocok dengan elemen dan environment; tulis `::{}` untuk elemen",
+                        target.display(),
+                        target.display()
+                    ),
                 ),
             );
             return None;
@@ -651,7 +850,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E208",
                     target.span,
-                    format!("`{}` sudah dihapus dengan `remove`", target.display()),
+                    tr(
+                        format!("`{}` was already removed with `remove`", target.display()),
+                        format!("`{}` sudah dihapus dengan `remove`", target.display()),
+                    ),
                 );
                 None
             }
@@ -690,7 +892,14 @@ impl Analyzer<'_> {
                 self.error(
                     "E607",
                     target.span,
-                    format!("`{name}` cocok dengan lebih dari satu jenis target; tulis `remove ::{name}` untuk elemen"),
+                    tr(
+                        format!(
+                            "`{name}` matches more than one kind of target; write `remove ::{name}` for the element"
+                        ),
+                        format!(
+                            "`{name}` cocok dengan lebih dari satu jenis target; tulis `remove ::{name}` untuk elemen"
+                        ),
+                    ),
                 );
                 return;
             }
@@ -710,7 +919,10 @@ impl Analyzer<'_> {
             self.error(
                 "E208",
                 target.span,
-                format!("tidak ada elemen, relasi, flow, atau environment bernama `{name}`"),
+                tr(
+                    format!("there's no element, relation, flow, or environment named `{name}`"),
+                    format!("tidak ada elemen, relasi, flow, atau environment bernama `{name}`"),
+                ),
             );
             return;
         }
@@ -726,9 +938,15 @@ impl Analyzer<'_> {
                 self.error(
                     "E607",
                     target.span,
-                    format!(
-                        "`{}` cocok dengan elemen dan cabang flow; tulis `::` untuk elemen",
-                        target.display()
+                    tr(
+                        format!(
+                            "`{}` matches both an element and a flow branch; write `::` for the element",
+                            target.display()
+                        ),
+                        format!(
+                            "`{}` cocok dengan elemen dan cabang flow; tulis `::` untuk elemen",
+                            target.display()
+                        ),
                     ),
                 );
                 return;
@@ -738,7 +956,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E208",
                     target.segments[1].span,
-                    format!("flow `{}` tidak punya cabang `{branch}`", target.segments[0].name),
+                    tr(
+                        format!("flow `{}` has no branch `{branch}`", target.segments[0].name),
+                        format!("flow `{}` tidak punya cabang `{branch}`", target.segments[0].name),
+                    ),
                 );
                 return;
             }
@@ -746,7 +967,14 @@ impl Analyzer<'_> {
             return;
         }
         if target.start == PathStart::This {
-            self.error("E210", span, "`this` tidak boleh dipakai di tingkat atas file");
+            self.error(
+                "E210",
+                span,
+                tr(
+                    "`this` can't be used at the top level of a file",
+                    "`this` tidak boleh dipakai di tingkat atas file",
+                ),
+            );
             return;
         }
         if let Some(idx) = self.element_target(None, target, "E208") {
@@ -788,21 +1016,41 @@ impl Analyzer<'_> {
             });
             if self.nodes[owner].members.len() == before {
                 let what = arg.map_or(String::new(), |v| format!(" {}", value_text(v)));
-                self.error("E608", span, format!("tidak ada `{kw}{what}` untuk di-unset"));
+                self.error(
+                    "E608",
+                    span,
+                    tr(
+                        format!("there's no `{kw}{what}` to unset"),
+                        format!("tidak ada `{kw}{what}` untuk di-unset"),
+                    ),
+                );
             }
             return;
         }
         if arg.is_some() {
-            self.error("E608", span, format!("`unset {kw}` tidak memakai nilai"));
+            self.error(
+                "E608",
+                span,
+                tr(
+                    format!("`unset {kw}` takes no value"),
+                    format!("`unset {kw}` tidak memakai nilai"),
+                ),
+            );
             return;
         }
         if !self.nodes[owner].props.iter().any(|p| p.prop.key.name == kw) {
             self.error(
                 "E608",
                 span,
-                format!(
-                    "`{kw}` tidak ditulis di `{}`, jadi tidak bisa di-unset",
-                    self.nodes[owner].path
+                tr(
+                    format!(
+                        "`{kw}` isn't written on `{}`, so it can't be unset",
+                        self.nodes[owner].path
+                    ),
+                    format!(
+                        "`{kw}` tidak ditulis di `{}`, jadi tidak bisa di-unset",
+                        self.nodes[owner].path
+                    ),
                 ),
             );
             return;
@@ -811,9 +1059,15 @@ impl Analyzer<'_> {
             self.error(
                 "E608",
                 span,
-                format!(
-                    "`{kw}` wajib di `{}`; tulis ulang propertinya untuk mengubah nilainya",
-                    self.kind(owner).as_str()
+                tr(
+                    format!(
+                        "`{kw}` is required on a `{}`; write the property again to change its value",
+                        self.kind(owner).as_str()
+                    ),
+                    format!(
+                        "`{kw}` wajib di `{}`; tulis ulang propertinya untuk mengubah nilainya",
+                        self.kind(owner).as_str()
+                    ),
                 ),
             );
             return;

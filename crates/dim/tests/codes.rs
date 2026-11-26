@@ -439,6 +439,20 @@ fn every_case_reports_only_its_code() {
         if out.model.is_some() {
             failures.push(format!("{}: model tetap dihasilkan walau ada error", c.code));
         }
+        for d in &out.diagnostics {
+            if let Some(word) = untranslated(&d.message) {
+                failures.push(format!(
+                    "{}: pesan Inggris memuat kata Indonesia `{word}`: {}",
+                    d.code, d.message
+                ));
+            }
+            if d.message_id.is_empty() || d.message_id == d.message {
+                failures.push(format!(
+                    "{}: pesan Indonesia kosong atau sama dengan pesan Inggris: {}",
+                    d.code, d.message
+                ));
+            }
+        }
     }
     assert!(
         failures.is_empty(),
@@ -503,4 +517,21 @@ fn amends_without_a_version_is_e006_not_a_panic() {
         &[("a.dim", "dim \"0.6\";")],
     );
     assert!(codes(&out).contains(&"E006"), "{}", out.render_diagnostics());
+}
+
+/// Kata Indonesia umum yang tidak boleh muncul di pesan bahasa Inggris (`Diagnostic::message`).
+fn untranslated(message: &str) -> Option<&'static str> {
+    const WORDS: &[&str] = &[
+        "tidak", "harus", "wajib", "sudah", "hanya", "bukan", "belum", "pakai", "tulis", "butuh", "dengan", "atau",
+        "berlaku", "boleh", "dipakai", "ditulis", "di dalam",
+    ];
+    let lower = message.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && c != ' ').collect();
+    WORDS.iter().copied().find(|w| {
+        if w.contains(' ') {
+            lower.contains(w)
+        } else {
+            words.iter().any(|chunk| chunk.split(' ').any(|t| t == *w))
+        }
+    })
 }

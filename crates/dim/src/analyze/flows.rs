@@ -1,5 +1,6 @@
 //! Flow (SPEC §12): step, cabang `opt`/`alt`/`par`, dan penomoran.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 
 use super::Analyzer;
@@ -70,7 +71,14 @@ impl Analyzer<'_> {
                 if let Stmt::Prop(p) = stmt {
                     let key = p.key.name.as_str();
                     if seen_props.iter().any(|k| k == key) {
-                        self.error("E206", p.key.span, format!("`{key}` ditulis lebih dari sekali"));
+                        self.error(
+                            "E206",
+                            p.key.span,
+                            tr(
+                                format!("`{key}` is written more than once"),
+                                format!("`{key}` ditulis lebih dari sekali"),
+                            ),
+                        );
                         continue;
                     }
                     seen_props.push(key.to_string());
@@ -85,7 +93,10 @@ impl Analyzer<'_> {
                                         self.error(
                                             "E104",
                                             s,
-                                            format!("tag `{w}` tidak dideklarasikan di `dim.config`"),
+                                            tr(
+                                                format!("tag `{w}` isn't declared in `dim.config`"),
+                                                format!("tag `{w}` tidak dideklarasikan di `dim.config`"),
+                                            ),
                                         );
                                     }
                                 }
@@ -95,7 +106,10 @@ impl Analyzer<'_> {
                         _ => self.error(
                             "E204",
                             p.key.span,
-                            format!("`{key}` tidak berlaku di `flow`; yang berlaku: `description`, `tags`, `meta`"),
+                            tr(
+                                format!("`{key}` doesn't apply to a `flow`; these do: `description`, `tags`, `meta`"),
+                                format!("`{key}` tidak berlaku di `flow`; yang berlaku: `description`, `tags`, `meta`"),
+                            ),
                         ),
                     }
                 }
@@ -103,12 +117,22 @@ impl Analyzer<'_> {
             let items = self.sequence(&body.stmts, &mut ctx);
             if items.is_empty() {
                 if !ctx.bad {
-                    let why = if ctx.lost {
-                        " (semua step-nya hilang karena relasinya dihapus; hapus flow ini juga)"
+                    let (why_en, why) = if ctx.lost {
+                        (
+                            " (all its steps disappeared because their relations were removed; remove this flow too)",
+                            " (semua step-nya hilang karena relasinya dihapus; hapus flow ini juga)",
+                        )
                     } else {
-                        ""
+                        ("", "")
                     };
-                    self.error("E612", id.span, format!("flow `{}` tidak punya step{why}", id.name));
+                    self.error(
+                        "E612",
+                        id.span,
+                        tr(
+                            format!("flow `{}` has no steps{why_en}", id.name),
+                            format!("flow `{}` tidak punya step{why}", id.name),
+                        ),
+                    );
                 }
                 continue;
             }
@@ -136,7 +160,10 @@ impl Analyzer<'_> {
                         self.error(
                             "E610",
                             relation.span,
-                            format!("tidak ada relasi dengan id `{}`", relation.name),
+                            tr(
+                                format!("there's no relation with id `{}`", relation.name),
+                                format!("tidak ada relasi dengan id `{}`", relation.name),
+                            ),
                         );
                         ctx.bad = true;
                     }
@@ -167,13 +194,19 @@ impl Analyzer<'_> {
                     self.error(
                         "E001",
                         b.span,
-                        format!("`{kw}` hanya boleh langsung di dalam `{parent}`"),
+                        tr(
+                            format!("`{kw}` is only allowed directly inside `{parent}`"),
+                            format!("`{kw}` hanya boleh langsung di dalam `{parent}`"),
+                        ),
                     );
                 }
                 other => self.error(
                     "E204",
                     other.span(),
-                    "flow hanya berisi `description`, `tags`, `meta`, `step`, `opt`, `alt`, dan `par`",
+                    tr(
+                        "a flow holds only `description`, `tags`, `meta`, `step`, `opt`, `alt`, and `par`",
+                        "flow hanya berisi `description`, `tags`, `meta`, `step`, `opt`, `alt`, dan `par`",
+                    ),
                 ),
             }
         }
@@ -186,13 +219,23 @@ impl Analyzer<'_> {
             self.error(
                 "E613",
                 span,
-                format!("`{kw}` wajib punya id dan label: `{kw} <id> \"<label>\" {{ … }}`"),
+                tr(
+                    format!("`{kw}` must have an id and a label: `{kw} <id> \"<label>\" {{ … }}`"),
+                    format!("`{kw}` wajib punya id dan label: `{kw} <id> \"<label>\" {{ … }}`"),
+                ),
             );
             ctx.bad = true;
             return None;
         };
         if !ctx.branch_ids.insert(id.name.clone()) {
-            self.error("E611", id.span, format!("cabang `{}` sudah ada di flow ini", id.name));
+            self.error(
+                "E611",
+                id.span,
+                tr(
+                    format!("branch `{}` already exists in this flow", id.name),
+                    format!("cabang `{}` sudah ada di flow ini", id.name),
+                ),
+            );
             return None;
         }
         if ctx.removed.contains(&id.name) {
@@ -200,12 +243,22 @@ impl Analyzer<'_> {
         }
         let items = self.sequence(&b.body.stmts, ctx);
         if items.is_empty() && !ctx.bad {
-            let why = if ctx.lost {
-                " (step-nya hilang karena relasinya dihapus; hapus cabang ini juga)"
+            let (why_en, why) = if ctx.lost {
+                (
+                    " (its steps disappeared because their relations were removed; remove this branch too)",
+                    " (step-nya hilang karena relasinya dihapus; hapus cabang ini juga)",
+                )
             } else {
-                ""
+                ("", "")
             };
-            self.error("E612", id.span, format!("cabang `{}` kosong{why}", id.name));
+            self.error(
+                "E612",
+                id.span,
+                tr(
+                    format!("branch `{}` is empty{why_en}", id.name),
+                    format!("cabang `{}` kosong{why}", id.name),
+                ),
+            );
             return None;
         }
         Some(Br {
@@ -222,7 +275,14 @@ impl Analyzer<'_> {
             let b = match (kw, stmt) {
                 ("case", Stmt::Case(b)) | ("lane", Stmt::Lane(b)) => b,
                 _ => {
-                    self.error("E001", stmt.span(), format!("blok `{block}` hanya berisi `{kw}`"));
+                    self.error(
+                        "E001",
+                        stmt.span(),
+                        tr(
+                            format!("an `{block}` block holds only `{kw}`"),
+                            format!("blok `{block}` hanya berisi `{kw}`"),
+                        ),
+                    );
                     continue;
                 }
             };
@@ -234,7 +294,14 @@ impl Analyzer<'_> {
         let removed = body.stmts.iter().filter(|s| matches!(s, Stmt::Case(b) | Stmt::Lane(b) if b.id.as_ref().is_some_and(|i| ctx.removed.contains(&i.name)))).count();
         if written - removed < 2 {
             let kspan = Span::new(span.file, span.start, span.start + block.len());
-            self.error("E612", kspan, format!("`{block}` butuh minimal dua `{kw}`"));
+            self.error(
+                "E612",
+                kspan,
+                tr(
+                    format!("`{block}` needs at least two `{kw}`s"),
+                    format!("`{block}` butuh minimal dua `{kw}`"),
+                ),
+            );
         }
         out
     }
