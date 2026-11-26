@@ -8,4 +8,4 @@ tasks:
     # contoh §13.1 langsung dari spesifikasi.
     inputs:
       - '/docs/examples/**/*'
-      - '/docs/src/content/docs/referensi/spesifikasi/endpoint-http.md'
+      - '/docs/src/content/docs/referensi/spesifikasi/endpoint.md'

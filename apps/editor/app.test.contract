@@ -340,7 +340,7 @@ test "moving waits for a destination, and a wrong one is refused with a reason"
   tap "box-shop.reports" contextmenu
   clock data
   tap "menu-move"
-  expect text "mode-text" == "Choose where to move Laporan Harian"
+  expect text "mode-text" == "Choose where to move Nightly Report"
   tap "box-customer"
   clock data
   expect tree has "map-error"
@@ -410,7 +410,7 @@ test "the chosen element's line is shown in its file"
   clock data
   tap "file-shop.dim"
   clock data
-  expect state curLine == 217
+  expect state curLine == 223
   expect tree has "current-line"
 
 

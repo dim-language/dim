@@ -464,7 +464,7 @@ fn every_case_reports_only_its_code() {
 
 #[test]
 fn every_code_in_the_spec_has_a_case() {
-    let spec = std::fs::read_to_string(docs().join("src/content/docs/en/referensi/spesifikasi/validasi.md")).unwrap();
+    let spec = std::fs::read_to_string(docs().join("src/content/docs/referensi/spesifikasi/validasi.md")).unwrap();
     let in_spec: BTreeSet<String> = spec
         .lines()
         .filter_map(|l| l.strip_prefix("| `E"))

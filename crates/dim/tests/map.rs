@@ -324,8 +324,8 @@ fn derived_labels_follow_the_relation_and_the_language() {
     );
     assert_eq!(label("repoContract", Lang::En).as_deref(), Some("implements"));
     assert_eq!(label("repoContract", Lang::Id).as_deref(), Some("mengimplementasi"));
-    assert_eq!(label("clickPay", Lang::En).as_deref(), Some("Klik bayar"));
-    assert_eq!(label("openDetail", Lang::En).as_deref(), Some("Buka detail pesanan"));
+    assert_eq!(label("clickPay", Lang::En).as_deref(), Some("Click pay"));
+    assert_eq!(label("openDetail", Lang::En).as_deref(), Some("Open order details"));
 
     let main = common::v(
         r#"system s "S" {
@@ -467,9 +467,9 @@ fn view_carries_text_styles_branches_and_paint_order() {
     assert_eq!(rows.len(), 11);
     assert_eq!(rows[6].0, "7a");
     assert_eq!(rows[6].2, None);
-    assert_eq!(detail.steps[6].meta, "pilihan · Pembayaran berhasil");
+    assert_eq!(detail.steps[6].meta, "pilihan · Payment succeeded");
     assert_eq!((rows[7].0, rows[7].1), ("7a.1", 1));
-    assert_eq!(detail.steps[0].meta, "Klik bayar");
+    assert_eq!(detail.steps[0].meta, "Click pay");
     assert_eq!(
         detail.steps[1].meta, "POST /checkout",
         "label turunan untuk step tanpa catatan"
@@ -655,10 +655,10 @@ fn a_flow_lists_its_steps_and_an_arrow_its_relations() {
     let tree = Tree::new(&model);
     let f = inspect::flow(&tree, "checkout", Lang::Id).expect("flow");
     assert_eq!(f.steps.len(), 11);
-    assert_eq!(f.steps[0].label, "Klik bayar");
+    assert_eq!(f.steps[0].label, "Click pay");
     assert_eq!(f.steps[0].route, "Customer → CheckoutButton.onClick()");
     assert_eq!(f.steps[1].label, "POST /checkout");
-    assert_eq!(f.steps[4].label, "Tagih dulu");
+    assert_eq!(f.steps[4].label, "Charge first");
     assert_eq!((f.steps[6].number.as_str(), f.steps[6].route.as_str()), ("7a", ""));
     assert_eq!((f.steps[9].number.as_str(), f.steps[9].depth), ("7b", 0));
     assert_eq!(f.place.as_ref().unwrap().file, "main.dim");
