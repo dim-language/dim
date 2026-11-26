@@ -60,7 +60,7 @@ fn main_model_elements_in_application_order() {
     assert_eq!(api.techs, ["rust", "axum"]);
     assert_eq!(
         api.base.description.as_deref(),
-        Some("Backend utama.\nMenangani checkout dan order.")
+        Some("The main backend.\nHandles checkout and orders.")
     );
     let Some(Element::Container(gw)) = m.element("payment.gateway") else {
         panic!()
@@ -107,7 +107,7 @@ fn code_level_types() {
     assert!(method.is_async);
     let ret = method.returns.as_ref().unwrap();
     assert_eq!(ret.ty, TypeRef::Optional(Box::new(r("shop.api.orders.order"))));
-    assert_eq!(ret.description.as_deref(), Some("Kosong kalau order tidak ada"));
+    assert_eq!(ret.description.as_deref(), Some("Empty if the order doesn't exist"));
     let Some(Element::Code(alias)) = m.element("shop.api.orders.money") else {
         panic!()
     };

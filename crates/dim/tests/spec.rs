@@ -1,4 +1,4 @@
-//! Contoh di spesifikasi v0.6. Contoh yang utuh dibaca langsung dari `docs/src/content/docs/en/referensi`, jadi
+//! Contoh di spesifikasi v0.6. Contoh yang utuh dibaca langsung dari `docs/src/content/docs/referensi`, jadi
 //! test gagal kalau contoh di docs berubah dan tidak lagi valid.
 
 mod common;
@@ -10,7 +10,7 @@ use serde_json::json;
 
 /// Semua blok kode ```dim di satu halaman spesifikasi.
 fn blocks(page: &str) -> Vec<String> {
-    let text = std::fs::read_to_string(docs().join("src/content/docs/en/referensi").join(page)).unwrap();
+    let text = std::fs::read_to_string(docs().join("src/content/docs/referensi").join(page)).unwrap();
     let mut out = Vec::new();
     let mut cur: Option<String> = None;
     for line in text.lines() {

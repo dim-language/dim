@@ -255,12 +255,12 @@ fn a_map_edit_in_the_local_project_is_written_at_once() {
     ));
     assert!(ok, "{focus}");
     let shop = &disk.files[&format!("{LOCAL_ROOT}/shop.dim")].0;
-    assert!(!shop.contains("Laporan Harian"), "{shop}");
+    assert!(!shop.contains("Nightly Report"), "{shop}");
     let (ok, _) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
     assert!(ok);
     assert!(disk.files[&format!("{LOCAL_ROOT}/shop.dim")]
         .0
-        .contains("Laporan Harian"));
+        .contains("Nightly Report"));
 }
 
 #[test]
