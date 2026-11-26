@@ -3,6 +3,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diagnostic, Span};
+use crate::i18n::tr;
 use crate::lexer::{Tok, Token};
 
 pub fn parse(tokens: Vec<Token>, diags: &mut Vec<Diagnostic>) -> Vec<Stmt> {
@@ -11,7 +12,7 @@ pub fn parse(tokens: Vec<Token>, diags: &mut Vec<Diagnostic>) -> Vec<Stmt> {
     while !p.at(&Tok::Eof) {
         if p.at(&Tok::RBrace) {
             let span = p.span();
-            p.error(span, "`}` tanpa pasangan `{`");
+            p.error(span, tr("`}` without a matching `{`", "`}` tanpa pasangan `{`"));
             p.pos += 1;
             continue;
         }
@@ -60,14 +61,21 @@ impl Parser<'_> {
         t
     }
 
-    fn error(&mut self, span: Span, msg: impl Into<String>) {
+    fn error(&mut self, span: Span, msg: crate::i18n::Localized) {
         self.diags.push(Diagnostic::error("E001", span, msg));
     }
 
     fn expected(&mut self, what: &str) -> Failed {
         let span = self.span();
-        let found = self.peek().to_string();
-        self.error(span, format!("diharapkan {what}, ditemukan {found}"));
+        let (found_en, found_id) = self.peek().describe();
+        let what_en = english_name(what);
+        self.error(
+            span,
+            tr(
+                format!("expected {what_en}, found {found_en}"),
+                format!("diharapkan {what}, ditemukan {found_id}"),
+            ),
+        );
         Failed
     }
 
@@ -124,7 +132,7 @@ impl Parser<'_> {
             Tok::Ident(w) => w,
             Tok::Semi => {
                 let span = self.bump().span;
-                self.error(span, "`;` berlebih");
+                self.error(span, tr("extra `;`", "`;` berlebih"));
                 return Err(Failed);
             }
             _ => return Err(self.expected("statement")),
@@ -273,7 +281,14 @@ impl Parser<'_> {
                 self.diags.push(Diagnostic::error(
                     "E204",
                     span,
-                    format!("`{w}` bukan properti atau statement yang dikenal; relasi ditulis `<id>: <dari> -> <ke>`"),
+                    tr(
+                        format!(
+                            "`{w}` isn't a known property or statement; a relation is written `<id>: <from> -> <to>`"
+                        ),
+                        format!(
+                            "`{w}` bukan properti atau statement yang dikenal; relasi ditulis `<id>: <dari> -> <ke>`"
+                        ),
+                    ),
                 ));
                 Err(Failed)
             }
@@ -285,15 +300,18 @@ impl Parser<'_> {
             let span = self.bump().span;
             if self.at(&Tok::Semi) {
                 let extra = self.bump().span;
-                self.error(extra, "`;` berlebih");
+                self.error(extra, tr("extra `;`", "`;` berlebih"));
             }
             return Ok(span);
         }
         let span = self.prev_span();
-        let found = self.peek().to_string();
+        let (found_en, found_id) = self.peek().describe();
         self.error(
             Span::new(span.file, span.end, span.end),
-            format!("`;` hilang sebelum {found}"),
+            tr(
+                format!("missing `;` before {found_en}"),
+                format!("`;` hilang sebelum {found_id}"),
+            ),
         );
         Err(Failed)
     }
@@ -305,7 +323,13 @@ impl Parser<'_> {
             match self.peek() {
                 Tok::RBrace => break,
                 Tok::Eof => {
-                    self.error(open, "blok tidak ditutup (`}` tidak ditemukan)");
+                    self.error(
+                        open,
+                        tr(
+                            "unclosed block (no closing `}`)",
+                            "blok tidak ditutup (`}` tidak ditemukan)",
+                        ),
+                    );
                     return Err(Failed);
                 }
                 _ => {
@@ -318,7 +342,7 @@ impl Parser<'_> {
         let close = self.bump().span;
         if self.at(&Tok::Semi) {
             let extra = self.bump().span;
-            self.error(extra, "`;` berlebih setelah `}`");
+            self.error(extra, tr("extra `;` after `}`", "`;` berlebih setelah `}`"));
         }
         Ok(Block {
             stmts,
@@ -345,15 +369,21 @@ impl Parser<'_> {
                     self.diags.push(Diagnostic::error(
                         "E003",
                         span,
-                        format!("`{name}` adalah keyword dan tidak bisa dipakai sebagai id"),
+                        tr(
+                            format!("`{name}` is a keyword and can't be used as an id"),
+                            format!("`{name}` adalah keyword dan tidak bisa dipakai sebagai id"),
+                        ),
                     ));
                 } else if !is_camel_case(&name) {
                     self.diags.push(Diagnostic::error(
                         "E005",
                         span,
-                        format!(
-                            "id `{name}` harus ditulis camelCase, mis. `{}`",
-                            suggest_camel_case(&name)
+                        tr(
+                            format!("id `{name}` must be camelCase, e.g. `{}`", suggest_camel_case(&name)),
+                            format!(
+                                "id `{name}` harus ditulis camelCase, mis. `{}`",
+                                suggest_camel_case(&name)
+                            ),
                         ),
                     ));
                 }
@@ -433,7 +463,10 @@ impl Parser<'_> {
         self.diags.push(Diagnostic::error(
             "E401",
             from.span.to(to.span),
-            "relasi wajib punya id: tulis `<id>: <dari> -> <ke>`",
+            tr(
+                "a relation must have an id: write `<id>: <from> -> <to>`",
+                "relasi wajib punya id: tulis `<id>: <dari> -> <ke>`",
+            ),
         ));
         let id = Ident {
             name: String::new(),
@@ -510,7 +543,7 @@ impl Parser<'_> {
     fn semi_after_block(&mut self, end: Span) -> Span {
         if self.at(&Tok::Semi) {
             let extra = self.bump().span;
-            self.error(extra, "`;` berlebih setelah `}`");
+            self.error(extra, tr("extra `;` after `}`", "`;` berlebih setelah `}`"));
         }
         end
     }
@@ -583,7 +616,10 @@ impl Parser<'_> {
                 Tok::Question => {
                     let end = self.bump().span;
                     if matches!(ty, TypeExpr::Optional(..)) {
-                        self.error(end, "`?` hanya boleh sekali berturut-turut");
+                        self.error(
+                            end,
+                            tr("`?` can't follow another `?`", "`?` hanya boleh sekali berturut-turut"),
+                        );
                     }
                     let span = ty.span().to(end);
                     ty = TypeExpr::Optional(Box::new(ty), span);
@@ -617,6 +653,24 @@ impl Parser<'_> {
             segments,
             span: first.to(end),
         })
+    }
+}
+
+/// Nama dalam pesan "diharapkan …" dalam bahasa Inggris.
+fn english_name(what: &str) -> String {
+    match what {
+        "nama properti atau member" => "a property or member name".into(),
+        "nama setelah `.`" => "a name after `.`".into(),
+        "nama setelah `::`" => "a name after `::`".into(),
+        "nama" => "a name".into(),
+        "properti" => "a property".into(),
+        "nilai" => "a value".into(),
+        "member" => "a member".into(),
+        "id" => "an id".into(),
+        "path" => "a path".into(),
+        "statement" => "a statement".into(),
+        "string" => "a string".into(),
+        other => other.into(),
     }
 }
 

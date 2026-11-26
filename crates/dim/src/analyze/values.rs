@@ -1,12 +1,13 @@
 //! Pembaca nilai properti dan member. Setiap fungsi melaporkan bentuk yang salah (E207, kecuali disebut lain)
 //! dan mengembalikan `None`, supaya pemanggil cukup melewati properti itu.
 
+use crate::i18n::tr;
 use serde_json::{Map, Value as Json};
 
 use crate::ast::{Ident, Path, Prop, Text, TypeExpr, Value, is_camel_case, is_reserved, suggest_camel_case};
 use crate::diag::{Diagnostic, Span};
 
-pub(crate) fn err(diags: &mut Vec<Diagnostic>, code: &'static str, span: Span, msg: impl Into<String>) {
+pub(crate) fn err(diags: &mut Vec<Diagnostic>, code: &'static str, span: Span, msg: crate::i18n::Localized) {
     diags.push(Diagnostic::error(code, span, msg));
 }
 
@@ -35,11 +36,27 @@ pub(crate) fn text(v: &Value) -> Option<&Text> {
 
 fn plain(p: &Prop, diags: &mut Vec<Diagnostic>) -> bool {
     if let Some(b) = &p.block {
-        err(diags, "E207", b.span, format!("`{}` tidak memakai blok", p.key.name));
+        err(
+            diags,
+            "E207",
+            b.span,
+            tr(
+                format!("`{}` doesn't take a block", p.key.name),
+                format!("`{}` tidak memakai blok", p.key.name),
+            ),
+        );
         return false;
     }
     if let Some(j) = &p.json {
-        err(diags, "E207", j.span, format!("`{}` tidak memakai blok", p.key.name));
+        err(
+            diags,
+            "E207",
+            j.span,
+            tr(
+                format!("`{}` doesn't take a block", p.key.name),
+                format!("`{}` tidak memakai blok", p.key.name),
+            ),
+        );
         return false;
     }
     true
@@ -57,7 +74,10 @@ pub(crate) fn one_text<'a>(p: &'a Prop, diags: &mut Vec<Diagnostic>) -> Option<&
                     diags,
                     "E207",
                     t.span,
-                    "string multi-baris hanya boleh untuk `description`",
+                    tr(
+                        "multiline strings are only allowed for `description`",
+                        "string multi-baris hanya boleh untuk `description`",
+                    ),
                 );
                 return None;
             }
@@ -68,7 +88,10 @@ pub(crate) fn one_text<'a>(p: &'a Prop, diags: &mut Vec<Diagnostic>) -> Option<&
                 diags,
                 "E207",
                 p.span,
-                format!("`{}` butuh tepat satu string", p.key.name),
+                tr(
+                    format!("`{}` takes exactly one string", p.key.name),
+                    format!("`{}` butuh tepat satu string", p.key.name),
+                ),
             );
             None
         }
@@ -87,7 +110,10 @@ pub(crate) fn one_word<'a>(p: &'a Prop, diags: &mut Vec<Diagnostic>, what: &str)
                 diags,
                 "E207",
                 p.span,
-                format!("`{}` butuh tepat satu {what}", p.key.name),
+                tr(
+                    format!("`{}` takes exactly one {}", p.key.name, en_word(what)),
+                    format!("`{}` butuh tepat satu {what}", p.key.name),
+                ),
             );
             None
         }
@@ -102,7 +128,15 @@ pub(crate) fn words<'a>(p: &'a Prop, diags: &mut Vec<Diagnostic>, what: &str) ->
     let mut out: Vec<(&str, Span)> = Vec::new();
     for v in &p.values {
         let Some((w, span)) = word(v) else {
-            err(diags, "E207", v.span(), format!("`{}` butuh {what}", p.key.name));
+            err(
+                diags,
+                "E207",
+                v.span(),
+                tr(
+                    format!("`{}` takes {}", p.key.name, en_word(what)),
+                    format!("`{}` butuh {what}", p.key.name),
+                ),
+            );
             return None;
         };
         if out.iter().any(|(o, _)| *o == w) {
@@ -110,7 +144,10 @@ pub(crate) fn words<'a>(p: &'a Prop, diags: &mut Vec<Diagnostic>, what: &str) ->
                 diags,
                 "E207",
                 span,
-                format!("`{w}` ditulis dua kali di `{}`", p.key.name),
+                tr(
+                    format!("`{w}` is written twice in `{}`", p.key.name),
+                    format!("`{w}` ditulis dua kali di `{}`", p.key.name),
+                ),
             );
             continue;
         }
@@ -121,7 +158,10 @@ pub(crate) fn words<'a>(p: &'a Prop, diags: &mut Vec<Diagnostic>, what: &str) ->
             diags,
             "E207",
             p.span,
-            format!("`{}` butuh minimal satu {what}", p.key.name),
+            tr(
+                format!("`{}` takes at least one {}", p.key.name, en_word(what)),
+                format!("`{}` butuh minimal satu {what}", p.key.name),
+            ),
         );
         return None;
     }
@@ -138,7 +178,10 @@ pub(crate) fn flag(p: &Prop, diags: &mut Vec<Diagnostic>) -> bool {
             diags,
             "E207",
             v.span(),
-            format!("`{}` adalah flag dan tidak punya nilai", p.key.name),
+            tr(
+                format!("`{}` is a flag and takes no value", p.key.name),
+                format!("`{}` adalah flag dan tidak punya nilai", p.key.name),
+            ),
         );
         return false;
     }
@@ -156,7 +199,10 @@ pub(crate) fn one_int(p: &Prop, diags: &mut Vec<Diagnostic>) -> Option<(u32, Spa
                 diags,
                 "E207",
                 p.span,
-                format!("`{}` butuh tepat satu bilangan bulat", p.key.name),
+                tr(
+                    format!("`{}` takes exactly one integer", p.key.name),
+                    format!("`{}` butuh tepat satu bilangan bulat", p.key.name),
+                ),
             );
             None
         }
@@ -170,7 +216,10 @@ pub(crate) fn check_id(name: &str, span: Span, diags: &mut Vec<Diagnostic>) -> b
             diags,
             "E003",
             span,
-            format!("`{name}` adalah keyword dan tidak bisa dipakai sebagai id"),
+            tr(
+                format!("`{name}` is a keyword and can't be used as an id"),
+                format!("`{name}` adalah keyword dan tidak bisa dipakai sebagai id"),
+            ),
         );
         false
     } else if !is_camel_case(name) {
@@ -179,7 +228,10 @@ pub(crate) fn check_id(name: &str, span: Span, diags: &mut Vec<Diagnostic>) -> b
             diags,
             "E005",
             span,
-            format!("id `{name}` harus ditulis camelCase, mis. `{hint}`"),
+            tr(
+                format!("id `{name}` must be camelCase, e.g. `{hint}`"),
+                format!("id `{name}` harus ditulis camelCase, mis. `{hint}`"),
+            ),
         );
         false
     } else {
@@ -207,7 +259,10 @@ pub(crate) fn meta(p: &Prop, diags: &mut Vec<Diagnostic>) -> Option<Map<String, 
             diags,
             "E009",
             p.span,
-            "`meta` butuh satu objek JSON: `meta { \"key\": nilai }`",
+            tr(
+                "`meta` takes one JSON object: `meta { \"key\": value }`",
+                "`meta` butuh satu objek JSON: `meta { \"key\": nilai }`",
+            ),
         );
         return None;
     };
@@ -218,13 +273,24 @@ pub(crate) fn meta(p: &Prop, diags: &mut Vec<Diagnostic>) -> Option<Map<String, 
                 diags,
                 "E009",
                 json.span,
-                format!("isi `meta` bukan JSON yang valid: {e}"),
+                tr(
+                    format!("the content of `meta` isn't valid JSON: {e}"),
+                    format!("isi `meta` bukan JSON yang valid: {e}"),
+                ),
             );
             return None;
         }
     };
     let Json::Object(map) = parsed else {
-        err(diags, "E009", json.span, "isi `meta` harus satu objek JSON");
+        err(
+            diags,
+            "E009",
+            json.span,
+            tr(
+                "the content of `meta` must be one JSON object",
+                "isi `meta` harus satu objek JSON",
+            ),
+        );
         return None;
     };
     let mut ok = true;
@@ -235,7 +301,10 @@ pub(crate) fn meta(p: &Prop, diags: &mut Vec<Diagnostic>) -> Option<Map<String, 
                 diags,
                 "E009",
                 json.span,
-                format!("key `meta` `{key}` harus camelCase, mis. `{hint}`"),
+                tr(
+                    format!("`meta` key `{key}` must be camelCase, e.g. `{hint}`"),
+                    format!("key `meta` `{key}` harus camelCase, mis. `{hint}`"),
+                ),
             );
             ok = false;
         } else if is_language_property(key) {
@@ -243,10 +312,23 @@ pub(crate) fn meta(p: &Prop, diags: &mut Vec<Diagnostic>) -> Option<Map<String, 
                 diags,
                 "E009",
                 json.span,
-                format!("key `meta` `{key}` sama dengan nama properti bahasa; tulis sebagai properti `{key}`"),
+                tr(
+                    format!("`meta` key `{key}` matches a language property name; write it as the `{key}` property"),
+                    format!("key `meta` `{key}` sama dengan nama properti bahasa; tulis sebagai properti `{key}`"),
+                ),
             );
             ok = false;
         }
     }
     ok.then_some(map)
+}
+
+/// Kata dalam pesan "butuh …" dalam bahasa Inggris.
+pub(crate) fn en_word(what: &str) -> &str {
+    match what {
+        "nama" => "name",
+        "nilai" => "value",
+        "paradigma" => "paradigm",
+        other => other,
+    }
 }

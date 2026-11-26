@@ -1,5 +1,6 @@
 //! Relasi (SPEC §9, §7.5, §13.5): id, `op`, ujung, dan arah data.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use serde_json::{Map, Value as Json};
@@ -44,7 +45,10 @@ impl Analyzer<'_> {
                 if self.nodes[i].removed.is_some_and(|at| self.rels[r].seq < at) {
                     End::Dropped
                 } else {
-                    let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path);
+                    let msg = tr(
+                        format!("`{}` was already removed with `remove`", self.nodes[i].path),
+                        format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path),
+                    );
                     self.error("E208", path.span, msg);
                     End::Failed
                 }
@@ -68,7 +72,13 @@ impl Analyzer<'_> {
                 self.error(
                     "E401",
                     id.span,
-                    format!("id relasi `{}` sudah dipakai; id relasi unik di seluruh model", id.name),
+                    tr(
+                        format!(
+                            "relation id `{}` is already used; relation ids are unique across the model",
+                            id.name
+                        ),
+                        format!("id relasi `{}` sudah dipakai; id relasi unik di seluruh model", id.name),
+                    ),
                 );
                 continue;
             }
@@ -129,7 +139,14 @@ impl Analyzer<'_> {
         for p in &props {
             let key = p.key.name.as_str();
             if !repeatable(key) && seen.contains(&key) {
-                self.error("E206", p.key.span, format!("`{key}` ditulis lebih dari sekali"));
+                self.error(
+                    "E206",
+                    p.key.span,
+                    tr(
+                        format!("`{key}` is written more than once"),
+                        format!("`{key}` ditulis lebih dari sekali"),
+                    ),
+                );
                 continue;
             }
             seen.push(key);
@@ -142,7 +159,10 @@ impl Analyzer<'_> {
                             None => self.error(
                                 "E207",
                                 span,
-                                format!("op `{w}` tidak dikenal; pakai {}", Op::WORDS.join(", ")),
+                                tr(
+                                    format!("unknown op `{w}`; use {}", Op::WORDS.join(", ")),
+                                    format!("op `{w}` tidak dikenal; pakai {}", Op::WORDS.join(", ")),
+                                ),
                             ),
                         }
                     }
@@ -158,12 +178,22 @@ impl Analyzer<'_> {
                 "meta" => meta_out = meta(p, self.diags),
                 _ => {
                     let msg = if env {
-                        format!(
-                            "`{key}` tidak berlaku di relasi infra; yang berlaku: `op`, `tech`, `description`, `tags`, `meta`"
+                        tr(
+                            format!(
+                                "`{key}` doesn't apply to an infra relation; these do: `op`, `tech`, `description`, `tags`, `meta`"
+                            ),
+                            format!(
+                                "`{key}` tidak berlaku di relasi infra; yang berlaku: `op`, `tech`, `description`, `tags`, `meta`"
+                            ),
                         )
                     } else {
-                        format!(
-                            "`{key}` tidak berlaku di relasi; yang berlaku: `op`, `data`, `tech`, `description`, `tags`, `meta`"
+                        tr(
+                            format!(
+                                "`{key}` doesn't apply to a relation; these do: `op`, `data`, `tech`, `description`, `tags`, `meta`"
+                            ),
+                            format!(
+                                "`{key}` tidak berlaku di relasi; yang berlaku: `op`, `data`, `tech`, `description`, `tags`, `meta`"
+                            ),
                         )
                     };
                     self.error("E204", p.key.span, msg);
@@ -172,7 +202,14 @@ impl Analyzer<'_> {
         }
         if !has_op {
             let span = self.rels[r].id.span;
-            self.error("E402", span, "relasi wajib punya `op`, mis. `{ op call; }`");
+            self.error(
+                "E402",
+                span,
+                tr(
+                    "a relation must have an `op`, e.g. `{ op call; }`",
+                    "relasi wajib punya `op`, mis. `{ op call; }`",
+                ),
+            );
         }
         Some((op, data, techs, description, tags, meta_out))
     }
@@ -194,7 +231,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E104",
                     span,
-                    format!("{what} `{w}` tidak dideklarasikan di `dim.config`"),
+                    tr(
+                        format!("{what} `{w}` isn't declared in `dim.config`"),
+                        format!("{what} `{w}` tidak dideklarasikan di `dim.config`"),
+                    ),
                 );
             }
         }
@@ -210,12 +250,22 @@ impl Analyzer<'_> {
                 self.error(
                     "E406",
                     p.span,
-                    "arah data wajib ditulis: `data push <tipe>;` atau `data pull <tipe>;`",
+                    tr(
+                        "the data direction must be written: `data push <type>;` or `data pull <type>;`",
+                        "arah data wajib ditulis: `data push <tipe>;` atau `data pull <tipe>;`",
+                    ),
                 );
                 None
             }
             _ => {
-                self.error("E207", p.span, "tulis `data push <tipe>;` atau `data pull <tipe>;`");
+                self.error(
+                    "E207",
+                    p.span,
+                    tr(
+                        "write `data push <type>;` or `data pull <type>;`",
+                        "tulis `data push <tipe>;` atau `data pull <tipe>;`",
+                    ),
+                );
                 None
             }
         }
@@ -247,7 +297,14 @@ impl Analyzer<'_> {
         let (fk, tk) = (self.kind(from), self.kind(to));
         let span = self.rels[r.rel].id.span;
         if fk.is_deployment() || tk.is_deployment() {
-            self.error("E405", span, "relasi software tidak bisa menunjuk elemen deployment");
+            self.error(
+                "E405",
+                span,
+                tr(
+                    "a software relation can't point to a deployment element",
+                    "relasi software tidak bisa menunjuk elemen deployment",
+                ),
+            );
             return false;
         }
         if from == to {
@@ -255,7 +312,10 @@ impl Analyzer<'_> {
                 self.error(
                     "E403",
                     span,
-                    "relasi ke diri sendiri hanya boleh untuk rekursi: `call` dari `function` atau `method`",
+                    tr(
+                        "a relation to itself is only allowed for recursion: a `call` from a `function` or `method`",
+                        "relasi ke diri sendiri hanya boleh untuk rekursi: `call` dari `function` atau `method`",
+                    ),
                 );
                 return false;
             }
@@ -263,7 +323,10 @@ impl Analyzer<'_> {
             self.error(
                 "E404",
                 span,
-                "relasi antara elemen dan leluhur atau keturunannya selalu hilang saat zoom keluar",
+                tr(
+                    "a relation between an element and its ancestor or descendant always disappears when zooming out",
+                    "relasi antara elemen dan leluhur atau keturunannya selalu hilang saat zoom keluar",
+                ),
             );
             return false;
         }
@@ -284,11 +347,10 @@ impl Analyzer<'_> {
                 }
             };
             if !fits {
-                let msg = format!(
-                    "`{}` dari {} ke {} tidak ada di tabel relasi struktural",
-                    op.as_str(),
-                    self.describe(from),
-                    self.describe(to)
+                let (o, a, b) = (op.as_str(), self.describe(from), self.describe(to));
+                let msg = tr(
+                    format!("`{o}` from {a} to {b} isn't in the table of structural relations"),
+                    format!("`{o}` dari {a} ke {b} tidak ada di tabel relasi struktural"),
                 );
                 self.error("E407", span, msg);
                 ok = false;
@@ -299,13 +361,25 @@ impl Analyzer<'_> {
         }
         for (dir, _) in &r.data {
             let bad = if op.is_structural() {
-                Some("relasi struktural tidak punya `data`".to_string())
+                Some(tr(
+                    "a structural relation has no `data`",
+                    "relasi struktural tidak punya `data`",
+                ))
             } else if tk == Kind::Endpoint {
-                Some("relasi ke endpoint tidak menulis `data`; datanya diambil dari kontrak endpoint".to_string())
+                Some(tr(
+                    "a relation to an endpoint doesn't write `data`; its data comes from the endpoint's contract",
+                    "relasi ke endpoint tidak menulis `data`; datanya diambil dari kontrak endpoint",
+                ))
             } else {
                 match (op, dir) {
-                    (Op::Read | Op::Subscribe, Dir::Push) => Some(format!("`{}` hanya `pull`", op.as_str())),
-                    (Op::Write | Op::Publish, Dir::Pull) => Some(format!("`{}` hanya `push`", op.as_str())),
+                    (Op::Read | Op::Subscribe, Dir::Push) => Some(tr(
+                        format!("`{}` only pulls", op.as_str()),
+                        format!("`{}` hanya `pull`", op.as_str()),
+                    )),
+                    (Op::Write | Op::Publish, Dir::Pull) => Some(tr(
+                        format!("`{}` only pushes", op.as_str()),
+                        format!("`{}` hanya `push`", op.as_str()),
+                    )),
                     _ => None,
                 }
             };
@@ -324,22 +398,31 @@ impl Analyzer<'_> {
     }
 
     /// Pesan pelanggaran aturan ujung untuk `op` interaksi, atau `None`.
-    fn end_rule(&self, op: Op, from: usize, to: usize) -> Option<String> {
+    fn end_rule(&self, op: Op, from: usize, to: usize) -> Option<crate::i18n::Localized> {
         let (fk, tk) = (self.kind(from), self.kind(to));
         let name = op.as_str();
+        let target = self.describe(to);
         if fk == Kind::Person {
             if tk == Kind::Person {
-                return Some("relasi dari `person` ke `person` tidak diizinkan".into());
+                return Some(tr(
+                    "a relation from a `person` to a `person` isn't allowed",
+                    "relasi dari `person` ke `person` tidak diizinkan",
+                ));
             }
             if op != Op::Use {
-                return Some(format!(
-                    "`person` tidak bisa memulai `{name}`; orang memakai aplikasi lewat `op use`"
+                return Some(tr(
+                    format!("a `person` can't start a `{name}`; people use applications through `op use`"),
+                    format!("`person` tidak bisa memulai `{name}`; orang memakai aplikasi lewat `op use`"),
                 ));
             }
             if !(tk == Kind::System || self.container_role(to) == Some(ContainerRole::App)) {
-                return Some(format!(
-                    "`person` hanya memakai `system`, container ber-`role app`, atau elemen di dalamnya, bukan {}",
-                    self.describe(to)
+                return Some(tr(
+                    format!(
+                        "a `person` only uses a `system`, a container with `role app`, or something inside one, not {target}"
+                    ),
+                    format!(
+                        "`person` hanya memakai `system`, container ber-`role app`, atau elemen di dalamnya, bukan {target}"
+                    ),
                 ));
             }
             return None;
@@ -351,46 +434,64 @@ impl Analyzer<'_> {
         match op {
             Op::Use => {
                 if tk == Kind::Endpoint {
-                    return Some(
-                        "relasi ke endpoint memakai `call` (HTTP, gRPC, GraphQL) atau `publish`/`subscribe` (event)"
-                            .into(),
-                    );
+                    return Some(tr(
+                        "a relation to an endpoint uses `call` (HTTP, gRPC, GraphQL) or `publish`/`subscribe` (event)",
+                        "relasi ke endpoint memakai `call` (HTTP, gRPC, GraphQL) atau `publish`/`subscribe` (event)",
+                    ));
                 }
                 if self.is_storage(to) || self.is_queue(to) {
-                    return Some(format!(
-                        "`use` tidak boleh menunjuk penyimpanan atau antrian; pakai `read`, `write`, `publish`, atau `subscribe` ke {}",
-                        self.describe(to)
+                    return Some(tr(
+                        format!(
+                            "`use` can't point to storage or a queue; use `read`, `write`, `publish`, or `subscribe` to {target}"
+                        ),
+                        format!(
+                            "`use` tidak boleh menunjuk penyimpanan atau antrian; pakai `read`, `write`, `publish`, atau `subscribe` ke {target}"
+                        ),
                     ));
                 }
             }
             Op::Call => {
                 if tk == Kind::Person {
-                    return Some("`call` tidak bisa menunjuk `person`".into());
+                    return Some(tr(
+                        "`call` can't point to a `person`",
+                        "`call` tidak bisa menunjuk `person`",
+                    ));
                 }
                 if event {
-                    return Some("endpoint event dipanggil dengan `publish` atau `subscribe`, bukan `call`".into());
+                    return Some(tr(
+                        "an event endpoint is reached with `publish` or `subscribe`, not `call`",
+                        "endpoint event dipanggil dengan `publish` atau `subscribe`, bukan `call`",
+                    ));
                 }
                 if self.is_storage(to) || self.is_queue(to) {
-                    return Some(format!(
-                        "`call` tidak boleh menunjuk penyimpanan atau antrian {}",
-                        self.describe(to)
+                    return Some(tr(
+                        format!("`call` can't point to storage or a queue {target}"),
+                        format!("`call` tidak boleh menunjuk penyimpanan atau antrian {target}"),
                     ));
                 }
             }
             Op::Read | Op::Write => {
                 if !self.is_storage(to) {
-                    return Some(format!(
-                        "`{name}` hanya menunjuk penyimpanan (container ber-`role database`, `storage`, atau `cache`, atau isinya), bukan {}",
-                        self.describe(to)
+                    return Some(tr(
+                        format!(
+                            "`{name}` only points to storage (a container with `role database`, `storage`, or `cache`, or its contents), not {target}"
+                        ),
+                        format!(
+                            "`{name}` hanya menunjuk penyimpanan (container ber-`role database`, `storage`, atau `cache`, atau isinya), bukan {target}"
+                        ),
                     ));
                 }
             }
             Op::Publish | Op::Subscribe => {
                 let queue = tk == Kind::Container && self.info[to].container_role == Some(ContainerRole::Queue);
                 if !(queue || event) {
-                    return Some(format!(
-                        "`{name}` hanya menunjuk container ber-`role queue` atau endpoint event, bukan {}",
-                        self.describe(to)
+                    return Some(tr(
+                        format!(
+                            "`{name}` only points to a container with `role queue` or an event endpoint, not {target}"
+                        ),
+                        format!(
+                            "`{name}` hanya menunjuk container ber-`role queue` atau endpoint event, bukan {target}"
+                        ),
                     ));
                 }
             }
@@ -405,18 +506,28 @@ impl Analyzer<'_> {
         let (fk, tk) = (self.kind(r.from), self.kind(r.to));
         let end_ok = |k: Kind| matches!(k, Kind::Infra | Kind::Deploy);
         if !end_ok(fk) || !end_ok(tk) {
-            self.error("E704", span, "ujung relasi di environment harus `infra` atau `deploy`");
+            self.error(
+                "E704",
+                span,
+                tr(
+                    "both ends of a relation in an environment must be `infra` or `deploy`",
+                    "ujung relasi di environment harus `infra` atau `deploy`",
+                ),
+            );
             return false;
         }
         if fk != Kind::Infra && tk != Kind::Infra {
-            self.error("E704", span, "relasi di environment butuh minimal satu ujung `infra`; relasi antar-deploy diturunkan dari model software");
+            self.error("E704", span, tr("a relation in an environment needs at least one `infra` end; relations between deploys are derived from the software model", "relasi di environment butuh minimal satu ujung `infra`; relasi antar-deploy diturunkan dari model software"));
             return false;
         }
         if !matches!(r.op, Op::Use | Op::Call) {
             self.error(
                 "E704",
                 span,
-                "relasi di environment hanya boleh `op use` atau `op call`",
+                tr(
+                    "a relation in an environment can only be `op use` or `op call`",
+                    "relasi di environment hanya boleh `op use` atau `op call`",
+                ),
             );
             return false;
         }
@@ -428,7 +539,14 @@ impl Analyzer<'_> {
             cur
         };
         if env_of(self, r.from) != env_of(self, r.to) {
-            self.error("E704", span, "kedua ujung relasi infra harus di environment yang sama");
+            self.error(
+                "E704",
+                span,
+                tr(
+                    "both ends of an infra relation must be in the same environment",
+                    "kedua ujung relasi infra harus di environment yang sama",
+                ),
+            );
             return false;
         }
         true

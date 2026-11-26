@@ -679,6 +679,7 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
                 severity: d.severity.to_string(),
                 code: d.code.clone(),
                 message: d.message.clone(),
+                message_id: d.message_id.clone(),
                 file: d.file.clone(),
                 line: d.line,
                 col: d.col,

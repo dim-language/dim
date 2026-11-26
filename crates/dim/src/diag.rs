@@ -1,5 +1,7 @@
 use std::fmt::Write as _;
 
+use crate::i18n::{Lang, Localized};
+
 /// Rentang byte di satu file sumber. `end` eksklusif.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
@@ -33,27 +35,37 @@ pub enum Severity {
 pub struct Diagnostic {
     pub severity: Severity,
     pub code: &'static str,
+    /// Pesan dalam bahasa Inggris, bahasa default compiler.
     pub message: String,
+    /// Pesan yang sama dalam bahasa Indonesia.
+    pub message_id: String,
     pub span: Span,
 }
 
 impl Diagnostic {
-    pub fn error(code: &'static str, span: Span, message: impl Into<String>) -> Self {
+    pub fn error(code: &'static str, span: Span, message: Localized) -> Self {
         Diagnostic {
             severity: Severity::Error,
             code,
-            message: message.into(),
+            message: message.en,
+            message_id: message.id,
             span,
         }
     }
 
-    pub fn warning(code: &'static str, span: Span, message: impl Into<String>) -> Self {
+    pub fn warning(code: &'static str, span: Span, message: Localized) -> Self {
         Diagnostic {
             severity: Severity::Warning,
             code,
-            message: message.into(),
+            message: message.en,
+            message_id: message.id,
             span,
         }
+    }
+
+    /// Pesan dalam bahasa yang diminta.
+    pub fn message_in(&self, lang: Lang) -> &str {
+        lang.pick(&self.message_id, &self.message)
     }
 
     pub fn is_error(&self) -> bool {
@@ -97,8 +109,13 @@ impl SourceFile {
     }
 }
 
-/// Format diagnostik untuk terminal, gaya rustc.
+/// Format diagnostik untuk terminal, gaya rustc, dalam bahasa Inggris.
 pub fn render(diag: &Diagnostic, file: &SourceFile) -> String {
+    render_in(diag, file, Lang::En)
+}
+
+/// Seperti [`render`], dalam bahasa yang diminta.
+pub fn render_in(diag: &Diagnostic, file: &SourceFile, lang: Lang) -> String {
     let label = match diag.severity {
         Severity::Error => "error",
         Severity::Warning => "warning",
@@ -114,7 +131,7 @@ pub fn render(diag: &Diagnostic, file: &SourceFile) -> String {
     let gutter = line.to_string().len();
 
     let mut out = String::new();
-    let _ = writeln!(out, "{label}[{}]: {}", diag.code, diag.message);
+    let _ = writeln!(out, "{label}[{}]: {}", diag.code, diag.message_in(lang));
     let _ = writeln!(out, "{:gutter$}--> {}:{line}:{col}", "", file.name);
     let _ = writeln!(out, "{:gutter$} |", "");
     let _ = writeln!(out, "{line} | {text}");

@@ -1,6 +1,7 @@
 //! Elemen dan relasi output (SPEC §16), sekaligus resolusi tipe (SPEC §8) dan aturan endpoint yang butuh path
 //! (E505, E506, E507).
 
+use crate::i18n::tr;
 use std::collections::{HashMap, HashSet};
 
 use super::Analyzer;
@@ -27,10 +28,14 @@ impl Analyzer<'_> {
             TypeExpr::Named(p) => {
                 let idx = self.resolve(scope, p)?;
                 if !self.kind(idx).is_named_type() {
-                    let msg = format!(
-                        "`{}` adalah `{}`, bukan tipe; tipe adalah `record`, `enum`, `union`, `alias`, `class`, atau `interface`",
-                        self.nodes[idx].path,
-                        self.kind(idx).as_str()
+                    let (path, kind) = (&self.nodes[idx].path, self.kind(idx).as_str());
+                    let msg = tr(
+                        format!(
+                            "`{path}` is a `{kind}`, not a type; types are `record`, `enum`, `union`, `alias`, `class`, or `interface`"
+                        ),
+                        format!(
+                            "`{path}` adalah `{kind}`, bukan tipe; tipe adalah `record`, `enum`, `union`, `alias`, `class`, atau `interface`"
+                        ),
                     );
                     self.error("E306", p.span, msg);
                     return None;
@@ -47,7 +52,10 @@ impl Analyzer<'_> {
                     self.error(
                         "E308",
                         key.span(),
-                        "key `map` harus `string`, `int`, `uuid`, atau `enum`",
+                        tr(
+                            "a `map` key must be `string`, `int`, `uuid`, or an `enum`",
+                            "key `map` harus `string`, `int`, `uuid`, atau `enum`",
+                        ),
                     );
                     return None;
                 }
@@ -114,7 +122,10 @@ impl Analyzer<'_> {
             self.error(
                 "E307",
                 t.span(),
-                "tipe `throws` harus `record`, `enum`, `union`, atau `class`",
+                tr(
+                    "a `throws` type must be a `record`, `enum`, `union`, or `class`",
+                    "tipe `throws` harus `record`, `enum`, `union`, atau `class`",
+                ),
             );
             return None;
         }
@@ -458,9 +469,12 @@ impl Analyzer<'_> {
                 let h = self.resolve(Some(i), &p)?;
                 let same = self.ancestor_or_self(h, Kind::Container) == self.ancestor_or_self(i, Kind::Container);
                 if !matches!(self.kind(h), Kind::Function | Kind::Method) || !same {
-                    let msg = format!(
-                        "`handler` harus menunjuk `function` atau `method` di container yang sama, bukan {}",
-                        self.nodes[h].path
+                    let path = &self.nodes[h].path;
+                    let msg = tr(
+                        format!("`handler` must point to a `function` or `method` in the same container, not {path}"),
+                        format!(
+                            "`handler` harus menunjuk `function` atau `method` di container yang sama, bukan {path}"
+                        ),
                     );
                     self.error("E506", p.span, msg);
                     return None;
@@ -620,9 +634,10 @@ impl Analyzer<'_> {
                 let (name, queue) = (name.clone(), queue.clone());
                 let q = self.resolve(Some(i), &queue)?;
                 if !(self.kind(q) == Kind::Container && self.info[q].container_role == Some(ContainerRole::Queue)) {
-                    let msg = format!(
-                        "antrian event harus container ber-`role queue`, bukan {}",
-                        self.nodes[q].path
+                    let path = &self.nodes[q].path;
+                    let msg = tr(
+                        format!("an event queue must be a container with `role queue`, not {path}"),
+                        format!("antrian event harus container ber-`role queue`, bukan {path}"),
                     );
                     self.error("E507", queue.span, msg);
                     return None;
@@ -673,12 +688,15 @@ impl Analyzer<'_> {
                 }
                 Protocol::Grpc(g) => format!("gRPC {}/{}", g.service, g.rpc),
                 Protocol::Graphql(g) => format!("GraphQL {} {}", g.operation.as_str(), g.field),
-                Protocol::Event(e) => format!("event {} di {}", e.event, e.queue),
+                Protocol::Event(e) => format!("event {} on {}", e.event, e.queue),
             };
             if let Some(first) = seen.get(&(container, key.clone())) {
                 errors.push((
                     self.nodes[i].id.span,
-                    format!("kontrak `{key}` sudah dipakai `{first}` di container yang sama"),
+                    tr(
+                        format!("the contract `{key}` is already used by `{first}` in the same container"),
+                        format!("kontrak `{key}` sudah dipakai `{first}` di container yang sama"),
+                    ),
                 ));
             } else {
                 seen.insert((container, key), self.nodes[i].path.clone());
@@ -727,7 +745,14 @@ impl Analyzer<'_> {
             }
             if cyclic && let Some(&i) = self.by_path.get(name) {
                 let span = self.nodes[i].id.span;
-                self.error("E310", span, format!("alias `{name}` merujuk dirinya sendiri"));
+                self.error(
+                    "E310",
+                    span,
+                    tr(
+                        format!("alias `{name}` refers to itself"),
+                        format!("alias `{name}` merujuk dirinya sendiri"),
+                    ),
+                );
             }
         }
         // Record: rujukan langsung (tanpa pembungkus) ke record lain, lewat alias langsung juga.
@@ -774,8 +799,13 @@ impl Analyzer<'_> {
                 }
                 if cyclic && let Some(&i) = self.by_path.get(r) {
                     let span = self.nodes[i].id.span;
-                    let msg = format!(
-                        "field `{field}` membuat `{r}` merujuk dirinya tanpa `[]`, `?`, atau `map`, jadi nilainya tidak pernah selesai"
+                    let msg = tr(
+                        format!(
+                            "field `{field}` makes `{r}` refer to itself without `[]`, `?`, or `map`, so its value never ends"
+                        ),
+                        format!(
+                            "field `{field}` membuat `{r}` merujuk dirinya tanpa `[]`, `?`, atau `map`, jadi nilainya tidak pernah selesai"
+                        ),
                     );
                     self.error("E309", span, msg);
                     break;

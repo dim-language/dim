@@ -2,11 +2,19 @@
 //! `Err` berisi nama dan aturan format untuk pesan E007.
 
 use crate::ast::is_camel_case;
+use crate::i18n::{Localized, tr};
 
-pub type Check = Result<(), String>;
+pub type Check = Result<(), Localized>;
 
-fn fail(format: &str, rule: &str) -> Check {
-    Err(format!("format `{format}`: {rule}"))
+fn fail(format: &str, rule_en: &str, rule_id: &str) -> Check {
+    Err(rule(format, rule_en, rule_id))
+}
+
+fn rule(format: &str, rule_en: &str, rule_id: &str) -> Localized {
+    tr(
+        format!("format `{format}`: {rule_en}"),
+        format!("format `{format}`: {rule_id}"),
+    )
 }
 
 /// URL absolut berskema `https` atau `http`.
@@ -14,29 +22,36 @@ pub fn url(s: &str) -> Check {
     let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://"));
     match rest {
         Some(r) if !r.is_empty() && !r.starts_with('/') && !s.chars().any(char::is_whitespace) => Ok(()),
-        _ => fail("url", "URL absolut yang diawali `https://` atau `http://`"),
+        _ => fail(
+            "url",
+            "an absolute URL starting with `https://` or `http://`",
+            "URL absolut yang diawali `https://` atau `http://`",
+        ),
     }
 }
 
 /// Path relatif dengan pemisah `/`; `.` berarti root itu sendiri.
 pub fn file_path(s: &str) -> Check {
+    const RULE_EN: &str = "a relative path with `/` separators, without `\\`, `..`, empty segments, or a trailing `/`";
     const RULE: &str = "path relatif dengan pemisah `/`, tanpa `\\`, `..`, segmen kosong, atau `/` di akhir";
     if s == "." {
         return Ok(());
     }
     if s.is_empty() || s.contains('\\') || s.starts_with('/') || s.ends_with('/') {
-        return fail("filePath", RULE);
+        return fail("filePath", RULE_EN, RULE);
     }
     if s.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
-        return fail("filePath", RULE);
+        return fail("filePath", RULE_EN, RULE);
     }
     Ok(())
 }
 
 /// Path HTTP; mengembalikan nama parameter `{name}` berurutan.
-pub fn http_path(s: &str) -> Result<Vec<String>, String> {
+pub fn http_path(s: &str) -> Result<Vec<String>, Localized> {
+    const RULE_EN: &str =
+        "starts with `/`, doesn't end with `/` except `\"/\"`, parameters written `{name}` in camelCase";
     const RULE: &str = "diawali `/`, tidak diakhiri `/` kecuali `\"/\"`, parameter ditulis `{name}` camelCase";
-    let err = || Err(format!("format `httpPath`: {RULE}"));
+    let err = || Err(rule("httpPath", RULE_EN, RULE));
     if !s.starts_with('/') || (s.len() > 1 && s.ends_with('/')) || s.contains("//") {
         return err();
     }
@@ -74,7 +89,11 @@ pub fn version(s: &str) -> Check {
     if ok {
         Ok(())
     } else {
-        fail("version", "huruf, angka, `.`, `+`, `-`, diawali huruf atau angka")
+        fail(
+            "version",
+            "letters, digits, `.`, `+`, `-`, starting with a letter or digit",
+            "huruf, angka, `.`, `+`, `-`, diawali huruf atau angka",
+        )
     }
 }
 
@@ -93,7 +112,11 @@ pub fn branch(s: &str) -> Check {
         || s.chars()
             .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c));
     if bad {
-        fail("branch", "nama ref git yang valid, tanpa spasi")
+        fail(
+            "branch",
+            "a valid git ref name, without spaces",
+            "nama ref git yang valid, tanpa spasi",
+        )
     } else {
         Ok(())
     }
@@ -106,7 +129,7 @@ pub fn external_name(s: &str) -> Check {
     if ok {
         Ok(())
     } else {
-        fail("externalName", "`[A-Za-z_][A-Za-z0-9_]*`")
+        fail("externalName", "`[A-Za-z_][A-Za-z0-9_]*`", "`[A-Za-z_][A-Za-z0-9_]*`")
     }
 }
 
@@ -114,7 +137,7 @@ pub fn header_name(s: &str) -> Check {
     if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         Ok(())
     } else {
-        fail("headerName", "huruf, angka, dan `-`")
+        fail("headerName", "letters, digits, and `-`", "huruf, angka, dan `-`")
     }
 }
 
@@ -126,7 +149,11 @@ pub fn cookie_name(s: &str) -> Check {
     {
         Ok(())
     } else {
-        fail("cookieName", "karakter token HTTP (RFC 9110)")
+        fail(
+            "cookieName",
+            "HTTP token characters (RFC 9110)",
+            "karakter token HTTP (RFC 9110)",
+        )
     }
 }
 
@@ -134,7 +161,7 @@ pub fn scope_value(s: &str) -> Check {
     if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || ":._-".contains(c)) {
         Ok(())
     } else {
-        fail("scopeValue", "huruf, angka, dan `:._-`")
+        fail("scopeValue", "letters, digits, and `:._-`", "huruf, angka, dan `:._-`")
     }
 }
 

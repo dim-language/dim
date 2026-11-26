@@ -1,5 +1,6 @@
 //! `dim.config` (SPEC §5): deklarasi `tech`, `tag`, `scope`, `root`, dan `style`.
 
+use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 
 use super::values::{check_id, err, ident, one_text, one_word, text, word};
@@ -54,7 +55,10 @@ pub(crate) fn read(stmts: &[Stmt], diags: &mut Vec<Diagnostic>) -> Project {
                 r.diags,
                 "E102",
                 other.span(),
-                "`dim.config` hanya berisi `dim`, `tech`, `tag`, `scope`, `root`, dan `style`",
+                tr(
+                    "`dim.config` holds only `dim`, `tech`, `tag`, `scope`, `root`, and `style`",
+                    "`dim.config` hanya berisi `dim`, `tech`, `tag`, `scope`, `root`, dan `style`",
+                ),
             ),
         }
     }
@@ -93,7 +97,15 @@ impl Reader<'_> {
             }
             _ => {
                 let kind = d.kind.as_str();
-                err(self.diags, "E207", d.span, format!("tulis `{kind} <id> \"<{what}>\"`"));
+                err(
+                    self.diags,
+                    "E207",
+                    d.span,
+                    tr(
+                        format!("write `{kind} <id> \"<{}>\"`", crate::analyze::values::en_word(what)),
+                        format!("tulis `{kind} <id> \"<{what}>\"`"),
+                    ),
+                );
                 None
             }
         }
@@ -105,7 +117,10 @@ impl Reader<'_> {
                 self.diags,
                 "E103",
                 id.span,
-                format!("`{kind} {}` sudah dideklarasikan", id.name),
+                tr(
+                    format!("`{kind} {}` is already declared", id.name),
+                    format!("`{kind} {}` sudah dideklarasikan", id.name),
+                ),
             );
             return false;
         }
@@ -124,16 +139,19 @@ impl Reader<'_> {
                     self.diags,
                     "E102",
                     stmt.span(),
-                    format!("blok `{}` hanya berisi properti", d.kind.as_str()),
+                    tr(
+                        format!("a `{}` block holds only properties", d.kind.as_str()),
+                        format!("blok `{}` hanya berisi properti", d.kind.as_str()),
+                    ),
                 );
                 continue;
             };
             if !allowed.contains(&p.key.name.as_str()) {
                 let list = allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ");
-                let msg = format!(
-                    "`{}` tidak berlaku di `{}`; yang berlaku: {list}",
-                    p.key.name,
-                    d.kind.as_str()
+                let (key, kind) = (&p.key.name, d.kind.as_str());
+                let msg = tr(
+                    format!("`{key}` doesn't apply to `{kind}`; these do: {list}"),
+                    format!("`{key}` tidak berlaku di `{kind}`; yang berlaku: {list}"),
                 );
                 err(self.diags, "E204", p.key.span, msg);
                 continue;
@@ -143,7 +161,10 @@ impl Reader<'_> {
                     self.diags,
                     "E206",
                     p.key.span,
-                    format!("`{}` ditulis lebih dari sekali", p.key.name),
+                    tr(
+                        format!("`{}` is written more than once", p.key.name),
+                        format!("`{}` ditulis lebih dari sekali", p.key.name),
+                    ),
                 );
                 continue;
             }
@@ -161,7 +182,15 @@ impl Reader<'_> {
         match check(&t.value) {
             Ok(()) => Some(t.value.clone()),
             Err(e) => {
-                err(self.diags, "E007", t.span, format!("`{}` bukan {e}", t.value));
+                err(
+                    self.diags,
+                    "E007",
+                    t.span,
+                    tr(
+                        format!("`{}` isn't {}", t.value, e.en),
+                        format!("`{}` bukan {}", t.value, e.id),
+                    ),
+                );
                 None
             }
         }
@@ -207,7 +236,15 @@ impl Reader<'_> {
         };
         self.body(d, &[]);
         if let Err(e) = literal::scope_value(&value.value) {
-            err(self.diags, "E007", value.span, format!("`{}` bukan {e}", value.value));
+            err(
+                self.diags,
+                "E007",
+                value.span,
+                tr(
+                    format!("`{}` isn't {}", value.value, e.en),
+                    format!("`{}` bukan {}", value.value, e.id),
+                ),
+            );
             return;
         }
         if self.project.config.scopes.iter().any(|s| s.value == value.value) {
@@ -215,7 +252,10 @@ impl Reader<'_> {
                 self.diags,
                 "E103",
                 value.span,
-                format!("nilai scope `{}` sudah dideklarasikan", value.value),
+                tr(
+                    format!("scope value `{}` is already declared", value.value),
+                    format!("nilai scope `{}` sudah dideklarasikan", value.value),
+                ),
             );
             return;
         }
@@ -235,7 +275,10 @@ impl Reader<'_> {
                     self.diags,
                     "E207",
                     d.span,
-                    "tulis `root <id> { repo \"<url>\"; branch \"<branch>\"; }`",
+                    tr(
+                        "write `root <id> { repo \"<url>\"; branch \"<branch>\"; }`",
+                        "tulis `root <id> { repo \"<url>\"; branch \"<branch>\"; }`",
+                    ),
                 );
                 None
             }
@@ -252,7 +295,10 @@ impl Reader<'_> {
                 self.diags,
                 "E106",
                 id.span,
-                format!("`root {}` butuh `{missing}`", id.name),
+                tr(
+                    format!("`root {}` needs `{missing}`", id.name),
+                    format!("`root {}` butuh `{missing}`", id.name),
+                ),
             );
         }
         if self.unique("root", &id)
@@ -270,11 +316,27 @@ impl Reader<'_> {
         let (Some((sel_kind, sel_span)), Some((value, value_span))) =
             (d.head.first().and_then(word), d.head.get(1).and_then(word))
         else {
-            err(self.diags, "E207", d.span, "tulis `style kind|role|tag <nilai> { … }`");
+            err(
+                self.diags,
+                "E207",
+                d.span,
+                tr(
+                    "write `style kind|role|tag <value> { … }`",
+                    "tulis `style kind|role|tag <nilai> { … }`",
+                ),
+            );
             return;
         };
         if d.head.len() != 2 {
-            err(self.diags, "E207", d.span, "tulis `style kind|role|tag <nilai> { … }`");
+            err(
+                self.diags,
+                "E207",
+                d.span,
+                tr(
+                    "write `style kind|role|tag <value> { … }`",
+                    "tulis `style kind|role|tag <nilai> { … }`",
+                ),
+            );
             return;
         }
         let selector = match sel_kind {
@@ -288,7 +350,10 @@ impl Reader<'_> {
                         self.diags,
                         "E104",
                         value_span,
-                        format!("tag `{value}` tidak dideklarasikan"),
+                        tr(
+                            format!("tag `{value}` isn't declared"),
+                            format!("tag `{value}` tidak dideklarasikan"),
+                        ),
                     );
                     return;
                 }
@@ -299,7 +364,10 @@ impl Reader<'_> {
                     self.diags,
                     "E105",
                     value_span,
-                    format!("`{value}` bukan {sel_kind} yang dikenal"),
+                    tr(
+                        format!("`{value}` isn't a known {sel_kind}"),
+                        format!("`{value}` bukan {sel_kind} yang dikenal"),
+                    ),
                 );
                 return;
             }
@@ -308,7 +376,10 @@ impl Reader<'_> {
                     self.diags,
                     "E105",
                     sel_span,
-                    format!("selector style `{other}` tidak dikenal; pakai `kind`, `role`, atau `tag`"),
+                    tr(
+                        format!("unknown style selector `{other}`; use `kind`, `role`, or `tag`"),
+                        format!("selector style `{other}` tidak dikenal; pakai `kind`, `role`, atau `tag`"),
+                    ),
                 );
                 return;
             }
@@ -326,12 +397,25 @@ impl Reader<'_> {
             if p.key.name == "icon" {
                 match Icon::parse(w) {
                     Some(i) => style.icon = Some(i),
-                    None => err(self.diags, "E105", span, format!("ikon `{w}` tidak dikenal")),
+                    None => err(
+                        self.diags,
+                        "E105",
+                        span,
+                        tr(format!("unknown icon `{w}`"), format!("ikon `{w}` tidak dikenal")),
+                    ),
                 }
             } else {
                 match Background::parse(w) {
                     Some(b) => style.background = Some(b),
-                    None => err(self.diags, "E105", span, format!("token palet `{w}` tidak dikenal")),
+                    None => err(
+                        self.diags,
+                        "E105",
+                        span,
+                        tr(
+                            format!("unknown palette token `{w}`"),
+                            format!("token palet `{w}` tidak dikenal"),
+                        ),
+                    ),
                 }
             }
         }
@@ -340,7 +424,10 @@ impl Reader<'_> {
                 self.diags,
                 "E105",
                 d.span,
-                "style harus mengatur minimal satu properti (`icon` atau `background`)",
+                tr(
+                    "a style must set at least one property (`icon` or `background`)",
+                    "style harus mengatur minimal satu properti (`icon` atau `background`)",
+                ),
             );
             return;
         }
@@ -350,7 +437,10 @@ impl Reader<'_> {
                 self.diags,
                 "E105",
                 d.span,
-                format!("selector `{sel_kind} {value}` sudah punya style"),
+                tr(
+                    format!("selector `{sel_kind} {value}` already has a style"),
+                    format!("selector `{sel_kind} {value}` sudah punya style"),
+                ),
             );
             return;
         }

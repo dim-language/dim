@@ -3,6 +3,7 @@
 use super::Analyzer;
 use crate::ast::{Kind, Path, PathStart};
 use crate::diag::Span;
+use crate::i18n::tr;
 
 pub(crate) enum Lookup {
     Found(usize),
@@ -11,17 +12,17 @@ pub(crate) enum Lookup {
     /// E208.
     Missing {
         span: Span,
-        msg: String,
+        msg: crate::i18n::Localized,
     },
     /// E209.
     Shadowed {
         span: Span,
-        msg: String,
+        msg: crate::i18n::Localized,
     },
     /// E210.
     This {
         span: Span,
-        msg: String,
+        msg: crate::i18n::Localized,
     },
 }
 
@@ -41,10 +42,13 @@ impl Analyzer<'_> {
             .copied()
     }
 
-    fn scope_name(&self, scope: Option<usize>) -> String {
+    fn scope_name(&self, scope: Option<usize>) -> (String, String) {
         match scope {
-            Some(s) => format!("`{}`", self.nodes[s].path),
-            None => "tingkat atas".to_string(),
+            Some(s) => {
+                let path = format!("`{}`", self.nodes[s].path);
+                (path.clone(), path)
+            }
+            None => ("the top level".to_string(), "tingkat atas".to_string()),
         }
     }
 
@@ -61,7 +65,10 @@ impl Analyzer<'_> {
         if let Some(s) = path.segments.iter().find(|s| s.name == "this") {
             return Lookup::This {
                 span: s.span,
-                msg: "`this` hanya boleh di awal path".into(),
+                msg: tr(
+                    "`this` is only allowed at the start of a path",
+                    "`this` hanya boleh di awal path",
+                ),
             };
         }
         let env = scope.is_some_and(|s| self.nodes[s].env);
@@ -71,7 +78,10 @@ impl Analyzer<'_> {
                 None => {
                     return Lookup::This {
                         span: path.span,
-                        msg: "`this` tidak boleh dipakai di tingkat atas file".into(),
+                        msg: tr(
+                            "`this` can't be used at the top level of a file",
+                            "`this` tidak boleh dipakai di tingkat atas file",
+                        ),
                     };
                 }
             },
@@ -82,7 +92,10 @@ impl Analyzer<'_> {
                     None => {
                         return Lookup::Missing {
                             span: p1.span,
-                            msg: format!("tidak ada elemen tingkat atas `{}`", p1.name),
+                            msg: tr(
+                                format!("there's no top-level element `{}`", p1.name),
+                                format!("tidak ada elemen tingkat atas `{}`", p1.name),
+                            ),
                         };
                     }
                 }
@@ -97,10 +110,10 @@ impl Analyzer<'_> {
                     match self.outer(s, env) {
                         Some(o) => s = o,
                         None => {
-                            let msg = format!(
-                                "`{}` tidak ditemukan dari {} sampai tingkat atas",
-                                p1.name,
-                                self.scope_name(scope)
+                            let (en, id) = self.scope_name(scope);
+                            let msg = tr(
+                                format!("`{}` isn't found from {en} up to the top level", p1.name),
+                                format!("`{}` tidak ditemukan dari {id} sampai tingkat atas", p1.name),
                             );
                             return Lookup::Missing { span: p1.span, msg };
                         }
@@ -111,9 +124,14 @@ impl Analyzer<'_> {
                     if let Some(other) = self.child_any(next, env, &p1.name)
                         && self.live(other)
                     {
-                        let msg = format!(
-                            "`{}` bisa berarti `{}` atau `{}`; tulis path dari scope yang dimaksud, pakai `this`, atau path absolut `::`",
-                            p1.name, self.nodes[found].path, self.nodes[other].path
+                        let (name, a, b) = (&p1.name, &self.nodes[found].path, &self.nodes[other].path);
+                        let msg = tr(
+                            format!(
+                                "`{name}` could mean `{a}` or `{b}`; write the path from the intended scope, use `this`, or an absolute `::` path"
+                            ),
+                            format!(
+                                "`{name}` bisa berarti `{a}` atau `{b}`; tulis path dari scope yang dimaksud, pakai `this`, atau path absolut `::`"
+                            ),
                         );
                         return Lookup::Shadowed { span: p1.span, msg };
                     }
@@ -126,7 +144,10 @@ impl Analyzer<'_> {
             match self.child_any(Some(cur), env, &seg.name) {
                 Some(c) => cur = c,
                 None => {
-                    let msg = format!("`{}` tidak punya anak `{}`", self.nodes[cur].path, seg.name);
+                    let msg = tr(
+                        format!("`{}` has no child `{}`", self.nodes[cur].path, seg.name),
+                        format!("`{}` tidak punya anak `{}`", self.nodes[cur].path, seg.name),
+                    );
                     return Lookup::Missing { span: seg.span, msg };
                 }
             }
@@ -144,14 +165,20 @@ impl Analyzer<'_> {
         let Some(mut cur) = self.child_any(None, true, &p1.name) else {
             return Lookup::Missing {
                 span: p1.span,
-                msg: format!("tidak ada environment `{}`", p1.name),
+                msg: tr(
+                    format!("there's no environment `{}`", p1.name),
+                    format!("tidak ada environment `{}`", p1.name),
+                ),
             };
         };
         for seg in &path.segments[1..] {
             match self.child_any(Some(cur), true, &seg.name) {
                 Some(c) => cur = c,
                 None => {
-                    let msg = format!("`{}` tidak punya anak `{}`", self.nodes[cur].path, seg.name);
+                    let msg = tr(
+                        format!("`{}` has no child `{}`", self.nodes[cur].path, seg.name),
+                        format!("`{}` tidak punya anak `{}`", self.nodes[cur].path, seg.name),
+                    );
                     return Lookup::Missing { span: seg.span, msg };
                 }
             }
@@ -167,7 +194,10 @@ impl Analyzer<'_> {
         match lookup {
             Lookup::Found(_) => {}
             Lookup::Removed(i) => {
-                let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path);
+                let msg = tr(
+                    format!("`{}` was already removed with `remove`", self.nodes[i].path),
+                    format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path),
+                );
                 let span = self.nodes[i].id.span;
                 // Laporan menunjuk rujukannya, bukan elemen yang dihapus; pemanggil yang punya span rujukan
                 // memakai [`Analyzer::resolve`].
@@ -187,7 +217,10 @@ impl Analyzer<'_> {
                 Some(i)
             }
             Lookup::Removed(i) => {
-                let msg = format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path);
+                let msg = tr(
+                    format!("`{}` was already removed with `remove`", self.nodes[i].path),
+                    format!("`{}` sudah dihapus dengan `remove`", self.nodes[i].path),
+                );
                 self.error("E208", path.span, msg);
                 None
             }
