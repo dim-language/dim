@@ -10,7 +10,7 @@
 //! This module is the pure part: what is in memory, and how an edit, a rename or a delete changes the
 //! texts. Reading and writing is `lib.rs`'s, as storage requests the host runs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dim::i18n::Localized;
 
@@ -152,6 +152,78 @@ impl Project {
             redo: vec![],
             notice: false,
         }
+    }
+
+    /// Whether this is a local project saved by an editor older than dim 0.6: it has files but no
+    /// `dim.config`, which every 0.6 project has (SPEC §5), so the compiler cannot read it.
+    pub fn outdated(&self) -> bool {
+        self.kind == Kind::Local && !self.files.is_empty() && !self.files.contains_key(dim::load::CONFIG_FILE)
+    }
+
+    /// Start again from the shop example. Every file already here is kept under a name ending in `.old.dim`
+    /// (`main.dim` becomes `main.old.dim`, `dim.config` becomes `dim-config.old.dim`), with the `import`s and
+    /// `amends` between them following, so nothing is lost. No example file imports them, so the compiler
+    /// skips them. One change, undoable. Returns the names to remove from disk.
+    pub fn load_example(&mut self) -> Vec<String> {
+        let old: Vec<String> = self.files.keys().cloned().collect();
+        let mut taken: BTreeSet<String> = old
+            .iter()
+            .cloned()
+            .chain(EXAMPLE.iter().map(|(n, _)| n.to_string()))
+            .collect();
+        let mut renames: Vec<(String, String)> = Vec::new();
+        for name in &old {
+            let stem = name.strip_suffix(".dim").unwrap_or(name).replace('.', "-");
+            let new = std::iter::once(format!("{stem}.old.dim"))
+                .chain((2..).map(|n| format!("{stem}.old-{n}.dim")))
+                .find(|n| !taken.contains(n))
+                .unwrap();
+            taken.insert(new.clone());
+            renames.push((name.clone(), new));
+        }
+        let mut kept: Vec<(String, String)> = renames
+            .iter()
+            .map(|(from, to)| (to.clone(), self.files[from].text.clone()))
+            .collect();
+        for (from, to) in &renames {
+            for (name, text) in kept.iter_mut() {
+                if let Some(next) = dim::edit::text::retarget_imports(name, text, from, to) {
+                    *text = next;
+                }
+            }
+        }
+        let mut before: Vec<(String, Option<String>)> = old
+            .iter()
+            .map(|n| (n.clone(), Some(self.files[n].text.clone())))
+            .collect();
+        before.extend(kept.iter().map(|(n, _)| (n.clone(), None)));
+        before.extend(
+            EXAMPLE
+                .iter()
+                .filter(|(n, _)| !self.files.contains_key(*n))
+                .map(|(n, _)| (n.to_string(), None)),
+        );
+        // A name that stays (`main.dim`) gets a new serial, so the view drops its draft of the old text.
+        let serial = self.files.values().map(|f| f.serial).max().unwrap_or(0) + 1;
+        self.files.clear();
+        let example = EXAMPLE.iter().map(|(n, t)| (n.to_string(), t.to_string()));
+        for (name, text) in kept.into_iter().chain(example) {
+            let mut f = File::new(&text);
+            f.serial = serial;
+            self.files.insert(name, f);
+        }
+        let entry_before = std::mem::replace(&mut self.entry, "main.dim".to_string());
+        let version = dim::model::VERSION;
+        self.record(
+            Localized::new(
+                format!("Loaded the dim {version} example. The earlier files now end in .old.dim."),
+                format!("Contoh dim {version} dimuat. File sebelumnya kini berakhiran .old.dim."),
+            ),
+            before,
+            entry_before,
+            true,
+        );
+        old.into_iter().filter(|n| !self.files.contains_key(n)).collect()
     }
 
     /// The project's name: the folder's or the file's last name.

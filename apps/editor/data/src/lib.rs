@@ -195,7 +195,11 @@ impl DimEditor {
         let used = view::used_files(&p.entry, &p.texts());
         ProjectView {
             entry: p.entry.clone(),
-            message: p.message.for_language(language).to_string(),
+            message: match (p.message.for_language(language), p.outdated()) {
+                ("", true) => outdated_note().for_language(language).to_string(),
+                (message, _) => message.to_string(),
+            },
+            outdated: p.outdated(),
             undo: match p.notice {
                 true => p.undo_label(language).unwrap_or_default().to_string(),
                 false => String::new(),
@@ -537,6 +541,17 @@ impl DimEditor {
                 let name = self.project.add_file();
                 self.sync(source, vec![], &name)
             }
+            "loadExample" => {
+                if self.project.kind != Kind::Local {
+                    return Ok(Answer::Now(refusal(Localized::new(
+                        "Only the local project can load the example.",
+                        "Hanya proyek lokal yang bisa memuat contoh.",
+                    ))));
+                }
+                let gone = self.project.load_example();
+                self.forget_compiles();
+                self.sync(source, gone, "")
+            }
             "renameFile" => {
                 let (old, raw) = (arg(source, args, 0)?, arg(source, args, 1)?);
                 let new = match self.project.check_name(raw, old) {
@@ -609,9 +624,10 @@ impl DimEditor {
     }
 }
 
-const MUTATIONS: [&str; 9] = [
+const MUTATIONS: [&str; 10] = [
     "putText",
     "addFile",
+    "loadExample",
     "renameFile",
     "deleteFile",
     "undoLast",
@@ -620,6 +636,19 @@ const MUTATIONS: [&str; 9] = [
     "editMap",
     "setEntry",
 ];
+
+/// Why an outdated local project shows no map, and the way out.
+fn outdated_note() -> Localized {
+    let v = dim::model::VERSION;
+    Localized::new(
+        format!(
+            "This project was saved by an earlier editor and has no dim.config, so dim {v} cannot read it. Load the dim {v} example to start again; your files are kept with names ending in .old.dim."
+        ),
+        format!(
+            "Proyek ini disimpan oleh editor versi lama dan tidak punya dim.config, jadi dim {v} tidak bisa membacanya. Muat contoh dim {v} untuk mulai lagi; file-filemu tetap disimpan dengan nama berakhiran .old.dim."
+        ),
+    )
+}
 
 fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled {
     Compiled {

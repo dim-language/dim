@@ -254,7 +254,6 @@ pub fn diagnostics(out: &dim::Output) -> Vec<ViewDiag> {
             ViewDiag {
                 severity: match d.severity {
                     Severity::Error => "error",
-                    Severity::Warning => "warning",
                 },
                 code: d.code.to_string(),
                 message: d.message.clone(),
@@ -441,16 +440,27 @@ fn is_keyword(word: &str) -> bool {
 /// The language's attributes and named values, gathered once from `dim::vocab`.
 static ATTRIBUTES: LazyLock<Vec<&'static str>> = LazyLock::new(vocab::attributes);
 static VALUES: LazyLock<Vec<&'static str>> = LazyLock::new(vocab::values);
+static TYPES: LazyLock<Vec<&'static str>> = LazyLock::new(vocab::types);
 
 /// An attribute: an element's, a relation's, a flow's, a `code` element's, and an endpoint's and its scope's.
 fn is_attribute(word: &str) -> bool {
     ATTRIBUTES.contains(&word)
 }
 
-/// A value the language names: a relation's `op`, a data direction, a shape, a code form, a visibility, an
-/// HTTP method or an auth scheme (except `none` and `cookie`, which read as plain words).
+/// A value the language names: a relation's `op`, a data direction, a role, a paradigm, a visibility, an HTTP
+/// method or an auth scheme (except `none` and `cookie`, which read as plain words), or a primitive type.
 fn is_constant(word: &str) -> bool {
-    VALUES.contains(&word) && word != "none" && word != "cookie"
+    (VALUES.contains(&word) && word != "none" && word != "cookie") || TYPES.contains(&word)
+}
+
+/// Whether the word before `after` is a relation's id: `saveOrder: api -> db`. A member's name before its type
+/// (`field id: uuid;`) is followed by `:` too, but its statement has no `->`.
+fn is_relation_id(after: &str) -> bool {
+    let Some(rest) = after.strip_prefix(':').filter(|r| !r.starts_with(':')) else {
+        return false;
+    };
+    let head = rest.split([';', '{', '}']).next().unwrap_or("");
+    head.contains("->")
 }
 
 /// Colour runs for the code field, using the same categories as the docs' grammar
@@ -549,7 +559,7 @@ pub fn highlight(text: &str) -> Vec<Span16> {
             } else if !path && !prev_dot && is_definer(&word) {
                 push("kind", s, i, &u16_at);
                 defining = true;
-            } else if after.starts_with(':') && !after.starts_with("::") && !prev_dot {
+            } else if !prev_dot && is_relation_id(after) {
                 push("label", s, i, &u16_at);
             } else if !prev_dot && (word == "this" || (!path && is_keyword(&word))) {
                 push("keyword", s, i, &u16_at);
@@ -737,6 +747,18 @@ mod tests {
         ] {
             assert!(got.contains(&(want.0, want.1.to_string())), "{want:?} in {got:?}");
         }
+    }
+
+    #[test]
+    fn relation_ids_types_and_flow_words_are_coloured() {
+        let got = spans("saveOrder: api -> db { op write; } record order \"Order\" { field id: uuid[]; } flow f \"F\" { step saveOrder; }");
+        for want in [("label", "saveOrder"), ("constant", "uuid"), ("keyword", "step")] {
+            assert!(got.contains(&(want.0, want.1.to_string())), "{want:?} in {got:?}");
+        }
+        assert!(
+            !got.contains(&("label", "id".to_string())),
+            "a member is not a relation id: {got:?}"
+        );
     }
 
     #[test]

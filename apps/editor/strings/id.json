@@ -107,13 +107,11 @@
   "undo": "Urungkan",
   "undoChange": "Urungkan: {change}",
   "unusedHint": "Tidak di-import dari file utama",
-  "warning": "Peringatan",
-  "warningCountMany": "{count} peringatan",
-  "warningCountOne": "{count} peringatan",
   "zoom": "Ukuran tampilan",
   "zoomIn": "Perbesar",
   "zoomOut": "Perkecil",
   "endpoint": "Endpoint",
   "operation": "Operasi",
-  "noOperation": "dim tidak mengizinkan panah di antara kedua elemen ini."
+  "noOperation": "dim tidak mengizinkan panah di antara kedua elemen ini.",
+  "loadExample": "Muat contoh"
 }

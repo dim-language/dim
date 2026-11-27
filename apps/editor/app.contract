@@ -120,6 +120,8 @@ shape ProjectFile
 shape ProjectView
   entry: string
   message: string
+  // A local project from before dim 0.6 (no dim.config): `message` says so, and a button loads the example.
+  outdated: bool
   undo: string
   undoLabel: string
   redoLabel: string
@@ -234,7 +236,6 @@ decoration route color="light-dark(#a8380a, #ff9f6b)"
 decoration label color="light-dark(#a8380a, #ff9f6b)"
 decoration error color="light-dark(#b3261e, #ff6b5f)" background-color="light-dark(rgba(179, 38, 30, 0.12), rgba(255, 69, 58, 0.22))" text-decoration="underline"
 decoration bracket background-color="light-dark(rgba(118, 118, 128, 0.24), rgba(255, 255, 255, 0.2))"
-decoration warning background-color="light-dark(rgba(176, 122, 0, 0.14), rgba(255, 214, 10, 0.2))" text-decoration="underline"
 
 // A floating group of map controls.
 style Capsule
@@ -406,9 +407,9 @@ component Dim
   derive marks = TextDecorations(value=hl.text, spans=hl.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)).concat(map.diags.filter(d => d.file == current).map(d => TextDecorationSpan(name=d.severity, start=d.start, end=d.end))).concat(codeFocused ? caretAt.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)) : []))
   // The line shown as current: the caret's while typing, else the chosen element's when it is written here.
   derive curLine = codeFocused ? caretAt.line : (hasElement and info.place.file == current ? info.place.line : 0)
-  derive errors = map.diags.filter(d => d.severity == "error").length
-  derive warnings = map.diags.filter(d => d.severity == "warning").length
-  derive problems = [errors > 0 ? (errors == 1 ? t("errorCountOne", count=errors) : t("errorCountMany", count=errors)) : "", warnings > 0 ? (warnings == 1 ? t("warningCountOne", count=warnings) : t("warningCountMany", count=warnings)) : ""].filter(s => s != "").join(", ")
+  // dim 0.6 has no warnings: every diagnostic is an error.
+  derive errors = map.diags.length
+  derive problems = errors == 1 ? t("errorCountOne", count=errors) : t("errorCountMany", count=errors)
   derive k = 1 / zoom
   derive hasElement = about == "element" and info.id != ""
   derive hasFlow = about == "flow" and flowCard.id != ""
@@ -468,6 +469,9 @@ component Dim
   action addFile
     send changed = addFile()
     file = fresh
+  action loadExample
+    send changed = loadExample()
+    file = ""
   action askRename
     target = current
     newName = current
@@ -766,6 +770,9 @@ component Dim
               column flex-shrink=0 gap=8 padding-top=12 padding-left=16 padding-right=16 font-size=12 testId="notes"
                 if view.message != ""
                   text view.message color="-exact-secondary-label" testId="project-message"
+                if view.outdated
+                  button press=loadExample align-self="flex-start" testId="load-example"
+                    text t("loadExample")
                 if note != ""
                   text note color="-exact-system-red" testId="change-message"
                 if editNote != ""
@@ -837,7 +844,7 @@ component Dim
                 column padding-top=4 padding-bottom=4 padding-left=8 padding-right=8
                   for d in map.diags key=`${d.file}:${d.start}:${d.code}`
                     button press=showAt(d.file, d.start, d.end) appearance="none" display="flex" flex-direction="row" align-items="flex-start" gap=8 padding=8 border-radius=6 text-align="start" font-size=12 testId=`problem-${d.file}-${d.line}`
-                      image (d.severity == "error" ? "symbol:icon.error" : "symbol:icon.warning") width=16 height=16 flex-shrink=0 color=(d.severity == "error" ? "-exact-system-red" : "-exact-system-orange") aria-label=(d.severity == "error" ? t("error") : t("warning"))
+                      image "symbol:icon.error" width=16 height=16 flex-shrink=0 color="-exact-system-red" aria-label=t("error")
                       column gap=2 flex=1 min-width=0
                         text (language == "id" ? d.messageId : d.message) lang=language
                         text t("lineInFile", file=d.file, line=d.line) font-size=11 color="-exact-secondary-label"
@@ -846,7 +853,7 @@ component Dim
                 image "symbol:icon.ok" width=16 height=16 color="-exact-system-green" aria-hidden=true
                 text t("noProblems") testId="status"
               else
-                image (errors > 0 ? "symbol:icon.error" : "symbol:icon.warning") width=16 height=16 color=(errors > 0 ? "-exact-system-red" : "-exact-system-orange") aria-hidden=true
+                image "symbol:icon.error" width=16 height=16 color="-exact-system-red" aria-hidden=true
                 text problems flex=1 testId="status"
                 image (problemsOpen ? "symbol:icon.open" : "symbol:icon.up") width=10 height=10 color="-exact-tertiary-label" aria-hidden=true
 

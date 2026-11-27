@@ -4,8 +4,8 @@
 use crate::i18n::tr;
 use serde_json::{Map, Value as Json};
 
-use super::Analyzer;
 use super::values::{check_id, flag, ident, meta, one_int, one_text, one_word, path, text, word, words};
+use super::{Analyzer, article};
 use crate::ast::{Kind, Member, Path, Prop, Stmt, TypeExpr, Value};
 use crate::diag::Span;
 use crate::literal;
@@ -509,7 +509,11 @@ impl Analyzer<'_> {
                 "E205",
                 id_span,
                 tr(
-                    format!("a `{}` must have a `description`", kind.as_str()),
+                    format!(
+                        "{} `{}` must have a `description`",
+                        article(kind.as_str()),
+                        kind.as_str()
+                    ),
                     format!("`{}` wajib punya `description`", kind.as_str()),
                 ),
             );
@@ -530,7 +534,11 @@ impl Analyzer<'_> {
                 "E205",
                 id_span,
                 tr(
-                    format!("a `{}` must have a `role` ({hint_en})", kind.as_str()),
+                    format!(
+                        "{} `{}` must have a `role` ({hint_en})",
+                        article(kind.as_str()),
+                        kind.as_str()
+                    ),
                     format!("`{}` wajib punya `role` ({hint})", kind.as_str()),
                 ),
             );
@@ -1261,7 +1269,11 @@ impl Analyzer<'_> {
                         "E509",
                         span,
                         tr(
-                            format!("a `{}` endpoint can't have a `body`", method.as_str()),
+                            format!(
+                                "{} `{}` endpoint can't have a `body`",
+                                article(method.as_str()),
+                                method.as_str()
+                            ),
                             format!("endpoint `{}` tidak boleh punya `body`", method.as_str()),
                         ),
                     );
@@ -1463,7 +1475,11 @@ impl Analyzer<'_> {
                     "E301",
                     kspan,
                     tr(
-                        format!("a `{}` needs the {need_en} paradigm", kind.as_str()),
+                        format!(
+                            "{} `{}` needs the {need_en} paradigm",
+                            article(kind.as_str()),
+                            kind.as_str()
+                        ),
                         format!("`{}` butuh paradigma {need}", kind.as_str()),
                     ),
                 );

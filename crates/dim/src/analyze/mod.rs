@@ -171,6 +171,14 @@ pub(crate) fn repeatable(key: &str) -> bool {
 }
 
 /// Leluhur yang diizinkan untuk setiap kind (SPEC §6.1, §7.2, §13).
+/// `a` atau `an` di depan sebuah kata kunci dalam pesan bahasa Inggris: "an `endpoint`", "a `container`".
+fn article(word: &str) -> &'static str {
+    match word.chars().next() {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
+        _ => "a",
+    }
+}
+
 fn kind_list(kinds: &[Kind]) -> String {
     kinds
         .iter()
@@ -277,7 +285,11 @@ impl Analyzer<'_> {
                         "E201",
                         e.kind_span,
                         tr(
-                            format!("a `{}` is only allowed inside {parents}", k.as_str()),
+                            format!(
+                                "{} `{}` is only allowed inside {parents}",
+                                article(k.as_str()),
+                                k.as_str()
+                            ),
                             format!("`{}` hanya boleh di dalam {parents}", k.as_str()),
                         ),
                     );
@@ -563,13 +575,13 @@ impl Analyzer<'_> {
             let kind = e.kind.as_str();
             let msg = if allowed.is_empty() {
                 tr(
-                    format!("a `{kind}` is only allowed at the top level of a file"),
+                    format!("{} `{kind}` is only allowed at the top level of a file", article(kind)),
                     format!("`{kind}` hanya boleh di tingkat atas file"),
                 )
             } else {
                 let list = kind_list(allowed);
                 tr(
-                    format!("a `{kind}` is only allowed inside {list}"),
+                    format!("{} `{kind}` is only allowed inside {list}", article(kind)),
                     format!("`{kind}` hanya boleh di dalam {list}"),
                 )
             };

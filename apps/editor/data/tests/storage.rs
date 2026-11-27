@@ -159,6 +159,52 @@ fn a_new_local_project_starts_with_the_example() {
     );
 }
 
+/// The text of `name` in the local project on `disk`.
+fn at(disk: &Disk, name: &str) -> String {
+    disk.files[&format!("app:/data/proyek/{name}")].0.clone()
+}
+
+#[test]
+fn an_outdated_local_project_loads_the_example_and_keeps_its_files() {
+    // Saved by an editor before dim 0.6: no dim.config, and `main.dim` imports `shop.dim`.
+    let old_main = "import \"shop.dim\";\nperson customer \"Customer\";\n";
+    let old_shop = "system shop \"Shop\";\n";
+    let mut disk = Disk::default();
+    disk.dirs.insert("app:/data/proyek".into());
+    disk.put("app:/data/proyek/main.dim", old_main);
+    disk.put("app:/data/proyek/shop.dim", old_shop);
+    disk.put("app:/data/proyek/notes.dim", "// notes\n");
+    let mut src = DimEditor::default();
+    ask(&mut src, &mut disk, "load", &[]);
+    assert!(project_for_tests(&src).outdated());
+
+    let (ok, message) = reply(&ask(&mut src, &mut disk, "loadExample", &[]));
+    assert!(ok, "{message}");
+    let p = project_for_tests(&src);
+    assert!(!p.outdated());
+    assert_eq!(p.entry, "main.dim");
+    assert!(at(&disk, "dim.config").starts_with("dim \"0.6\";"));
+    assert!(at(&disk, "main.dim").starts_with("dim \"0.6\";"));
+    // The old files are kept, still importing each other.
+    assert_eq!(
+        at(&disk, "main.old.dim"),
+        "import \"shop.old.dim\";\nperson customer \"Customer\";\n"
+    );
+    assert_eq!(at(&disk, "shop.old.dim"), old_shop);
+    assert_eq!(at(&disk, "notes.old.dim"), "// notes\n");
+    assert!(!disk.files.contains_key("app:/data/proyek/notes.dim"));
+
+    // One undo puts the old project back.
+    let (ok, message) = reply(&ask(&mut src, &mut disk, "undoLast", &[]));
+    assert!(ok, "{message}");
+    assert_eq!(at(&disk, "main.dim"), old_main);
+    assert_eq!(at(&disk, "notes.dim"), "// notes\n");
+    for gone in ["dim.config", "main.old.dim", "shop.old.dim", "to-be.dim"] {
+        assert!(!disk.files.contains_key(&format!("app:/data/proyek/{gone}")), "{gone}");
+    }
+    assert!(project_for_tests(&src).outdated());
+}
+
 #[test]
 fn rename_delete_and_undo_reach_the_disk() {
     let (mut src, mut disk) = (DimEditor::default(), local_fixture());

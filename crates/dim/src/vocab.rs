@@ -25,6 +25,11 @@ pub fn attributes() -> Vec<&'static str> {
     union(&[PROPERTY_KEYWORDS, &["tech"], MEMBER_KEYWORDS, PROTOCOL_KEYWORDS])
 }
 
+/// Tipe primitif dim dan `map` (SPEC §8).
+pub fn types() -> Vec<&'static str> {
+    union(&[PRIMITIVES, &["map"]])
+}
+
 /// Nilai enum yang dikenali di posisi properti (bukan keyword).
 pub fn values() -> Vec<&'static str> {
     union(&[
@@ -64,7 +69,7 @@ pub fn to_json() -> String {
         "kinds": kinds(),
         "statementKeywords": statement_keywords(),
         "attributes": attributes(),
-        "types": union(&[PRIMITIVES, &["map"]]),
+        "types": types(),
         "values": values(),
         "futureKeywords": [],
     });

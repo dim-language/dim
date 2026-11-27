@@ -3,6 +3,7 @@
 use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
 
+use super::article;
 use super::values::{check_id, err, ident, one_text, one_word, text, word};
 use crate::ast::{Decl, DeclKind, Ident, Kind, Stmt, Text};
 use crate::diag::{Diagnostic, Span};
@@ -140,7 +141,11 @@ impl Reader<'_> {
                     "E102",
                     stmt.span(),
                     tr(
-                        format!("a `{}` block holds only properties", d.kind.as_str()),
+                        format!(
+                            "{} `{}` block holds only properties",
+                            article(d.kind.as_str()),
+                            d.kind.as_str()
+                        ),
                         format!("blok `{}` hanya berisi properti", d.kind.as_str()),
                     ),
                 );
