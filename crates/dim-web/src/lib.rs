@@ -36,7 +36,6 @@ fn diagnostic<'a>(d: &'a Diagnostic, file: &'a SourceFile) -> WebDiagnostic<'a> 
         file: &file.name,
         severity: match d.severity {
             Severity::Error => "error",
-            Severity::Warning => "warning",
         },
         code: d.code,
         message: &d.message,

@@ -107,13 +107,11 @@
   "undo": "Undo",
   "undoChange": "Undo: {change}",
   "unusedHint": "The main file does not import this file",
-  "warning": "Warning",
-  "warningCountMany": "{count} warnings",
-  "warningCountOne": "{count} warning",
   "zoom": "Zoom",
   "zoomIn": "Zoom in",
   "zoomOut": "Zoom out",
   "endpoint": "Endpoint",
   "operation": "Operation",
-  "noOperation": "dim does not allow an arrow between these two elements."
+  "noOperation": "dim does not allow an arrow between these two elements.",
+  "loadExample": "Load the example"
 }

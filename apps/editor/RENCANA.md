@@ -18,6 +18,7 @@ Yang sudah jalan:
 
 - [x] Tab file: `+` untuk file baru (otomatis di-import dari file utama), dan `⋯` untuk Ganti nama… (memperbaiki `import`/`amends` di file lain), Jadikan utama, Unduh, dan Hapus… (baris import-nya ikut dibuang). Ganti nama dan hapus bisa diurungkan.
 - [x] File yang tidak di-import dicoret, dan file utama diberi titik merah. `to-be.dim` ikut dimuat.
+- [x] Proyek lokal dari editor sebelum dim 0.6 (tanpa `dim.config`) diberi catatan dan tombol Muat contoh. Contoh 0.6 menggantikannya, file lama disimpan dengan akhiran `.old.dim`, dan semuanya bisa diurungkan.
 
 Yang belum:
 
@@ -33,7 +34,7 @@ Logo ada di atas panel kiri. Bilah atas menampilkan lokasi yang sedang dilihat, 
   - **Elemen**: Id, Jenis, Tech, "Ditulis di" (membuka kodenya), Deskripsi, Isi, Relasi yang keluar-masuk (disebut di level elemen itu), dan Alur yang melewatinya.
   - **Alur**: langkah-langkahnya dan switch "Sorot di peta".
   - **Panah**: klik label panah di peta untuk melihat relasi asli yang digabung panah itu.
-- [x] Bilah status ("Tidak ada masalah", "1 error, 2 peringatan"). Kliknya membuka daftar masalah, dan klik satu masalah membuka file-nya di tempat masalah itu.
+- [x] Bilah status ("Tidak ada masalah", "2 error"). dim 0.6 tidak punya peringatan, jadi setiap masalah adalah error. Kliknya membuka daftar masalah, dan klik satu masalah membuka file-nya di tempat masalah itu.
 - [x] Warna teks, garis, dan isian pakai role platform. Warna khas dim (peta, kartu, oranye-merah penanda, logo) jadi token di `app.forma`, dan warna kode pakai pasangan `light-dark()`. Mode gelap jalan di web dan Mac, dan peringatan warna dari compiler hilang.
 - [x] Panel kiri bisa disembunyikan dengan ⌃⌘S (shortcut sidebar di macOS; ⌘E sudah dipakai "Use Selection for Find").
 - [x] Web di bawah 768px: tab Kode/Struktur/Peta, dan Rincian jadi lembar dari bawah. Memilih elemen di Struktur pindah ke Peta.

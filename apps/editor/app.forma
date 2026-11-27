@@ -76,7 +76,6 @@ icons
   icon.up = icon(sf "chevron.up", svg "icons/chevron-up.svg")
   icon.ok = icon(sf "checkmark.circle", svg "icons/ok.svg")
   icon.error = icon(sf "xmark.circle", svg "icons/error.svg")
-  icon.warning = icon(sf "exclamationmark.triangle", svg "icons/warning.svg")
   icon.incoming = icon(sf "arrow.left", svg "icons/incoming.svg")
   icon.outgoing = icon(sf "arrow.right", svg "icons/outgoing.svg")
   icon.undo = icon(sf "arrow.uturn.backward", svg "icons/undo.svg")

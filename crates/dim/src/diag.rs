@@ -25,10 +25,10 @@ impl Span {
     }
 }
 
+/// Tingkat diagnostik. dim 0.6 tidak punya peringatan (SPEC §15): setiap pelanggaran adalah error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Error,
-    Warning,
 }
 
 #[derive(Debug, Clone)]
@@ -46,16 +46,6 @@ impl Diagnostic {
     pub fn error(code: &'static str, span: Span, message: Localized) -> Self {
         Diagnostic {
             severity: Severity::Error,
-            code,
-            message: message.en,
-            message_id: message.id,
-            span,
-        }
-    }
-
-    pub fn warning(code: &'static str, span: Span, message: Localized) -> Self {
-        Diagnostic {
-            severity: Severity::Warning,
             code,
             message: message.en,
             message_id: message.id,
@@ -118,7 +108,6 @@ pub fn render(diag: &Diagnostic, file: &SourceFile) -> String {
 pub fn render_in(diag: &Diagnostic, file: &SourceFile, lang: Lang) -> String {
     let label = match diag.severity {
         Severity::Error => "error",
-        Severity::Warning => "warning",
     };
     let (line, col) = file.line_col(diag.span.start);
     let (end_line, end_col) = file.line_col(diag.span.end);

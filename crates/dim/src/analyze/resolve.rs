@@ -110,11 +110,19 @@ impl Analyzer<'_> {
                     match self.outer(s, env) {
                         Some(o) => s = o,
                         None => {
-                            let (en, id) = self.scope_name(scope);
-                            let msg = tr(
-                                format!("`{}` isn't found from {en} up to the top level", p1.name),
-                                format!("`{}` tidak ditemukan dari {id} sampai tingkat atas", p1.name),
-                            );
+                            let msg = match scope {
+                                None => tr(
+                                    format!("`{}` isn't found at the top level", p1.name),
+                                    format!("`{}` tidak ditemukan di tingkat atas", p1.name),
+                                ),
+                                Some(_) => {
+                                    let (en, id) = self.scope_name(scope);
+                                    tr(
+                                        format!("`{}` isn't found from {en} up to the top level", p1.name),
+                                        format!("`{}` tidak ditemukan dari {id} sampai tingkat atas", p1.name),
+                                    )
+                                }
+                            };
                             return Lookup::Missing { span: p1.span, msg };
                         }
                     }
