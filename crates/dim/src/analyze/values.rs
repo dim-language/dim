@@ -6,6 +6,9 @@ use serde_json::{Map, Value as Json};
 
 use crate::ast::{Ident, Path, Prop, Text, TypeExpr, Value, is_camel_case, is_reserved, suggest_camel_case};
 use crate::diag::{Diagnostic, Span};
+use crate::literal;
+
+use super::Analyzer;
 
 pub(crate) fn err(diags: &mut Vec<Diagnostic>, code: &'static str, span: Span, msg: crate::i18n::Localized) {
     diags.push(Diagnostic::error(code, span, msg));
@@ -330,5 +333,35 @@ pub(crate) fn en_word(what: &str) -> &str {
         "nilai" => "value",
         "paradigma" => "paradigm",
         other => other,
+    }
+}
+
+pub(super) fn type_value(v: &Value) -> Option<&TypeExpr> {
+    match v {
+        Value::Type(t) => Some(t),
+        _ => None,
+    }
+}
+
+impl Analyzer<'_> {
+    pub(in crate::analyze) fn checked(
+        &mut self,
+        t: &crate::ast::Text,
+        check: fn(&str) -> literal::Check,
+    ) -> Option<String> {
+        match check(&t.value) {
+            Ok(()) => Some(t.value.clone()),
+            Err(e) => {
+                self.error(
+                    "E007",
+                    t.span,
+                    tr(
+                        format!("`{}` isn't {}", t.value, e.en),
+                        format!("`{}` bukan {}", t.value, e.id),
+                    ),
+                );
+                None
+            }
+        }
     }
 }
