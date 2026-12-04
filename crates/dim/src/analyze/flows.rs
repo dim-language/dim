@@ -3,9 +3,9 @@
 use crate::i18n::tr;
 use std::collections::HashSet;
 
-use super::Analyzer;
 use super::values::{meta, one_text};
-use crate::ast::{Block, Branch as AstBranch, Stmt};
+use super::{Analyzer, FlowDecl};
+use crate::ast::{Block, Branch as AstBranch, Ident, Stmt, Text};
 use crate::diag::Span;
 use crate::model::{Branch, Branches, Flow, FlowItem, FlowStep, OptBlock};
 
@@ -44,6 +44,38 @@ struct FlowCtx {
 }
 
 impl Analyzer<'_> {
+    pub(super) fn add_flow(&mut self, id: &Ident, name: &Option<Text>, body: &Block, span: Span) {
+        if name.is_none() {
+            self.error(
+                "E203",
+                id.span,
+                tr(
+                    format!("flow `{}` must have a name", id.name),
+                    format!("flow `{}` wajib punya nama", id.name),
+                ),
+            );
+        }
+        if self.flows.iter().any(|f| !f.removed && f.id.name == id.name) {
+            self.error(
+                "E611",
+                id.span,
+                tr(
+                    format!("flow `{}` is already declared", id.name),
+                    format!("flow `{}` sudah dideklarasikan", id.name),
+                ),
+            );
+            return;
+        }
+        self.flows.push(FlowDecl {
+            id: id.clone(),
+            name: name.clone(),
+            body: body.clone(),
+            span,
+            removed: false,
+            removed_branches: Vec::new(),
+        });
+    }
+
     pub(crate) fn build_flows(&mut self) -> Vec<Flow> {
         let mut out = Vec::new();
         for f in 0..self.flows.len() {
@@ -291,7 +323,13 @@ impl Analyzer<'_> {
                 out.push(br);
             }
         }
-        let removed = body.stmts.iter().filter(|s| matches!(s, Stmt::Case(b) | Stmt::Lane(b) if b.id.as_ref().is_some_and(|i| ctx.removed.contains(&i.name)))).count();
+        let removed = body
+            .stmts
+            .iter()
+            .filter(|s| {
+                matches!(s, Stmt::Case(b) | Stmt::Lane(b) if b.id.as_ref().is_some_and(|i| ctx.removed.contains(&i.name)))
+            })
+            .count();
         if written - removed < 2 {
             let kspan = Span::new(span.file, span.start, span.start + block.len());
             self.error(
