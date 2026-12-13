@@ -2,7 +2,7 @@ $schema: '../../.moon/cache/schemas/project.json'
 layer: 'application'
 stack: 'frontend'
 dependsOn:
-  - 'dim'
+  - 'sdk-rust'
 # Task Rust warisan (`.moon/tasks/rust.yml`) memakai Cargo.toml di root project, sedangkan di sini crate-nya
 # ada di `data/`. Semua task ditulis di bawah.
 workspace:
@@ -24,8 +24,10 @@ fileGroups:
     - 'data/build.rs'
     - 'data/src/**/*'
     - 'data/tests/**/*'
-    - '/crates/dim/src/**/*'
-    - '/docs/examples/shop/**/*'
+    - '/crates/dim-core/src/**/*'
+    - '/crates/dim-sdk/src/**/*'
+    - '/packages/sdk-rust/src/**/*'
+    - '/apps/docs/examples/shop/**/*'
 # Task Exact memakai launcher yang mendahulukan shim Rustup. `EXACT` bisa menunjuk checkout lain.
 # Tes web butuh `CHROME`, path ke Chrome atau Edge.
 tasks:

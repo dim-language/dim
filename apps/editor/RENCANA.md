@@ -49,7 +49,7 @@ Yang belum:
 
 ## Tahap 3: edit lewat peta (selesai)
 
-Logika edit lewat peta ada di `dim::edit` (`crates/dim/src/edit/`), diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
+Logika edit lewat peta ada di `dim::edit` (`crates/dim-sdk/src/edit/`), diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
 
 - [x] Klik kanan kotak (atau `⋯` di Rincian): Tampilkan di kode, Tambah isi…, Ganti nama…, Pindahkan…, Tarik panah…, Hapus…. Tombol "+ Elemen" di peta menambah sistem atau orang di tingkat teratas.
 - [x] Pindahkan dan Tarik panah menunggu tujuan, yang dipilih di peta atau di pohon Struktur. Ada bannernya di atas peta, dan bisa dibatalkan dengan Esc.
@@ -86,5 +86,5 @@ Yang belum, karena Exact:
 
 - [ ] Bundle `dim.app` dan build web statis dari app ini.
 - [x] Hapus app Mac lama (`apps/mac`).
-- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `@dim/sdk/map` (`sdk/typescript`).
+- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `@dim/sdk/map` (`packages/sdk-typescript`).
 - [ ] Perbarui README dan tautan dari docs.

@@ -16,7 +16,23 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "dim"
-version = "0.3.1"
+version = "0.3.2"
+dependencies = [
+ "dim-sdk",
+ "serde_json",
+]
+
+[[package]]
+name = "dim-cli"
+version = "0.3.2"
+dependencies = [
+ "dim",
+ "serde_json",
+]
+
+[[package]]
+name = "dim-core"
+version = "0.3.2"
 dependencies = [
  "schemars",
  "serde",
@@ -24,18 +40,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "dim-cli"
-version = "0.3.1"
+name = "dim-sdk"
+version = "0.3.2"
 dependencies = [
- "dim",
- "serde_json",
+ "dim-core",
+ "serde",
 ]
 
 [[package]]
 name = "dim-web"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
- "dim",
+ "dim-sdk",
  "serde",
  "serde_json",
  "wasm-bindgen",

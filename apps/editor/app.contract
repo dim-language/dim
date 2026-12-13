@@ -3,7 +3,7 @@
 // and Rincian on the right for what is chosen. A narrow window shows one of Kode, Struktur and Peta at a
 // time, with Rincian as a sheet over the map.
 // data/src/lib.rs holds the open project (a folder of .dim files), reads and writes it, and compiles it
-// with the dim SDK (`crates/dim`, its `map` and `edit` modules); `dim::map::inspect` answers the side panels.
+// with the dim SDK (`packages/sdk-rust`, its `map` and `edit` modules); `dim::map::inspect` answers the side panels.
 // Colours: the platform's roles for text, lines and fills; dim's own (the map, the vermilion mark) are
 // tokens in app.forma.
 

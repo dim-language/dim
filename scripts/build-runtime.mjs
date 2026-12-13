@@ -1,3 +1,4 @@
+import { runtimeSourceHash } from './runtime-source.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -14,6 +15,7 @@ function run(command, args, capture = false, env = process.env) {
 	return execFileSync(command, args, { cwd: root, env, encoding: 'utf8', stdio: capture ? undefined : 'inherit' });
 }
 
+const sourceSha256 = await runtimeSourceHash();
 const bindgen = run('wasm-bindgen', ['--version'], true).trim();
 if (bindgen !== `wasm-bindgen ${bindgenVersion}`) {
 	throw new Error(`Expected wasm-bindgen ${bindgenVersion}, found ${bindgen}`);
@@ -51,17 +53,24 @@ await mkdir(target, { recursive: true });
 const staging = await mkdtemp(join(target, '.dim-runtime-'));
 try {
 	run('wasm-bindgen', [join(target, platform, 'release', 'dim_web.wasm'), '--target', 'web', '--out-dir', staging]);
-	await copyFile(join(root, 'crates', 'dim', 'vocab.json'), join(staging, 'vocab.json'));
-	await copyFile(join(root, 'crates', 'dim', 'model.schema.json'), join(staging, 'model.schema.json'));
+	await copyFile(join(root, 'crates', 'dim-core', 'vocab.json'), join(staging, 'vocab.json'));
+	await copyFile(join(root, 'crates', 'dim-core', 'model.schema.json'), join(staging, 'model.schema.json'));
 	const noticeText = notices.join('\n\n').replace(/[ \t]+\r?$/gm, '');
 	await writeFile(join(staging, 'THIRD_PARTY_NOTICES.txt'), noticeText + '\n');
 	const sha256 = {};
 	for (const name of (await readdir(staging)).sort()) {
 		sha256[name] = createHash('sha256').update(await readFile(join(staging, name))).digest('hex');
 	}
-	await writeFile(join(staging, 'manifest.json'), JSON.stringify({ version: crate.version, sha256 }, null, 2) + '\n');
+	await writeFile(join(staging, 'manifest.json'), JSON.stringify({ version: crate.version, sourceSha256, sha256 }, null, 2) + '\n');
 	await rm(output, { recursive: true, force: true });
 	await rename(staging, output);
+	if (process.argv.includes('--sync')) {
+		const sdk = join(root, 'packages', 'sdk-typescript', 'wasm');
+		await mkdir(sdk, { recursive: true });
+		for (const name of [...Object.keys(sha256), 'manifest.json']) {
+			await copyFile(join(output, name), join(sdk, name));
+		}
+	}
 } finally {
 	await rm(staging, { recursive: true, force: true });
 }

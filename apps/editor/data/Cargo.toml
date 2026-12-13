@@ -23,7 +23,7 @@ contract.workspace = true
 
 # The dim SDK from this repo: the language, the map (`map`), and map edits (`edit`).
 [dependencies.dim]
-path = "../../../crates/dim"
+path = "../../../packages/sdk-rust"
 features = ["map", "edit"]
 
 [dev-dependencies]

@@ -3,12 +3,9 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "dim-monorepo",
+      "name": "dim-internal",
     },
-    "apps/editor": {
-      "name": "dim-editor",
-    },
-    "docs": {
+    "apps/docs": {
       "name": "dim-docs",
       "version": "0.0.1",
       "dependencies": {
@@ -24,7 +21,10 @@
         "typescript": "^6",
       },
     },
-    "sdk/typescript": {
+    "apps/editor": {
+      "name": "dim-editor",
+    },
+    "packages/sdk-typescript": {
       "name": "@dim/sdk",
       "version": "0.3.2",
       "devDependencies": {
@@ -123,7 +123,7 @@
 
     "@ctrl/tinycolor": ["@ctrl/tinycolor@4.3.0", "", {}, "sha512-6V0+8vw/GmH92URQ/Ki12FPhoB3nqaQUJE+5xgbFbB5ok0OXYK5jCQsQQoyR3BzCddHsCpyCFRnIcI1PSOVYkQ=="],
 
-    "@dim/sdk": ["@dim/sdk@workspace:sdk/typescript"],
+    "@dim/sdk": ["@dim/sdk@workspace:packages/sdk-typescript"],
 
     "@emmetio/abbreviation": ["@emmetio/abbreviation@2.3.3", "", { "dependencies": { "@emmetio/scanner": "^1.0.4" } }, "sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA=="],
 
@@ -427,7 +427,7 @@
 
     "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
 
-    "dim-docs": ["dim-docs@workspace:docs"],
+    "dim-docs": ["dim-docs@workspace:apps/docs"],
 
     "dim-editor": ["dim-editor@workspace:apps/editor"],
 

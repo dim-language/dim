@@ -47,38 +47,68 @@ The CLI, editor, libraries, documentation, and examples share one checkout. Carg
 
 | Path | Project |
 |---|---|
-| `docs/` | [DIM documentation and examples](docs/) |
-| `sdk/typescript/` | [TypeScript SDK](sdk/typescript/), which wraps the Rust SDK compiled to WebAssembly |
-| `apps/editor/` | Exact editor |
-| `crates/dim/` | Rust SDK: the language, plus the zoom map (`map` feature) and map editing (`edit` feature) |
 | `apps/cli/` | [Dim CLI](apps/cli/), the `dim` command-line tool |
-| `crates/dim-web/` | WebAssembly bindings for the TypeScript SDK |
+| `apps/docs/` | [DIM documentation and examples](apps/docs/) |
+| `apps/editor/` | Exact editor |
+| `crates/dim-core/` | Language compiler, formatter, model, diagnostics and vocabulary |
+| `crates/dim-sdk/` | Shared project API, map layout and editing operations |
+| `crates/dim-web/` | WebAssembly bindings for the shared SDK |
+| `packages/sdk-rust/` | [Rust SDK](packages/sdk-rust/), imported as `dim` |
+| `packages/sdk-typescript/` | [TypeScript SDK](packages/sdk-typescript/), imported as `@dim/sdk` |
 
 The documentation includes the shop fixture used by the editor and Rust tests.
 
-The SDK has three layers, and each one only wraps the one below it:
+### SDK architecture
 
-1. **`dim` (Rust)** holds all of the logic and all user-facing text in Indonesian and English: compiling, the zoom layout, the map state (open elements, selected flow, pinned arrow) and its view model (`dim::map::view`), map text (`dim::map::text`), and the side panels (`dim::map::inspect`).
-2. **`@dim/sdk` (TypeScript)** passes JSON to and from `dim-web`. It has no DOM code and no rules of its own.
-3. **`@dim/sdk/map`** is the web map component. It turns the view model into HTML and handles the camera, tabs, and controls.
+```text
+dim-core
+└── dim-sdk
+    ├── dim (Rust SDK) → CLI and editor
+    └── dim-web (WASM) → @dim/sdk → documentation site
+```
 
-The editor uses layer 1 directly; the docs compile examples using layer 2. A new map rule or string goes into `crates/dim`, not into a wrapper.
+Language rules belong in `dim-core`. The shared `dim-sdk` layer turns compiler output into project results with bilingual diagnostics and one-based positions. Its optional `map` and `edit` features add layout, view state and source edits. The editor enables both. The CLI uses the Rust SDK with default features disabled.
+
+The Rust package defines the public `dim::` imports. The WASM adapter uses `dim-sdk` directly with `map` enabled. TypeScript loads the bundled WASM in browsers, Node and Bun. The separate `@dim/sdk/map` entry renders HTML and handles the camera, tabs and controls.
+
+### Local checks
 
 ```sh
 proto use
 bun install --frozen-lockfile
 bun run check
-bun run --cwd docs build
+bun run --cwd apps/docs build
 cargo test --workspace --locked
 ```
+
+### Compiler architecture
+
+The Rust compiler lives in one crate. Start at [the pipeline](crates/dim-core/src/compiler/pipeline.rs) to follow a compilation from source files to a model and diagnostics.
+
+| Module under `crates/dim-core/src` | Responsibility |
+|---|---|
+| `syntax/` | Tokenize, parse and format Dim source. The AST retains source spans. |
+| `compiler/` | Load files, pass each stage its inputs and assemble the model, spans and references. |
+| `domain/` | Group language rules and output types by concept. For example, endpoint contracts, settings and output types live together in `domain/endpoint/`. |
+| `resolution/` | Maintain declaration order, look up names and paths, and collect references for edits. |
+| `model/` | Export the public model types, source spans and JSON Schema. |
+| `diagnostics/` | Track source positions, localize messages and render terminal output. |
+
+Composition applies files in order before the compiler indexes live software paths. The symbol table keeps separate root namespaces for software and environments. It retains removed declarations so a later reference can explain what happened. Traversal follows declaration order even when lookups use a hash map.
+
+The pipeline owns the order of validation. Domain modules have no dependency on the compiler module. After composition, `ElementTree` provides a read-only view of symbols and element properties. The type resolver owns the alias cache. Endpoint checks and relation construction share an index that borrows the built endpoints. Flow validation receives active and removed relation IDs so it can distinguish unknown steps from steps dropped by amendments.
+
+For a new rule, start in the corresponding domain and pass its inputs explicitly. For example, [relation validation](crates/dim-core/src/domain/relation/ends.rs) reads the symbol table, element information and one declaration, and writes diagnostics. The [flow tests](crates/dim-core/src/domain/flow/rules.rs) show how to run a rule in isolation. Keep public import paths stable through the re-exports in [lib.rs](crates/dim-core/src/lib.rs) and [model](crates/dim-core/src/model/mod.rs).
+
+Run `cargo test --workspace --locked` to check the compiler and schema. Run `cargo bench -p dim-core --bench lookup` to measure in-memory compilation with different numbers of siblings and relations.
 
 ### CLI
 
 ```sh
 cargo install --locked --path apps/cli
-dim check docs/examples/shop/main.dim
-dim parse docs/examples/shop/main.dim > model.json
-dim fmt docs/examples/shop/main.dim --check
+dim check apps/docs/examples/shop/main.dim
+dim parse apps/docs/examples/shop/main.dim > model.json
+dim fmt apps/docs/examples/shop/main.dim --check
 ```
 
 ### Editor
@@ -92,13 +122,17 @@ Exact also uses `nightly-2026-08-21` with `rust-src` and `llvm-tools` to build t
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-bun scripts/build-runtime.mjs
+bun run sync:sdk
+bun run check
+bun packages/sdk-typescript/scripts/test-package.mjs
 ```
 
-The runtime workflow uploads the generated files and manifest in `target/dim-runtime/`. When changing the runtime, bump the Rust workspace version, regenerate the bundle and copy its contents into `sdk/typescript/wasm/`. Run `bun run check` and `bun sdk/typescript/scripts/test-package.mjs` from the repository root. Commit the runtime with its source changes.
+Run `bun run sync:sdk` after changing the core or bindings. It builds `dim-web` in release mode, refreshes `packages/sdk-typescript/wasm/` from `target/dim-runtime/` and builds the TypeScript SDK. The runtime workflow uploads the same bundle from the target directory.
+
+The SDK build verifies the bundled files and checks the manifest against the Rust sources, Cargo manifests, lockfile, toolchain, vocabulary and model schema. Commit the updated runtime with its source changes. Bump the Rust workspace version for a runtime release.
 
 ## License
 
 Copyright (c) 2026 Muhammad Tsany Qudsi
 
-Dim's code, documentation, examples, and original assets are licensed under the [GNU General Public License, version 2 only](LICENSE) (`GPL-2.0-only`). Third-party components retain their own licenses. See the [runtime notices](sdk/typescript/wasm/THIRD_PARTY_NOTICES.txt).
+Dim's code, documentation, examples, and original assets are licensed under the [GNU General Public License, version 2 only](LICENSE) (`GPL-2.0-only`). Third-party components retain their own licenses. See the [runtime notices](packages/sdk-typescript/wasm/THIRD_PARTY_NOTICES.txt).

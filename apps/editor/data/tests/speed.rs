@@ -11,7 +11,7 @@ fn median(samples: &mut [Duration]) -> f64 {
 
 #[test]
 fn editor_query_timings() {
-    let shop = include_str!("../../../../docs/examples/shop/shop.dim");
+    let shop = include_str!("../../../docs/examples/shop/shop.dim");
     let mut large = shop.to_owned();
     for i in 0..256 {
         large.push_str(&format!(

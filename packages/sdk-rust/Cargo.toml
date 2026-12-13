@@ -1,0 +1,18 @@
+[package]
+name = "dim"
+description = "Rust SDK for the Dim diagram language"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+dim-sdk.workspace = true
+
+[features]
+default = ["map", "edit"]
+map = ["dim-sdk/map"]
+edit = ["map", "dim-sdk/edit"]
+
+[dev-dependencies]
+serde_json.workspace = true

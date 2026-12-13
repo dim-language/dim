@@ -409,7 +409,14 @@ dependencies = [
 
 [[package]]
 name = "dim"
-version = "0.3.1"
+version = "0.3.2"
+dependencies = [
+ "dim-sdk",
+]
+
+[[package]]
+name = "dim-core"
+version = "0.3.2"
 dependencies = [
  "schemars",
  "serde",
@@ -457,6 +464,14 @@ dependencies = [
  "exact-logic",
  "exact-web",
  "exact-web-capabilities",
+]
+
+[[package]]
+name = "dim-sdk"
+version = "0.3.2"
+dependencies = [
+ "dim-core",
+ "serde",
 ]
 
 [[package]]

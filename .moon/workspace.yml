@@ -1,10 +1,8 @@
 $schema: './cache/schemas/workspace.json'
 projects:
-  - 'apps/cli'
-  - 'apps/editor'
+  - 'apps/*'
+  - 'packages/*'
   - 'crates/*'
-  - 'docs'
-  - 'sdk/typescript'
 vcs:
   client: 'git'
   defaultBranch: 'main'

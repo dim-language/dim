@@ -1,0 +1,74 @@
+:root {
+	--gold: #AD722C;
+	--ink: #161b24;
+	--sl-font: 'Source Sans 3', var(--sl-font-system);
+	--sl-font-mono: 'IBM Plex Mono', var(--sl-font-system-mono);
+	--sl-content-width: 46rem;
+	--sl-line-height: 1.6;
+	--sl-color-white: #fafafa;
+	--sl-color-gray-1: #edeff2;
+	--sl-color-gray-2: #d4d8df;
+	--sl-color-gray-3: #a9b2c0;
+	--sl-color-gray-4: #8996a7;
+	--sl-color-gray-5: #394250;
+	--sl-color-gray-6: #242c39;
+	--sl-color-gray-7: #1c2330;
+	--sl-color-black: #121720;
+	--sl-color-accent-low: #493511;
+	--sl-color-accent: var(--gold);
+	--sl-color-accent-high: #ffce68;
+	--sl-color-bg-sidebar: var(--sl-color-gray-7);
+}
+:root[data-theme='light'] {
+	--sl-color-white: var(--ink);
+	--sl-color-gray-1: #262e39;
+	--sl-color-gray-2: #343e4d;
+	--sl-color-gray-3: #505d6e;
+	--sl-color-gray-4: #687586;
+	--sl-color-gray-5: #d6dbe1;
+	--sl-color-gray-6: #eceff3;
+	--sl-color-gray-7: #f6f7f9;
+	--sl-color-black: #fff;
+	--sl-color-accent-low: #ffedbf;
+	--sl-color-accent: #895800;
+	--sl-color-accent-high: #764900;
+}
+header.header {
+	background: var(--gold);
+	color: var(--ink);
+	border: none;
+}
+.topbar :is(label, button[data-open-modal], option) { color: var(--ink); }
+.topbar option { background: white; }
+.topbar button[data-open-modal] { background: #ffffff63; border: 1px solid #161b2440; border-radius: 2px; }
+.topbar button[data-open-modal]:hover { background: #ffffff99; }
+.topbar kbd { background: transparent; }
+.topbar dialog { color: var(--sl-color-gray-2); }
+starlight-lang-select select { width: 11.5rem; }
+starlight-theme-select select { width: 8rem; }
+@media (min-width: 50rem) and (max-width: 68rem) {
+	.topbar button[data-open-modal] { width: 3rem; justify-content: center; }
+	.topbar button[data-open-modal] :is(kbd, span) { display: none; }
+}
+.sidebar-content a { border-radius: 0; }
+.sidebar-content a[aria-current='page'] {
+	box-shadow: inset 4px 0 var(--gold);
+	background: var(--sl-color-accent-low);
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.sl-markdown-content :is(h1,h2,h3,h4), main:not(:has(.dim-splash)) h1#_top { font-weight: 600; letter-spacing: -.018em; }
+.sl-markdown-content a { text-underline-offset: .16em; }
+.sl-markdown-content table { font-size: var(--sl-text-sm); }
+.sl-markdown-content table code { white-space: nowrap; }
+:is(a[href],button,summary,select):not(:disabled) { cursor: pointer; }
+
+/* Splash pages supply their own heading and column widths. */
+main:has(.dim-splash) > .content-panel:first-child { display: none; }
+.content-panel:has(.dim-splash) { padding-block: 0; border: none; }
+.content-panel:has(.dim-splash) > .sl-container { max-width: none; }
+.dim-splash :where(*) { margin-block: 0; }
+.dim-splash :is(h1,h2,h3) { font-weight: 700; color: var(--sl-color-white); line-height: 1.2; }
+.dim-splash a:not(.primary) { color: var(--sl-color-accent-high); text-decoration: underline; }
+.content-panel:has(.dim-splash) footer { display: none; }
+.dim-splash a:not(.primary):hover { color: var(--sl-color-white); }
