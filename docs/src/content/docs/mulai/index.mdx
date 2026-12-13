@@ -1,0 +1,46 @@
+---
+title: 1. Create your first model
+description: Write and check a model of an online shop with the TypeScript SDK.
+---
+
+In four steps, you’ll model checkout from the customer to the database. Start with two elements, a customer and an online shop, and one relation between them.
+
+## Set up a project folder
+
+Install Node.js 24 and Bun. From the dim repository root, run `bun install --frozen-lockfile` followed by `bun run pack:sdk`. Copy the archive path printed by Bun.
+
+Open a terminal outside the dim repository and create a new project. Replace the example path with the archive path you copied.
+
+```sh
+mkdir dim-checkout
+cd dim-checkout
+bun add /path/to/dim/target/dim-sdk-0.3.2.tgz
+```
+
+Save this as `check.mjs` in that folder. It reads the file you give it and the `dim.config` next to it, runs the compiler and prints the element and relation counts.
+
+```js contoh-tutorial="check.mjs"
+```
+
+Save `dim.config` in the same folder. It defines the technologies you’ll use in the next step.
+
+```dim contoh-tutorial="dim.config"
+```
+
+## A person and a system
+
+Create `shop.dim` with this model.
+
+```dim contoh-tutorial="sistem.dim"
+```
+
+Every file starts with `dim "0.6";`. Each element has a kind (`person` or `system`), a camelCase ID used in paths, and a name displayed on the map. The `shopping` relation has an id and `op use`, and its arrow shows that the customer starts the interaction. Every statement without a block ends with `;`.
+
+```bash
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="sistem"
+```
+
+Two elements and a relation show who uses the shop.

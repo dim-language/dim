@@ -1,0 +1,76 @@
+---
+const id = Astro.locals.starlightRoute.lang === 'id';
+const base = id ? '/id/' : '/';
+const paths = id ? [
+	['Buat model pertama', 'Mulai dengan pembeli dan toko. Tambahkan API dan database untuk menelusuri satu pesanan.', 'Ikuti tutorial', 'mulai/'],
+	['Pelajari bahasanya', 'Pilih elemen, hubungkan layanan, lalu catat data yang dikirim dan diterima setiap layanan.', 'Baca buku panduan', 'panduan/'],
+	['Periksa model', 'Gunakan CLI atau SDK TypeScript untuk menemukan kesalahan di file lokal atau saat menjalankan CI.', 'Buka referensi', 'referensi/'],
+] : [
+	['Build your first model', 'Start with a customer and a shop. Add an API and a database to trace a single order.', 'Follow the tutorial', 'mulai/'],
+	['Learn the language', 'Choose elements, connect services, and describe the data each service sends and receives.', 'Read the handbook', 'panduan/'],
+	['Check your model', 'Use the CLI or the TypeScript SDK to catch errors in a local file or as part of a CI build.', 'Browse the reference', 'referensi/'],
+];
+---
+<div class="dim-splash not-content home">
+	<div class="hero-band">
+		<div class="wrap intro">
+			<div>
+				<h1 id="_top">{id ? 'Tulis arsitektur perangkat lunak dengan ' : 'Describe software architecture with '}<span>dim</span>.</h1>
+				<p>{id ? 'dim adalah bahasa untuk menjelaskan cara kerja sistem. Simpan layanan, aliran data, dan kontrak API dalam file teks yang bisa kamu tinjau bersama kode.' : 'dim is a language for describing how systems work. Keep services, data flows, and API contracts in a text file you can review alongside your code.'}</p>
+				<div class="actions">
+					<a class="primary" href={base + 'mulai/apa-itu-dim/'}>{id ? 'Mulai belajar' : 'Get started'} <span aria-hidden="true">→</span></a>
+					<a href={base + 'docs/'}>{id ? 'Lihat dokumentasi' : 'View documentation'}</a>
+				</div>
+			</div>
+			<div class="mark" aria-hidden="true">
+				<svg viewBox="0 0 440 320" fill="none" stroke="currentColor" stroke-width="2">
+					<path d="M22 71h41v64h72M52 227h38v-42h45M304 100h61V45h43M304 170h104M304 212h52v60h40"/>
+					<g fill="var(--sl-color-black)">
+						<rect x="12" y="61" width="20" height="20"/><circle cx="50" cy="227" r="10"/>
+						<circle cx="408" cy="45" r="10"/><rect x="398" y="160" width="20" height="20"/>
+						<rect x="386" y="262" width="20" height="20"/>
+					</g>
+				</svg>
+				<img src="/favicon.svg" width="208" height="208" alt="" />
+			</div>
+		</div>
+	</div>
+	<section class="wrap paths">
+		<h2>{id ? 'Belajar dim' : 'Learn dim'}</h2>
+		<div class="columns">
+			{paths.map(([title, body, action, path]) => <div>
+				<h3>{title}</h3>
+				<p>{body}</p>
+				<a href={base + path}>{action} <span aria-hidden="true">→</span></a>
+			</div>)}
+		</div>
+	</section>
+</div>
+<style>
+	.home { margin-inline: calc(-1 * var(--sl-content-pad-x)); }
+	.wrap { max-width: 74rem; margin: auto; padding-inline: clamp(1.25rem, 5vw, 4rem); }
+	.hero-band { background: var(--sl-color-gray-7); border-bottom: 1px solid var(--sl-color-gray-5); }
+	.intro { display: grid; align-items: center; padding-block: clamp(3rem, 7vw, 6rem); gap: 3rem; }
+	h1 { font-size: clamp(2.55rem, 4.6vw, 4rem); letter-spacing: -.045em; line-height: 1.06; text-wrap: balance; }
+	h1 span { box-shadow: inset 0 -.12em var(--gold); }
+	p { font-size: 1.15rem; margin-block: .7rem 1.2rem; }
+	.intro p { font-size: clamp(1.2rem, 2vw, 1.4rem); line-height: 1.45; margin-block: 1.6rem 2rem; max-width: 46ch; }
+	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; }
+	a { font-weight: 600; font-size: 1.125rem; }
+	.primary { display: inline-flex; gap: 1rem; text-decoration: none; background: var(--gold); color: var(--ink); padding: .7rem 1.35rem; }
+	.primary:hover { background: #ffd36e; color: var(--ink); }
+	.mark { display: none; position: relative; color: var(--sl-color-gray-4); background: radial-gradient(var(--sl-color-gray-5) 1px, transparent 1.4px) center / 20px 20px; }
+	.mark svg { width: 100%; }
+	.mark img { position: absolute; width: 48%; height: auto; box-shadow: 8px 8px var(--ink); }
+	.paths { padding-block: 3rem; }
+	h2 { font-size: 2.2rem; letter-spacing: -.025em; }
+	h3 { font-size: 1.45rem; }
+	.columns { display: grid; gap: 2rem; margin-top: 1.75rem; }
+	.columns > div { display: flex; flex-direction: column; border-top: 3px solid var(--gold); padding-top: 1rem; }
+	.columns a { margin-top: auto; align-self: start; }
+	@media (min-width: 48rem) {
+		.intro { grid-template-columns: 1.3fr 1fr; }
+		.mark { display: grid; place-items: center; }
+		.columns { grid-template-columns: repeat(3, 1fr); }
+	}
+</style>

@@ -1,0 +1,22 @@
+---
+title: 2. Connect the web app, API, and database
+description: Follow an order from Web to Postgres.
+---
+
+When a customer places an order, Web sends it to the API. The API saves it in Postgres and returns the full order so Web can display a receipt.
+
+## Open up the shop
+
+Replace the contents of `shop.dim` with the model below. Assign each container a role and define the order as a `record` in the Orders component. Point the `shopping` relation at `shop.web`.
+
+```dim contoh-tutorial="checkout.dim"
+```
+
+```sh
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="checkout"
+```
+
+Read the POST relation from Web’s side. The `push` carries the order to the API. After the database write, the `pull` carries the full order back to Web.

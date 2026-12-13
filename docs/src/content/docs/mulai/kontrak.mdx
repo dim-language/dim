@@ -1,0 +1,36 @@
+---
+title: 3. Change the response type
+description: Revise the response contract when the product team changes the confirmation screen.
+---
+
+The confirmation screen now shows only the order number. Update the model so the API returns just the ID.
+
+In `shop.dim`, add a type for the order number to the Orders component, then change only the `pull` part of the POST relation. Web still sends a full order and the API still persists it.
+
+```diff
++      alias orderId "OrderId" {
++        description "The order number shown on the confirmation screen.";
++        type uuid;
++      }
+```
+
+```diff
+-  data pull shop.api.orders.order;
++  data pull shop.api.orders.orderId;
+```
+
+```sh
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="container"
+```
+
+## Check the direction during review
+
+The arrow count stays the same. To see what the compiler checks, remove `push` from the request and run the command again.
+
+```text contoh-tutorial="tanpaArah"
+```
+
+Every `data` line needs a direction. Restore `push`, rerun the check until it prints `ok`, then compare `data pull shop.api.orders.orderId` with the API team’s agreed response. The response type promised to Web still needs a human review.

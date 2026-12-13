@@ -1,0 +1,36 @@
+---
+title: 3. Ubah tipe respons
+description: Revisi kontrak respons setelah tim produk mengubah layar konfirmasi.
+---
+
+Layar konfirmasi kini hanya menampilkan nomor pesanan. Sesuaikan model agar respons API hanya berisi ID.
+
+Di `shop.dim`, tambahkan tipe untuk nomor pesanan di component Orders, lalu ubah bagian `pull` di relasi POST saja. Web masih mengirim pesanan lengkap dan API masih menyimpannya.
+
+```diff
++      alias orderId "OrderId" {
++        description "The order number shown on the confirmation screen.";
++        type uuid;
++      }
+```
+
+```diff
+-  data pull shop.api.orders.order;
++  data pull shop.api.orders.orderId;
+```
+
+```sh
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="container"
+```
+
+## Periksa arah saat review
+
+Jumlah panah tetap sama. Untuk melihat apa yang diperiksa compiler, coba hapus kata `push` dari request dan jalankan lagi perintah tadi.
+
+```text contoh-tutorial="tanpaArah"
+```
+
+Setiap baris `data` perlu arah. Kembalikan `push`, jalankan cek sampai muncul `ok`, lalu cocokkan `data pull shop.api.orders.orderId` dengan respons yang disepakati tim API. Tipe yang dijanjikan ke Web tetap perlu diperiksa saat review.

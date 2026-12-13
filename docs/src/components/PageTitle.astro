@@ -1,0 +1,7 @@
+---
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+
+const { entry } = Astro.locals.starlightRoute;
+const customTitle = entry.data.template === 'splash' && !entry.id.endsWith('404');
+---
+{!customTitle && <PageTitle />}

@@ -43,18 +43,18 @@ The last relation starts at the `save_order()` function. When the map is zoomed 
 
 ## Development
 
-This private repository contains the Exact editor, the Rust SDK, and internal project documents. The three public projects are pinned as independent Git submodules.
+The CLI, editor, libraries, documentation, and examples share one checkout. Cargo manages the Rust workspace and Bun manages the JavaScript packages.
 
 | Path | Project |
 |---|---|
-| `docs/` | [DIM documentation and examples](https://github.com/dim-language/docs) |
-| `sdk/typescript/` | [TypeScript SDK](https://github.com/dim-language/dim-sdk), which wraps the Rust SDK compiled to WebAssembly |
+| `docs/` | [DIM documentation and examples](docs/) |
+| `sdk/typescript/` | [TypeScript SDK](sdk/typescript/), which wraps the Rust SDK compiled to WebAssembly |
 | `apps/editor/` | Exact editor |
 | `crates/dim/` | Rust SDK: the language, plus the zoom map (`map` feature) and map editing (`edit` feature) |
-| `apps/cli/` | [Dim CLI](https://github.com/dim-language/cli), the `dim` command-line tool |
+| `apps/cli/` | [Dim CLI](apps/cli/), the `dim` command-line tool |
 | `crates/dim-web/` | WebAssembly bindings for the TypeScript SDK |
 
-The documentation submodule supplies the shop fixture used by the editor and Rust tests.
+The documentation includes the shop fixture used by the editor and Rust tests.
 
 The SDK has three layers, and each one only wraps the one below it:
 
@@ -62,12 +62,13 @@ The SDK has three layers, and each one only wraps the one below it:
 2. **`@dim/sdk` (TypeScript)** passes JSON to and from `dim-web`. It has no DOM code and no rules of its own.
 3. **`@dim/sdk/map`** is the web map component. It turns the view model into HTML and handles the camera, tabs, and controls.
 
-The editor uses layer 1 directly; the docs use layers 2 and 3. A new map rule or string goes into `crates/dim`, not into a wrapper.
+The editor uses layer 1 directly; the docs compile examples using layer 2. A new map rule or string goes into `crates/dim`, not into a wrapper.
 
 ```sh
-git submodule update --init
 proto use
 bun install --frozen-lockfile
+bun run check
+bun run --cwd docs build
 cargo test --workspace --locked
 ```
 
@@ -94,4 +95,10 @@ cargo install wasm-bindgen-cli --version 0.2.130 --locked
 bun scripts/build-runtime.mjs
 ```
 
-The runtime workflow also builds and uploads the six files and manifest in `target/dim-runtime/`. When updating the runtime, bump the Rust workspace version and regenerate it. Copy only that directory's contents into `wasm/` in a checkout of the public repository. Run the SDK checks there, commit the runtime files together, and update the private submodule pin after the public change lands.
+The runtime workflow uploads the generated files and manifest in `target/dim-runtime/`. When changing the runtime, bump the Rust workspace version, regenerate the bundle and copy its contents into `sdk/typescript/wasm/`. Run `bun run check` and `bun sdk/typescript/scripts/test-package.mjs` from the repository root. Commit the runtime with its source changes.
+
+## License
+
+Copyright (c) 2026 Muhammad Tsany Qudsi
+
+Dim's code, documentation, examples, and original assets are licensed under the [GNU General Public License, version 2 only](LICENSE) (`GPL-2.0-only`). Third-party components retain their own licenses. See the [runtime notices](sdk/typescript/wasm/THIRD_PARTY_NOTICES.txt).

@@ -1,0 +1,816 @@
+/*
+ * Komponen peta zoom (`@dim/sdk/map`): panggung, kotak, panah, daftar relasi, langkah alur, panel samping
+ * dengan tab, dan kontrol mengapung. Arah visual: apps/docs/DESIGN.md (peta cetak).
+ *
+ * Token yang wajib diisi pemakai di elemen `.zm-map` atau leluhurnya:
+ *   --zm-ink            teks paling kuat, garis skala dan kotak yang bisa dibuka
+ *   --zm-text           teks biasa
+ *   --zm-muted          teks redup (label jenis, tech, keterangan)
+ *   --zm-paper          latar
+ *   --zm-rule           garis tipis (pemisah baris kartu, batas hover)
+ *   --zm-hover          latar hover
+ *   --zm-accent         garis fokus keyboard
+ *   --zm-route          rute yang sedang dilihat (vermilion)
+ *   --zm-edge           panah biasa
+ *   --zm-place-bg, --zm-place-border, --zm-region-border
+ *   --zm-font-mono, --zm-text-xs, --zm-text-sm
+ *
+ * Opsional:
+ *   --zm-viewport-height  tinggi kanvas (bawaan clamp(20rem, 52vw, 30rem); di bawah 40rem clamp(20rem, 65svh, 34rem))
+ *   --zm-tone-<token>     warna dasar token latar dari `style` (SPEC §5.8): accent, info, success, warning,
+ *                         danger, blue, green, purple, orange, pink, teal. Latar dan garis kotak dicampur dari
+ *                         warna ini dan --zm-place-bg/--zm-place-border, jadi tetap terbaca di tema terang dan gelap.
+ */
+
+.zm-map {
+	color: var(--zm-text);
+}
+
+/*
+ * Panggung: posisi kotak dalam persen, ukuran teks dalam --u (satu unit layout).
+ * Bawaannya satu unit = 1px; pemakai yang menimpa lebar ikut menskalakan teks.
+ */
+.zm-stage {
+	--u: calc(100cqw / var(--zm-w));
+	position: relative;
+	container-type: inline-size;
+	width: calc(var(--zm-w) * 1px);
+	aspect-ratio: var(--zm-w) / var(--zm-h);
+}
+
+.zm-stage .zm-edges {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+	/* Di atas wilayah, di bawah tempat: garis tidak menutupi nama di dalam kotak. */
+	z-index: 1;
+}
+
+.zm-stage .zm-badges {
+	z-index: 3;
+}
+
+.zm-stage .zm-edge {
+	stroke: var(--zm-edge);
+	stroke-width: 1.5;
+	vector-effect: non-scaling-stroke;
+}
+
+/* Relasi struktural (extends, implements, owns, refers): garis putus-putus, bukan kejadian runtime. */
+.zm-stage .zm-edge--structure {
+	stroke-dasharray: 5 4;
+}
+
+.zm-stage path.zm-edge {
+	fill: none;
+}
+
+.zm-stage .zm-edge.is-route {
+	stroke: var(--zm-route);
+	stroke-width: 3;
+}
+
+.zm-stage .zm-arrow path {
+	fill: var(--zm-edge);
+}
+
+.zm-stage .zm-arrow--route path {
+	fill: var(--zm-route);
+}
+
+.zm-stage :is(.zm-place, .zm-region, .zm-card, .zm-member) {
+	position: absolute;
+	box-sizing: border-box;
+	font-size: calc(var(--u) * 14);
+	line-height: 1.2;
+}
+
+/* Tempat: kotak solid. */
+.zm-stage .zm-place {
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: calc(var(--u) * 2);
+	padding: calc(var(--u) * 8) calc(var(--u) * 10);
+	border: 1.5px solid var(--zm-place-border);
+	border-radius: 3px;
+	background: var(--zm-place-bg);
+	color: var(--zm-ink);
+	font-family: inherit;
+	text-align: start;
+}
+
+.zm-stage .zm-place[data-tall] { justify-content: flex-start; }
+
+/* Wilayah: batas putus-putus seperti batas administratif di peta. */
+.zm-stage .zm-region {
+	z-index: 0;
+	border: 1.5px dashed var(--zm-region-border);
+	border-radius: 2px;
+}
+
+/* Latar dari `style` (SPEC §5.6, §5.8). `neutral` memakai warna kotak biasa. */
+.zm-map {
+	--zm-tone-accent: var(--zm-accent);
+	--zm-tone-info: #2f6fb3;
+	--zm-tone-success: #2e8b57;
+	--zm-tone-warning: #c98a12;
+	--zm-tone-danger: #c4362c;
+	--zm-tone-blue: #3a6fd8;
+	--zm-tone-green: #3c9a4e;
+	--zm-tone-purple: #8a55c9;
+	--zm-tone-orange: #d9772b;
+	--zm-tone-pink: #cf4f8f;
+	--zm-tone-teal: #23948f;
+}
+
+.zm-stage [data-background] { --zm-tone: transparent; }
+.zm-stage [data-background='accent'] { --zm-tone: var(--zm-tone-accent); }
+.zm-stage [data-background='info'] { --zm-tone: var(--zm-tone-info); }
+.zm-stage [data-background='success'] { --zm-tone: var(--zm-tone-success); }
+.zm-stage [data-background='warning'] { --zm-tone: var(--zm-tone-warning); }
+.zm-stage [data-background='danger'] { --zm-tone: var(--zm-tone-danger); }
+.zm-stage [data-background='blue'] { --zm-tone: var(--zm-tone-blue); }
+.zm-stage [data-background='green'] { --zm-tone: var(--zm-tone-green); }
+.zm-stage [data-background='purple'] { --zm-tone: var(--zm-tone-purple); }
+.zm-stage [data-background='orange'] { --zm-tone: var(--zm-tone-orange); }
+.zm-stage [data-background='pink'] { --zm-tone: var(--zm-tone-pink); }
+.zm-stage [data-background='teal'] { --zm-tone: var(--zm-tone-teal); }
+
+.zm-stage :is(.zm-place, .zm-card)[data-background]:not([data-background='neutral']) {
+	border-color: color-mix(in oklab, var(--zm-tone) 55%, var(--zm-place-border));
+	background: color-mix(in oklab, var(--zm-tone) 14%, var(--zm-place-bg));
+}
+
+.zm-stage .zm-region[data-background]:not([data-background='neutral']) {
+	border-color: color-mix(in oklab, var(--zm-tone) 55%, var(--zm-region-border));
+	background: color-mix(in oklab, var(--zm-tone) 5%, transparent);
+}
+
+/* Elemen eksternal selalu putus-putus, dan tidak bisa diubah lewat `style` (SPEC §5.6). */
+.zm-stage :is(.zm-place, .zm-card)[data-external] {
+	border-style: dashed;
+}
+
+.zm-stage .zm-region[data-external] {
+	border-style: dotted;
+}
+
+.zm-stage .zm-icon {
+	flex: none;
+	width: calc(var(--u) * 16);
+	height: calc(var(--u) * 16);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	color: color-mix(in oklab, var(--zm-tone, var(--zm-muted)) 70%, var(--zm-ink));
+}
+
+/* Ikon di pojok kanan atas kotak atau kepala wilayah/kartu, supaya nama tetap sejajar kiri. */
+.zm-stage .zm-place > .zm-icon,
+.zm-stage :is(.zm-region-head, .zm-card-head) > .zm-icon {
+	position: absolute;
+	top: calc(var(--u) * 7);
+	right: calc(var(--u) * 8);
+}
+
+.zm-stage .zm-place:has(> .zm-icon),
+.zm-stage :is(.zm-region-head, .zm-card-head):has(> .zm-icon) {
+	padding-inline-end: calc(var(--u) * 30);
+}
+
+/* Nama wilayah di atas, label jenis di bawahnya, supaya nama panjang tidak terpotong. */
+.zm-stage .zm-region-head {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: calc(var(--u) * 1);
+	width: 100%;
+	padding: calc(var(--u) * 6) calc(var(--u) * 10);
+	border: 0;
+	background: none;
+	color: var(--zm-ink);
+	font: inherit;
+	text-align: start;
+}
+
+.zm-stage button.zm-region-head:hover .zm-name {
+	text-decoration: underline;
+}
+
+.zm-stage :is(.zm-place, .zm-region-head):focus-visible {
+	outline: 2px solid var(--zm-accent);
+	outline-offset: 2px;
+}
+
+.zm-stage .zm-name {
+	max-width: 100%;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Label kelas fitur ala peta: small caps, tracking ringan. */
+.zm-stage .zm-kind {
+	font-size: 0.8em;
+	font-variant: small-caps;
+	letter-spacing: 0.04em;
+	color: var(--zm-muted);
+}
+
+.zm-stage .zm-tech {
+	font-family: var(--zm-font-mono);
+	font-size: 0.72em;
+	color: var(--zm-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Kartu tipe (class, interface, struct): kotak solid seperti class diagram, isinya baris. */
+.zm-stage .zm-card {
+	z-index: 0;
+	border: 1.5px solid var(--zm-place-border);
+	border-radius: 3px;
+	background: var(--zm-place-bg);
+}
+
+.zm-stage .zm-card-head {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: calc(var(--u) * 1);
+	width: 100%;
+	padding: calc(var(--u) * 7) calc(var(--u) * 10);
+	border: 0;
+	background: none;
+	color: var(--zm-ink);
+	font: inherit;
+	text-align: start;
+}
+
+.zm-stage .zm-card-head > * {
+	max-width: 100%;
+}
+
+.zm-stage button.zm-card-head:hover .zm-name {
+	text-decoration: underline;
+}
+
+/* Notasi UML: tipe dan method abstract ditulis miring, member static digarisbawahi. */
+.zm-stage .zm-card.is-abstract .zm-name,
+.zm-stage .zm-member.is-abstract .zm-sig {
+	font-style: italic;
+}
+
+.zm-stage .zm-member.is-static .zm-sig {
+	text-decoration: underline;
+}
+
+.zm-stage .zm-member {
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	gap: calc(var(--u) * 6);
+	padding: 0 calc(var(--u) * 10);
+	border-top: 1px solid var(--zm-rule);
+	background: var(--zm-place-bg);
+	color: var(--zm-text);
+	font-family: var(--zm-font-mono);
+	font-size: calc(var(--u) * 11.5);
+}
+
+/* Garis tebal memisahkan field dan method, seperti kompartemen class diagram. */
+.zm-stage .zm-member--divider {
+	border-top: 1.5px solid var(--zm-place-border);
+}
+
+.zm-stage .zm-vis {
+	flex: none;
+	width: 1ch;
+	color: var(--zm-muted);
+}
+
+.zm-stage .zm-sig {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Nomor langkah flow di tengah panahnya. */
+.zm-stage .zm-step rect {
+	fill: var(--zm-route);
+}
+
+.zm-stage .zm-step text {
+	fill: var(--zm-paper);
+	font-family: var(--zm-font-mono);
+	font-size: 12px;
+	font-weight: 600;
+	text-anchor: middle;
+}
+
+/* Kotak daun dan baris kartu menjadi <button> supaya bisa difokus dan diperbesar dengan keyboard. */
+.zm-stage button.zm-member {
+	border-width: 1px 0 0;
+	text-align: start;
+}
+
+.zm-stage button.zm-member--divider {
+	border-top-width: 1.5px;
+}
+
+.zm-stage button.zm-place:hover,
+.zm-stage button.zm-member:hover {
+	background: var(--zm-hover);
+}
+
+.zm-stage button.zm-member:focus-visible,
+.zm-stage .zm-card-head:focus-visible {
+	outline: 2px solid var(--zm-accent);
+	outline-offset: -2px;
+}
+
+.zm-map .zm-routes-title {
+	margin: 0 0 0.4rem;
+	font-weight: 600;
+	color: var(--zm-ink);
+}
+
+.zm-routes .zm-route-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+	gap: 0.25rem 1rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.zm-routes .zm-route-list li {
+	margin: 0;
+}
+
+.zm-routes .zm-route {
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+	width: 100%;
+	min-height: 44px;
+	padding: 0.35rem 0.5rem;
+	border: 1px solid transparent;
+	border-radius: 3px;
+	background: none;
+	color: var(--zm-text);
+	font: inherit;
+	text-align: start;
+}
+
+.zm-routes button.zm-route:hover {
+	border-color: var(--zm-rule);
+}
+
+.zm-routes .zm-route[aria-pressed='true'] {
+	border-color: var(--zm-route);
+}
+
+.zm-routes .zm-route:focus-visible {
+	outline: 2px solid var(--zm-accent);
+	outline-offset: 1px;
+}
+
+.zm-flows .zm-flow-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.zm-flows .zm-flow {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	min-height: 44px;
+	padding: 0.35rem 0.75rem;
+	border: 1.5px solid var(--zm-ink);
+	border-radius: 3px;
+	background: none;
+	color: var(--zm-ink);
+	font: inherit;
+	font-weight: 600;
+	text-align: start;
+}
+
+.zm-flows .zm-flow:hover {
+	background: var(--zm-hover);
+}
+
+.zm-flows .zm-flow[aria-pressed='true'] {
+	border-color: var(--zm-route);
+	box-shadow: inset 0 0 0 1px var(--zm-route);
+}
+
+.zm-flows .zm-flow:focus-visible {
+	outline: 2px solid var(--zm-accent);
+	outline-offset: 2px;
+}
+
+.zm-flows .zm-flow .zm-route-meta {
+	font-weight: 400;
+}
+
+.zm-flows .zm-flow-steps {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+	gap: 0.5rem 1rem;
+	margin: 0.75rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+/* Nomor sama dengan penanda di tengah panah pada peta. */
+.zm-flows .zm-flow-steps li {
+	display: flex;
+	gap: 0.6rem;
+	align-items: flex-start;
+	margin: 0;
+	padding-inline-start: calc(var(--zm-depth, 0) * 1rem);
+}
+
+/* Judul cabang `alt`, `opt`, `par`: nomor bloknya dengan garis, bukan isian. */
+.zm-flows .zm-branch .zm-step-no {
+	background: none;
+	box-shadow: inset 0 0 0 1.5px var(--zm-route);
+	color: var(--zm-route);
+}
+
+.zm-flows .zm-branch-title {
+	font-size: var(--zm-text-sm);
+	font-variant: small-caps;
+	letter-spacing: 0.03em;
+	color: var(--zm-muted);
+}
+
+.zm-flows .zm-step-no {
+	flex: none;
+	min-width: 1.5rem;
+	padding: 0.05rem 0.3rem;
+	border-radius: 3px;
+	background: var(--zm-route);
+	color: var(--zm-paper);
+	font-family: var(--zm-font-mono);
+	font-size: var(--zm-text-sm);
+	font-weight: 600;
+	text-align: center;
+}
+
+.zm-flows .zm-step-text {
+	display: flex;
+	flex-direction: column;
+}
+
+.zm-flows .zm-flow-note {
+	margin: 0.6rem 0 0;
+	font-size: var(--zm-text-sm);
+	color: var(--zm-muted);
+}
+
+.zm-map .zm-route-ends {
+	color: var(--zm-ink);
+	font-weight: 600;
+}
+
+.zm-map .zm-route-meta {
+	font-size: var(--zm-text-sm);
+	color: var(--zm-muted);
+}
+
+.zm-routes .zm-empty {
+	margin: 0;
+	color: var(--zm-muted);
+}
+
+.zm-map .sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/*
+ * Tata letak komponen dari `renderMapHtml`: panel samping (tab langkah alur | relasi) di kiri kanvas, dan
+ * kontrol yang mengapung di atas kanvas. Di layar sempit panel turun ke bawah kanvas.
+ */
+.zm-map {
+	container: zm-map / inline-size;
+}
+
+.zm-frame {
+	border: 1px solid var(--zm-rule);
+	background: var(--zm-paper);
+}
+
+/* Kanvas: viewport plus lapisan kontrol mengapung. Lapisan itu tidak menangkap pointer, jadi peta tetap bisa diseret. */
+.zm-canvas {
+	position: relative;
+	container: zm-canvas / inline-size;
+}
+
+.zm-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+}
+
+.zm-overlay[hidden] { display: none; }
+
+/* Satu baris di atas: alur di kiri, zoom di kanan. */
+.zm-float-bar {
+	display: flex;
+	padding: 0.625rem;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 0.5rem;
+}
+
+.zm-float-bar > * { pointer-events: auto; }
+
+.zm-camera-controls {
+	margin-inline-start: auto;
+	display: inline-flex;
+	align-items: center;
+	border: 1.5px solid var(--zm-ink);
+	border-radius: 2px;
+	background: var(--zm-paper);
+	box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+	color: var(--zm-ink);
+}
+
+.zm-camera-controls button {
+	display: grid;
+	place-items: center;
+	inline-size: 44px;
+	block-size: 44px;
+	padding: 0;
+	border: 0;
+	background: var(--zm-paper);
+	color: inherit;
+	cursor: pointer;
+}
+
+.zm-camera-controls button:is([data-zoom-fit], [data-expand]) { border-inline-start: 1px solid var(--zm-ink); }
+.zm-camera-controls [data-expand] .zm-icon-collapse,
+.zm-camera-controls [data-expand][aria-pressed='true'] .zm-icon-expand { display: none; }
+.zm-camera-controls [data-expand][aria-pressed='true'] .zm-icon-collapse { display: block; }
+.zm-camera-controls button:hover:not(:disabled) { background: var(--zm-hover); }
+.zm-camera-controls button:active:not(:disabled) { box-shadow: inset 0 0 0 1px var(--zm-ink); }
+.zm-camera-controls button:disabled { color: var(--zm-muted); cursor: default; }
+.zm-camera-controls button:focus-visible { outline: 2px solid var(--zm-accent); outline-offset: 2px; z-index: 1; }
+.zm-camera-controls svg { inline-size: 1.1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.zm-camera-controls span { min-inline-size: 3rem; text-align: center; font-size: var(--zm-text-sm); font-variant-numeric: tabular-nums; }
+
+.zm-float-flows .zm-flow {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.2rem 0.45rem;
+	background: var(--zm-paper);
+	box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+	cursor: pointer;
+}
+
+.zm-float-flows .zm-flow:hover { background: var(--zm-hover); }
+
+.zm-float-flows .zm-flow .zm-route-meta::before {
+	content: '·';
+	margin-inline-end: 0.35rem;
+}
+
+.zm-float-flows .zm-flow[aria-pressed='true'] { color: var(--zm-route); }
+
+/* Petunjuk kecil di kiri bawah, tidak menangkap pointer; disembunyikan di kanvas sempit. */
+.zm-hint {
+	position: absolute;
+	inset: auto auto 0.625rem 0.625rem;
+	max-inline-size: calc(100% - 1.25rem);
+	margin: 0;
+	padding: 0.2rem 0.45rem;
+	border-radius: 2px;
+	background: color-mix(in srgb, var(--zm-paper) 80%, transparent);
+	font-size: var(--zm-text-xs);
+	color: var(--zm-muted);
+	pointer-events: none;
+}
+
+@container zm-canvas (max-width: 36rem) {
+	.zm-hint { display: none; }
+
+	/* Alur jadi satu baris yang digeser ke samping, bukan beberapa baris yang menutupi peta. */
+	.zm-float-bar { flex-wrap: nowrap; }
+	.zm-float-flows {
+		flex: 1 1 auto;
+		min-inline-size: 0;
+		/* Ruang untuk bayangan tombol, yang terpotong oleh overflow. */
+		margin: -0.25rem -0.25rem -0.625rem;
+		padding: 0.25rem 0.25rem 0.625rem;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scrollbar-width: none;
+	}
+	.zm-float-flows::-webkit-scrollbar { display: none; }
+	.zm-float-flows .zm-flow-list { flex-wrap: nowrap; }
+	.zm-float-flows .zm-flow { flex: 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
+}
+
+/* Kanvas sempit: zoom pindah ke kanan bawah supaya tidak memakan baris kedua di atas. */
+@container zm-canvas (max-width: 28rem) {
+	.zm-camera-controls { position: absolute; inset: auto 0.625rem 0.625rem auto; }
+}
+
+.zm-viewport {
+	block-size: var(--zm-viewport-height, clamp(20rem, 52vw, 30rem));
+	overflow: auto;
+	padding: 1rem;
+}
+
+.zm-viewport[data-ready] {
+	position: relative;
+	overflow: hidden;
+	padding: 0;
+	touch-action: pan-y;
+	cursor: grab;
+	user-select: none;
+}
+
+.zm-viewport[data-ready] [data-zoom-to] { cursor: zoom-in; }
+.zm-viewport[data-dragging], .zm-viewport[data-dragging] [data-zoom-to] { cursor: grabbing; }
+.zm-viewport[data-compact] .zm-place { padding: calc(var(--u) * 3) calc(var(--u) * 5); font-size: calc(var(--u) * 12); overflow: hidden; }
+.zm-viewport[data-compact] .zm-place :is(.zm-kind, .zm-tech) { display: none; }
+.zm-viewport[data-ready] [data-zoom-to]:focus-visible { outline: calc(var(--u) * 2) solid var(--zm-accent); outline-offset: calc(var(--u) * -2); }
+
+.zm-viewport:focus-visible {
+	outline: 2px solid var(--zm-accent);
+	outline-offset: 2px;
+}
+
+.zm-viewport .zm-stage {
+	width: min(100%, calc(var(--zm-w) * 0.5px));
+	margin-inline: auto;
+}
+
+.zm-viewport[data-ready] .zm-stage {
+	--u: calc(1px / max(var(--zm-zoom, 0.5), 0.32));
+	position: absolute;
+	inset: 0 auto auto 0;
+	width: calc(var(--zm-w) * 1px);
+	margin: 0;
+	transform-origin: 0 0;
+}
+
+.zm-body {
+	display: flex;
+	flex-direction: column;
+}
+
+.zm-side {
+	order: 1;
+	display: flex;
+	flex-direction: column;
+}
+
+/* Tab: Langkah alur | Relasi. Tanpa alur, hanya judul relasi. */
+.zm-tabs {
+	display: flex;
+	margin: 0;
+	border-block: 1px solid var(--zm-rule);
+	background: var(--zm-place-bg);
+}
+
+.zm-tabs [role='tab'] {
+	flex: 1 1 0;
+	min-block-size: 44px;
+	padding: 0.375rem 0.625rem;
+	border: 0;
+	border-block-end: 2px solid transparent;
+	background: none;
+	color: var(--zm-muted);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.zm-tabs [role='tab']:hover { background: var(--zm-hover); color: var(--zm-ink); }
+.zm-tabs [role='tab'][aria-selected='true'] { color: var(--zm-ink); border-block-end-color: var(--zm-route); }
+.zm-tabs [role='tab']:focus-visible { outline: 2px solid var(--zm-accent); outline-offset: -2px; }
+
+.zm-side-title {
+	align-items: center;
+	min-block-size: 44px;
+	padding: 0.375rem 0.625rem;
+	color: var(--zm-ink);
+	font-weight: 600;
+}
+
+.zm-relation-count { margin-inline-start: 0.25rem; color: var(--zm-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+.zm-tabpanel[hidden] { display: none; }
+
+.zm-flow-details { padding: 0.75rem 0.625rem; }
+.zm-flow-details:empty { display: none; }
+.zm-flow-details .zm-flow-steps { grid-template-columns: minmax(0, 1fr); margin-top: 0.5rem; }
+.zm-flow-details .zm-route-ends { overflow-wrap: anywhere; }
+
+.zm-flow-empty { margin: 0; padding: 0.75rem 0.625rem; font-size: var(--zm-text-sm); color: var(--zm-muted); }
+.zm-flow-details:not(:empty) + .zm-flow-empty { display: none; }
+
+.zm-relations .zm-route-list { display: block; }
+.zm-relations .zm-route-list > li + li { border-block-start: 1px solid var(--zm-rule); }
+.zm-relations .zm-route { justify-content: center; padding-inline: 0.625rem; overflow-wrap: anywhere; }
+.zm-relations button.zm-route { cursor: pointer; }
+.zm-relations .zm-route[aria-expanded='true'] .zm-route-ends { color: var(--zm-route); }
+.zm-relations button.zm-route:hover { background: var(--zm-hover); border-color: transparent; }
+.zm-relations .zm-route:focus-visible { outline-offset: -2px; }
+.zm-relations .zm-route-detail { margin: 0; padding: 0 0.625rem 0.625rem; }
+.zm-relations .zm-empty { margin: 0; padding: 0.625rem; }
+
+/* Cukup lebar: panel di kiri kanvas, setinggi kanvas, dan bisa digulir sendiri. */
+@container zm-map (min-width: 40rem) {
+	.zm-body {
+		flex-direction: row;
+		block-size: var(--zm-viewport-height, clamp(20rem, 52vw, 30rem));
+	}
+
+	.zm-side {
+		order: 0;
+		flex: 0 0 clamp(15rem, 32%, 20rem);
+		min-block-size: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border-inline-end: 1px solid var(--zm-rule);
+	}
+
+	.zm-canvas {
+		flex: 1 1 auto;
+		min-inline-size: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.zm-viewport {
+		flex: 1 1 auto;
+		block-size: auto;
+	}
+
+	.zm-tabs { position: sticky; top: 0; z-index: 1; border-block-start: 0; }
+	.zm-relations .zm-route-list > li:last-child { border-block-end: 1px solid var(--zm-rule); }
+}
+
+/* Layar sempit: kanvas lebih tinggi, karena peta lebih mudah dibaca kalau bisa digeser di ruang yang lega. */
+@container zm-map (max-width: 39.99rem) {
+	.zm-viewport { block-size: var(--zm-viewport-height, clamp(20rem, 65svh, 34rem)); }
+}
+
+/*
+ * Layar penuh (tombol [data-expand]): bingkai menutupi jendela, halaman di belakangnya tidak bergulir, dan satu
+ * jari menggeser peta ke segala arah. Di layar sempit panel samping jadi lembar di bawah, setinggi paling banyak 40%.
+ */
+html[data-zm-expanded] { overflow: hidden; }
+
+/* Sebagai popover bingkai ada di top layer; aturan bawaan popover (margin, ukuran, garis) ditimpa di sini. */
+.zm-map[data-expanded] .zm-frame {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	inline-size: 100%;
+	block-size: 100%;
+	max-inline-size: none;
+	max-block-size: none;
+	margin: 0;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	overflow: hidden;
+	border: 0;
+	color: var(--zm-text);
+}
+
+.zm-map[data-expanded] .zm-body { flex: 1 1 auto; min-block-size: 0; block-size: auto; }
+.zm-map[data-expanded] .zm-canvas { flex: 1 1 auto; min-block-size: 0; display: flex; flex-direction: column; }
+.zm-map[data-expanded] .zm-viewport { flex: 1 1 auto; block-size: auto; touch-action: none; }
+
+@container zm-map (max-width: 39.99rem) {
+	.zm-map[data-expanded] .zm-side {
+		flex: 0 0 auto;
+		max-block-size: 40%;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+}

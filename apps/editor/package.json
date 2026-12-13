@@ -7,5 +7,6 @@
     "dev": "bun run exact web",
     "start": "bun run exact serve dist"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "license": "GPL-2.0-only"
 }

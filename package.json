@@ -1,5 +1,16 @@
 {
   "name": "dim-internal",
   "private": true,
-  "workspaces": ["apps/editor"]
+  "workspaces": [
+    "apps/editor",
+    "docs",
+    "sdk/typescript"
+  ],
+  "license": "GPL-2.0-only",
+  "scripts": {
+    "build:sdk": "bun run --cwd sdk/typescript build",
+    "dev:docs": "bun run --cwd docs dev",
+    "check": "bun run --cwd sdk/typescript check && bun run --cwd sdk/typescript test && bun run --cwd docs check && bun run --cwd docs test",
+    "pack:sdk": "bun run build:sdk && mkdir -p target && cd sdk/typescript && bun pm pack --destination ../../target"
+  }
 }

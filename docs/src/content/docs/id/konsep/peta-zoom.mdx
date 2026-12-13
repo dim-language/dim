@@ -1,0 +1,52 @@
+---
+title: Baca panah saat zoom berubah
+description: Bagaimana satu model dim menghasilkan diagram di setiap level, lewat frontier, lifting, dan aggregasi.
+---
+
+Bagaimana satu relasi bisa menunjukkan layanan yang membaca dari Postgres sekaligus fungsi yang menjalankan kueri?
+
+Di C4 biasa, tiap level adalah diagram terpisah yang digambar sendiri-sendiri. Di dim, hanya ada **satu model**. Setiap level zoom adalah cara pandang ke model yang sama, dihitung dari elemen mana yang sedang terbuka.
+
+## Tempat dan wilayah
+
+Setiap elemen yang terlihat ada dalam salah satu dari dua keadaan:
+
+- **Tempat** (kotak solid): elemen yang tertutup, atau yang memang tidak punya isi. Panah selalu menempel ke tempat.
+- **Wilayah** (batas putus-putus): elemen yang sedang dibuka. Wilayah hanya membungkus isinya, panah tidak pernah menempel ke wilayah.
+
+Kumpulan semua tempat yang sedang terlihat disebut **frontier**. Saat semua sistem tertutup, frontier-nya `Customer`, `Online Shop`, dan `Payment Gateway`.
+
+## Lifting
+
+Relasi selalu disimpan dengan ujung aslinya, misalnya `selectOrder` dari `find_by_id()` ke `Postgres`. Untuk menggambarnya, setiap ujung dinaikkan ke leluhur terdekatnya yang ada di frontier:
+
+| Terbuka | `find_by_id()` naik ke | `Postgres` naik ke | Hasil |
+|---|---|---|---|
+| (tidak ada) | `Online Shop` | `Online Shop` | tidak digambar |
+| `shop` | `API` | `Postgres` | `API → Postgres` |
+| `shop`, `api` | `Orders` | `Postgres` | `Orders → Postgres` |
+| semua | `find_by_id()` | `Postgres` | `find_by_id() → Postgres` |
+
+Baris pertama penting: kalau kedua ujung naik ke tempat yang sama, relasinya **internal** dan tidak digambar. Itu sebabnya saat `Online Shop` tertutup, relasi di dalamnya tidak menjadi panah dari `Online Shop` ke dirinya sendiri.
+
+Karena itu juga dim melarang relasi antara elemen dan leluhurnya sendiri (error `E404`): relasi seperti itu pasti hilang di setiap level zoom.
+
+## Aggregasi
+
+Beberapa relasi bisa naik ke pasangan tempat yang sama. Saat `API` dan `Postgres` terlihat sebagai kotak, `insertOrder`, `selectOrder`, dan `recordRefund` sama-sama tampil sebagai `API → Postgres`. Ketiganya digabung jadi satu panah yang tetap membawa:
+
+- daftar id relasi asalnya, supaya bisa ditelusuri balik;
+- semua `op` yang terlibat (`write, read`);
+- aliran data per arah (`push Order, RefundId` dan `pull Order`).
+
+Arah tetap dihormati: `a → b` dan `b → a` adalah dua panah berbeda.
+
+## Apa yang dikerjakan siapa
+
+Parser **tidak** melakukan lifting. Model hasil parse selalu berisi relasi dengan ujung aslinya, dan tampilan yang menghitung frontier, lifting, dan aggregasi. Dengan begitu, satu file JSON cukup untuk semua level zoom, dan semua tampilan menghasilkan diagram yang sama dari model yang sama.
+
+Aturan normatifnya ada di [spesifikasi §14](/id/referensi/spesifikasi/semantik-zoom/#14-semantik-zoom-lifting). View deployment, yang memakai aturan yang sama di hierarki node, dibahas di [Petakan tempat software berjalan](/id/konsep/deployment/).
+
+## Cek hasilnya
+
+Baca tabel lifting dari atas ke bawah. Saat API tertutup, `selectOrder` berangkat dari API. Saat semua elemen terbuka, asalnya terlihat sebagai `find_by_id()`. Labelnya tetap `SELECT orders`.

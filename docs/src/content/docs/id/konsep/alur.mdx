@@ -1,0 +1,81 @@
+---
+title: Telusuri satu flow
+description: Menandai urutan relasi sebagai satu user journey, dengan cabang alternatif, opsional, dan paralel, yang bisa disorot di setiap level zoom.
+---
+
+Seorang reviewer ingin tahu kapan pembayaran ditagih sebelum pesanan disimpan, dan apa yang terjadi kalau penagihan ditolak. Susun id relasi checkout sebagai langkah flow, lalu pisahkan jalur berhasil dan jalur gagalnya.
+
+Panah di peta menjawab "siapa bicara dengan siapa". Pertanyaan berikutnya biasanya "apa yang terjadi saat pembeli menekan bayar?". Jawabannya adalah **urutan** beberapa relasi, dan `flow` menyimpan urutan itu di model.
+
+```dim
+flow checkout "Checkout" {
+  description "From the shopper clicking pay to the order being saved.";
+  step clickPay;
+  step postCheckout;
+  step runCheckout;
+  step computeTotal;
+  step charge "Charge first";
+  step chargeGateway;
+  alt {
+    case paid "Payment succeeded" {
+      step saveOrder "Save once charged";
+      step insertOrder;
+    }
+    case declined "Payment declined" {
+      step showDeclined;
+    }
+  }
+}
+```
+
+Setiap `step` merujuk relasi lewat id-nya. Keterangan di `step` opsional; kalau tidak ditulis, label relasinya yang dipakai.
+
+## Cabang
+
+Journey nyata sering bercabang. Flow punya tiga jenis cabang, dan setiap cabang wajib punya id dan label:
+
+| Blok | Arti | Contoh |
+|---|---|---|
+| `alt` | tepat satu dari beberapa jalur | pembayaran berhasil atau ditolak |
+| `opt` | langkah yang boleh dilewati | memakai kupon |
+| `par` | jalur yang berjalan bersamaan | kirim struk dan catat audit |
+
+```dim
+opt coupon "Pakai kupon" {
+  step validateCoupon;
+}
+
+par {
+  lane receipt "Kirim struk" { step sendReceipt; }
+  lane audit "Catat audit" { step writeAudit; }
+}
+```
+
+`alt` dan `par` minimal punya dua cabang, dan setiap cabang minimal punya satu langkah. Cabang boleh bersarang.
+
+## Penomoran
+
+Langkah dinomori supaya mudah dirujuk dalam diskusi. Jalur utama bernomor 1, 2, 3, …. Blok cabang memakai satu nomor, dan setiap cabangnya mendapat huruf. Di flow checkout di atas, `chargeGateway` adalah langkah 6, `insertOrder` adalah 7a.2, dan `showDeclined` adalah 7b.1.
+
+## Flow di setiap level zoom
+
+Flow ditulis di level paling detail, sama seperti relasi. Saat di-zoom out, setiap step ikut di-lift, per urutan dan tanpa melintasi batas cabang:
+
+1. Step yang relasinya menjadi internal (kedua ujungnya di dalam satu elemen tertutup) disembunyikan.
+2. Step berurutan dalam urutan yang sama yang jatuh ke panah yang sama digabung.
+3. Cabang yang semua langkahnya tersembunyi menjadi kosong, dan blok yang semua cabangnya kosong ikut hilang.
+4. Langkah yang tersisa dinomori ulang untuk level itu.
+
+Saat component `Checkout` dan `Payments` terlihat sebagai kotak, `charge` (method `checkout()` memanggil `PaymentClient.charge()`) tampil sebagai panah `Checkout → Payments`. Peta menyembunyikan `runCheckout` dan `computeTotal`, karena kedua ujungnya ada di component `Checkout`. Di level container, cabang `declined` ikut hilang: `showDeclined` berlangsung seluruhnya di dalam Web App.
+
+## Kapan memakai flow
+
+- Untuk journey yang sering ditanyakan orang baru: checkout, login, refund.
+- Untuk menandai jalur kritis yang harus dijaga saat refactor.
+- Untuk menunjukkan jalur gagal di samping jalur berhasilnya, dengan `alt`.
+
+Aturan lengkapnya ada di [spesifikasi §12](/id/referensi/spesifikasi/komposisi-dan-flow/#12-flow).
+
+## Cek hasilnya
+
+Pastikan `charge` muncul sebelum `saveOrder` dan hanya cabang `paid` yang menyimpan pesanan. Hapus `case declined` lalu jalankan `dim check`. Compiler melaporkan `E612` karena `alt` perlu minimal dua cabang. Gunakan `opt` untuk satu cabang opsional.

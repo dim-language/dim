@@ -1,0 +1,47 @@
+---
+const { sidebar, lang } = Astro.locals.starlightRoute;
+const id = lang === 'id';
+const sections = sidebar.filter(entry => entry.type === 'group');
+const descriptions = id ? [
+	'Kenali bahasa dim dan alat yang kamu perlukan.',
+	'Pelajari cara menyusun model, dari elemen hingga deployment.',
+	'Cari perintah, API, dan aturan bahasa.',
+	'Bangun model checkout dalam empat langkah, lalu bagikan di web.',
+] : [
+	'Get to know the language and the tools you’ll need.',
+	'Learn how to model a system, from elements to deployment.',
+	'Look up commands, APIs, and language rules.',
+	'Model checkout in four steps, then share your work on the web.',
+];
+---
+<div class="dim-splash not-content directory">
+	<h1 id="_top">{id ? 'Dokumentasi dim' : 'dim Documentation'}</h1>
+	{sections.map((section, index) => (
+		<section>
+			<div><h2>{section.label}</h2><p>{descriptions[index]}</p></div>
+			<ul>
+				{section.entries.map(item => <li>
+					{item.type === 'link' ? <a href={item.href}>{item.label}</a> :
+						<details><summary>{item.label}</summary>
+							{item.entries.map(child => child.type === 'link' && <a href={child.href}>{child.label}</a>)}
+						</details>}
+				</li>)}
+			</ul>
+		</section>
+	))}
+</div>
+<style>
+	.directory { max-width: 70rem; margin: auto; padding: 3rem 0; }
+	section { border-top: 1px solid var(--sl-color-gray-5); padding: 2rem 0; display: grid; gap: 1.5rem; }
+	h1 { font-size: clamp(2.25rem, 5vw, 3.25rem); margin-bottom: 2rem; }
+	h2 { font-size: 1.6rem; }
+	p { max-width: 19em; color: var(--sl-color-gray-3); margin-top: .5rem; }
+	ul { list-style: none; padding: 0; }
+	li { break-inside: avoid; padding-bottom: .5rem; }
+	summary { font-weight: 600; cursor: pointer; }
+	details a { display: block; padding: .3rem 1rem; }
+	@media (min-width: 48rem) {
+		section { grid-template-columns: 1fr 2fr; }
+		ul { columns: 2; column-gap: 2rem; }
+	}
+</style>

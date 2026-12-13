@@ -4,7 +4,7 @@
 name = "dim-editor-data"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "GPL-2.0-only"
 publish = false
 workspace = "../.exact/shells"
 

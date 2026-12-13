@@ -1,0 +1,26 @@
+---
+title: 4. Telusuri penulisan ke database
+description: Telusuri penulisan pesanan dari peta sampai ke fungsi yang bertanggung jawab.
+---
+
+Kalau pesanan tersimpan dua kali, fungsi mana yang perlu diperiksa? Catat bahwa fungsi `save_order()` di komponen Orders menjalankan operasi INSERT.
+
+Tambahkan fungsi `save` ke component Orders dan tulis `paradigm procedural;` di `api`, karena container itu sekarang berisi kode. Lalu pindahkan asal panah INSERT ke fungsi itu. Bandingkan isi akhir `shop.dim` dengan filemu.
+
+```dim contoh-tutorial="kode.dim" ins={10,27-31} ins="shop.api.orders.save"
+```
+
+```bash
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="kode"
+```
+
+Jumlah relasi tetap tiga. Periksa pangkal relasi `saveOrder`. Path `shop.api.orders.save` menunjuk langsung ke fungsi yang menulis ke Postgres.
+
+Baca juga kedua baris `data` pada relasi `placeOrder`. Web mengirim `Order` dan menerima `OrderId`.
+
+## Coba dengan satu PR
+
+Salin `shop.dim` ke `pr.dim`. Ganti nama tampilan Web dan API sesuai sistemmu, lalu ubah label POST serta tipe request dan respons sesuai diff PR. Pertahankan ID agar path tetap cocok. Jalankan `node check.mjs pr.dim`. Setelah muncul `ok`, minta reviewer membaca relasi itu dan menyebutkan hasil yang diterima pemanggil. Cocokkan jawabannya dengan kode PR.

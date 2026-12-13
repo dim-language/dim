@@ -1,0 +1,26 @@
+---
+title: 4. Trace the database write
+description: Trace the order write from the map to the function responsible.
+---
+
+If an order is saved twice, which function should you inspect? Record that the `save_order()` function in the Orders component performs the INSERT.
+
+Add the `save` function to the Orders component and write `paradigm procedural;` on `api`, because that container now holds code. Then move the source of the INSERT arrow to that function. Compare your file with the final `shop.dim` below.
+
+```dim contoh-tutorial="kode.dim" ins={10,27-31} ins="shop.api.orders.save"
+```
+
+```bash
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="kode"
+```
+
+The model still has three relations. Check the source of `saveOrder`. The path `shop.api.orders.save` points directly to the function that writes to Postgres.
+
+Read both `data` lines on the `placeOrder` relation. Web sends an `Order` and receives an `OrderId`.
+
+## Try it on a pull request
+
+Copy `shop.dim` to `pr.dim`. Change the Web and API display names to match your system. Replace the POST label and the request and response types with the ones in the diff. Keep the IDs so the paths still resolve. Run `node check.mjs pr.dim`. Once it prints `ok`, ask a reviewer to read the relation and name the value the caller receives. Check the answer against the code in the PR.

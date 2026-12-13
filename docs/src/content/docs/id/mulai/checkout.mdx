@@ -1,0 +1,22 @@
+---
+title: 2. Hubungkan Web, API, dan database
+description: Ikuti pesanan dari Web sampai tersimpan di Postgres.
+---
+
+Saat pembeli memesan, Web mengirim pesanan ke API. API menyimpannya di Postgres, lalu mengembalikan pesanan lengkap agar Web bisa menampilkan struk.
+
+## Buka kotak toko
+
+Ganti isi `shop.dim` dengan model berikut. Beri setiap container peran yang sesuai, lalu definisikan bentuk pesanan sebagai `record` di component Orders. Arahkan relasi `shopping` ke `shop.web`.
+
+```dim contoh-tutorial="checkout.dim"
+```
+
+```sh
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="checkout"
+```
+
+Baca relasi POST dari sisi Web. `push` membawa pesanan ke API. Setelah API menulis ke database, `pull` membawa pesanan lengkap kembali ke Web.

@@ -1,0 +1,7 @@
+dim "0.6";
+
+person customer "Customer";
+
+system shop "Online Shop";
+
+shopping: customer -> shop "Shops" { op use; }

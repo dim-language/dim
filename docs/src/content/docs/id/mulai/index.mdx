@@ -1,0 +1,46 @@
+---
+title: 1. Buat model pertama
+description: Tulis dan periksa model toko online dengan SDK TypeScript.
+---
+
+Dalam empat langkah, kamu akan memodelkan proses checkout dari pembeli hingga database. Mulai dengan dua elemen, yaitu pembeli dan toko online, lalu hubungkan keduanya dengan satu relasi.
+
+## Siapkan folder kerja
+
+Siapkan Node.js 24 dan Bun. Dari folder utama repositori dim, jalankan `bun install --frozen-lockfile` lalu `bun run pack:sdk`. Salin lokasi arsip yang dicetak Bun.
+
+Buka terminal di luar repositori dim dan buat proyek baru. Ganti path contoh dengan lokasi arsip tadi.
+
+```sh
+mkdir dim-checkout
+cd dim-checkout
+bun add /path/to/dim/target/dim-sdk-0.3.2.tgz
+```
+
+Simpan kode berikut sebagai `check.mjs` di folder itu. Skrip ini membaca file yang kamu berikan beserta `dim.config` di folder yang sama, menjalankan compiler, lalu mencetak jumlah elemen dan relasinya.
+
+```js contoh-tutorial="check.mjs"
+```
+
+Simpan juga `dim.config` di folder yang sama. File ini mendefinisikan teknologi yang akan kamu pakai pada langkah berikutnya.
+
+```dim contoh-tutorial="dim.config"
+```
+
+## Orang dan sistem
+
+Buat file `shop.dim` dan isi dengan model berikut.
+
+```dim contoh-tutorial="sistem.dim"
+```
+
+Setiap file diawali `dim "0.6";`. Setiap elemen punya jenis (`person` atau `system`), ID camelCase yang dipakai dalam path, dan nama yang tampil di peta. Relasi `shopping` punya id dan `op use`, dan panahnya menunjukkan bahwa pembeli yang memulai interaksi. Setiap statement tanpa blok diakhiri `;`.
+
+```bash
+node check.mjs shop.dim
+```
+
+```text contoh-tutorial="sistem"
+```
+
+Dua elemen dan satu relasi sudah cukup untuk menggambarkan siapa yang memakai toko online.
