@@ -48,6 +48,8 @@ header.header {
 .topbar .social-icons a:hover { opacity: .7; }
 .topbar .social-icons svg { width: 1.5rem; height: 1.5rem; }
 .topbar option { color: var(--ink); background: white; }
+.topbar select:focus { outline: none; }
+.topbar label:has(select:focus-visible) { background: #161b2440; }
 .topbar button[data-open-modal] { background: #161b2414; border: none; border-radius: 0; max-width: 13rem; height: var(--sl-nav-height); }
 .topbar button[data-open-modal]:hover { background: #161b2440; }
 .topbar kbd { color: inherit; background: transparent; }
