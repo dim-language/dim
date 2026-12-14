@@ -33,9 +33,7 @@ theme
   tone.orange = light-dark(#f8e3cf, #3d2a18)
   tone.pink = light-dark(#f6dde9, #3d1f2d)
   tone.teal = light-dark(#d8eeec, #193432)
-  logo.paper = #f5f1e6  scheme=fixed
-  logo.ink = #15232b  scheme=fixed
-  logo.mark = #b23a16  scheme=fixed
+  logo.gold = #b18841  scheme=fixed
 
 icons
   icon.person = icon(sf "person", svg "icons/person.svg")
