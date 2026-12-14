@@ -6,6 +6,7 @@
 //! dipakai bersama oleh viewer web dan editor. Modul ini tidak menggambar apa pun, jadi bisa dipakai
 //! oleh tampilan mana saja.
 
+pub mod deployment;
 pub mod geometry;
 pub mod inspect;
 pub mod layout;

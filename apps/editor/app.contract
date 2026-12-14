@@ -88,6 +88,10 @@ shape Flow
   name: string
   steps: number
 
+shape Environment
+  id: string
+  name: string
+
 shape Compiled
   ok: bool
   width: number
@@ -96,6 +100,8 @@ shape Compiled
   edges: MapEdge[]
   diags: Diag[]
   flows: Flow[]
+  environments: Environment[]
+  environment: string
   rects: MapRect[]
   levelLabel: string
 
@@ -370,6 +376,7 @@ component Dim
   // The tree rows opened or closed against their default, and the tree's search.
   state toggled: string[] = []
   state query = ""
+  state environment = ""
   // The flow lit on the map.
   state flow = ""
   // What Rincian is about: "element" (the selected box), "flow" or "edge", and which flow or arrow.
@@ -421,7 +428,7 @@ component Dim
   resource fresh = freshName(view.rev) as shape string else empty()
   resource nesting = kindRules() as shape KindRule[] else empty()
   resource check = nameCheck(newName, target, view.rev, language) as shape NameCheck else empty()
-  resource map = compile(current, text, zoom, flow, view.rev, language) as shape Compiled else empty()
+  resource map = compile(current, text, zoom, flow, view.rev, language, environment) as shape Compiled else empty()
   resource hl = highlight(text) as shape Highlight else empty()
   resource caretAt = caret(text, selStart) as shape Caret else empty()
   resource rows = outline(current, text, toggled.join("\n"), query, view.rev) as shape Outline else empty()
@@ -448,7 +455,7 @@ component Dim
   derive errors = map.diags.length
   derive problems = errors == 1 ? t("errorCountOne", count=errors) : t("errorCountMany", count=errors)
   derive k = 1 / zoom
-  derive hasElement = about == "element" and info.id != ""
+  derive hasElement = map.environment == "" and about == "element" and info.id != ""
   derive hasFlow = about == "flow" and flowCard.id != ""
   derive hasEdge = about == "edge" and arrow.relations.length > 0
   derive hasDetail = hasElement or hasFlow or hasEdge
@@ -784,6 +791,7 @@ component Dim
     pick(id)
   // From the tree or Rincian: select it and bring it into view, zooming in when it is inside something closed.
   action choose(id: string)
+    environment = ""
     codeOnly = false
     pick(id)
     if narrow
@@ -807,6 +815,7 @@ component Dim
     else
       choose(id)
   action showFlow(id: string)
+    environment = ""
     codeOnly = false
     if narrow
       pane = "peta"
@@ -829,6 +838,11 @@ component Dim
     flow = ""
     selected = ""
     about = "element"
+  action switchMap(id: string)
+    closeDetail()
+    mode = ""
+    environment = id
+    fitPending = true
   action zoomed(scrollLeft: number, scrollTop: number, e: ScrollEvent)
     zoom = e.scrollZoom
   action zoomIn
@@ -1046,7 +1060,11 @@ component Dim
               button press=redoLast aria-label=(view.redoLabel != "" ? t("redoChange", change=view.redoLabel) : t("redo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Shift+Z") disabled=(view.redoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-redo"
                 image "symbol:icon.redo" width=16 height=16
               box width=1 height=16 margin-left=6 margin-right=6 background-color="-exact-separator"
-              button press=askAdd("", "", "") appearance="none" height=28 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=3 font-size=13 font-weight=500 testId="add-element"
+              if map.environments.length > 0
+                button popovertarget="map-menu" aria-label=t("mapView") appearance="none" display="flex" flex-direction="row" gap=6 align-items="center" height=28 padding-left=8 padding-right=8 font-size="0.8125rem" font-weight=500 testId="map-menu-button"
+                  text (match first(map.environments.filter(e => e.id == map.environment)) { case some(e) => e.name, case none => t("software") }) max-width="10rem" overflow="hidden" text-overflow="ellipsis" white-space="nowrap"
+                  image "symbol:icon.open" font-size="0.75rem" aria-hidden=true
+              button press=askAdd("", "", "") disabled=(map.environment != "") appearance="none" height=28 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=3 font-size=13 font-weight=500 testId="add-element"
                 image "symbol:add" width=16 height=16 aria-hidden=true
                 text t("element")
               if errors > 0
@@ -1272,10 +1290,11 @@ component Dim
                                 button press=showAt(r.place.file, r.place.start, r.place.end) appearance="none" color="LinkText" font-size=11 text-align="start"
                                   text t("lineInFile", file=r.place.file, line=r.place.line)
                                 box flex=1
-                                button press=askRelabel(r.id, r.label) appearance="none" color="LinkText" font-size=11 testId=`relabel-${r.id}`
-                                  text t("editLabelMenu")
-                                button press=deleteRelation(r.id) appearance="none" color="-exact-system-red" font-size=11 testId=`unrelate-${r.id}`
-                                  text t("delete")
+                                if map.environment == ""
+                                  button press=askRelabel(r.id, r.label) appearance="none" color="LinkText" font-size=11 testId=`relabel-${r.id}`
+                                    text t("editLabelMenu")
+                                  button press=deleteRelation(r.id) appearance="none" color="-exact-system-red" font-size=11 testId=`unrelate-${r.id}`
+                                    text t("delete")
                       else
                         column class=Section
                           text t("selectForDetails") font-size=12 color="-exact-secondary-label"
@@ -1295,16 +1314,17 @@ component Dim
       column id="box-menu" popover="auto" role="menu" aria-label=t("elements")
         button press=showInCode popovertarget="box-menu" popovertargetaction="hide" testId="menu-code"
           text t("showInCode")
-        button press=askAddInside disabled=(childKinds(nesting, selectedNode).length == 0) popovertarget="box-menu" popovertargetaction="hide" testId="menu-add"
-          text t("addChildMenu")
-        button press=askRenameElement popovertarget="box-menu" popovertargetaction="hide" testId="menu-rename-element"
-          text t("renameMenu")
-        button press=startMove popovertarget="box-menu" popovertargetaction="hide" testId="menu-move"
-          text t("moveMenu")
-        button press=startConnect popovertarget="box-menu" popovertargetaction="hide" testId="menu-connect"
-          text t("drawArrowMenu")
-        button press=askDeleteElement destructive=true popovertarget="box-menu" popovertargetaction="hide" testId="menu-delete-element"
-          text t("deleteMenu")
+        if map.environment == ""
+          button press=askAddInside disabled=(childKinds(nesting, selectedNode).length == 0) popovertarget="box-menu" popovertargetaction="hide" testId="menu-add"
+            text t("addChildMenu")
+          button press=askRenameElement popovertarget="box-menu" popovertargetaction="hide" testId="menu-rename-element"
+            text t("renameMenu")
+          button press=startMove popovertarget="box-menu" popovertargetaction="hide" testId="menu-move"
+            text t("moveMenu")
+          button press=startConnect popovertarget="box-menu" popovertargetaction="hide" testId="menu-connect"
+            text t("drawArrowMenu")
+          button press=askDeleteElement destructive=true popovertarget="box-menu" popovertargetaction="hide" testId="menu-delete-element"
+            text t("deleteMenu")
 
       column id="file-menu" popover="auto" role="menu" aria-label=t("fileActions")
         button press=askRename popovertarget="file-menu" popovertargetaction="hide" testId="menu-rename"
@@ -1315,6 +1335,13 @@ component Dim
           text t("download")
         button press=askDelete disabled=(current == view.entry) destructive=true popovertarget="file-menu" popovertargetaction="hide" testId="menu-delete"
           text t("deleteMenu")
+
+      column id="map-menu" popover="auto" role="menu" aria-label=t("mapView")
+        button role="menuitemradio" aria-checked=(map.environment == "") press=switchMap("") popovertarget="map-menu" popovertargetaction="hide" testId="map-software"
+          text t("software")
+        for env in map.environments key=env.id
+          button role="menuitemradio" aria-checked=(map.environment == env.id) press=switchMap(env.id) popovertarget="map-menu" popovertargetaction="hide" testId=`map-environment-${env.id}`
+            text env.name
 
       column id="language-menu" popover="auto" role="menu" aria-label=t("language")
         button role="menuitemradio" aria-checked=(language == "en") press=chooseLanguage("en") popovertarget="language-menu" popovertargetaction="hide" testId="language-en"

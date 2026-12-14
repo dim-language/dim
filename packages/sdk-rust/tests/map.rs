@@ -697,3 +697,59 @@ fn a_flow_lists_its_steps_and_an_arrow_its_relations() {
             .any(|t| t.id == "payment.gateway.charges.chargeRequest")
     );
 }
+
+#[test]
+fn deployment_lifts_replicas_infra_and_external_dependencies() {
+    let model = shop("main.dim");
+    let deployment = dim::map::deployment::DeploymentMap::new(&model, "production").unwrap();
+    let tree = Tree::new(&deployment.model);
+    let region = "@environment.production.aws";
+    let api = "@environment.production.aws.cluster.apiPods";
+    assert!(tree.node(api).unwrap().name().ends_with("×3"));
+    assert!(deployment.model.spans.as_ref().unwrap().elements.contains_key(api));
+    let full = tree.lift_edges(&tree.expanded_for_level(4));
+    assert!(
+        full.iter()
+            .any(|e| e.from == api && e.to == "payment.gateway" && e.sources.iter().any(|s| s == "chargeGateway"))
+    );
+    assert!(
+        full.iter()
+            .any(|e| e.from.ends_with(".cdn") && e.to.ends_with(".webPods") && e.sources == ["serveWeb"])
+    );
+    let closed = tree.lift_edges(&HashSet::new());
+    assert!(closed.iter().any(|e| e.from == "customer" && e.to == region));
+    assert!(!closed.iter().any(|e| e.from == region && e.to == region));
+    assert!(
+        closed
+            .iter()
+            .any(|e| e.from == region && e.to == "payment.gateway" && e.sources.len() == 2)
+    );
+}
+
+#[test]
+fn deployment_expands_each_placement_and_skips_omissions() {
+    let mut files = files();
+    let main = files["main.dim"]
+        .replace(
+            "node legacy",
+            "node west \"West\" { deploy other shop.api { replicas 2; } deploy second shop.web { replicas 1; } }\n    node legacy",
+        )
+        .replace("deploy reportsVm shop.reports { replicas 1; }", "")
+        .replace("node aws", "omit shop.reports;\n  node aws");
+    files.insert("main.dim".into(), main.clone());
+    let model = common::ok(dim::compile_with("main.dim", &main, &MemLoader::new(files)));
+    let deployment = dim::map::deployment::DeploymentMap::new(&model, "production").unwrap();
+    let relations = &deployment.model.relations;
+    assert_eq!(relations.iter().filter(|r| r.id == "chargeGateway").count(), 2);
+    assert_eq!(relations.iter().filter(|r| r.id == "postCheckout").count(), 4);
+    assert!(
+        !relations
+            .iter()
+            .any(|r| r.from.contains("reports") || r.to.contains("reports"))
+    );
+    assert!(!relations.iter().any(|r| r.id == "nightlyReport"));
+    let closed = Tree::new(&deployment.model).lift_edges(&HashSet::new());
+    let gateway = closed.iter().find(|e| e.to == "payment.gateway").unwrap();
+    assert_eq!(gateway.sources, ["chargeGateway", "refundGateway"]);
+    assert!(dim::map::deployment::DeploymentMap::new(&model, "missing").is_none());
+}

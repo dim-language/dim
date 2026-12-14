@@ -448,7 +448,15 @@ pub fn flow(tree: &Tree, id: &str, lang: Lang) -> Option<FlowInfo> {
 /// Relasi di balik satu panah di peta, berdasarkan id-nya.
 pub fn relations(tree: &Tree, ids: &[&str], lang: Lang) -> Vec<Relation> {
     ids.iter()
-        .filter_map(|id| tree.relation(id))
+        .filter_map(|id| {
+            tree.relation(id).or_else(|| {
+                tree.model
+                    .environments
+                    .iter()
+                    .flat_map(|e| &e.relations)
+                    .find(|r| r.id == *id)
+            })
+        })
         .map(|r| Relation {
             id: r.id.clone(),
             from: name_of(tree, &r.from),

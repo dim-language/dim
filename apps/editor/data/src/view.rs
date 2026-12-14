@@ -243,7 +243,7 @@ pub fn compile(
     let Some(model) = &out.model else {
         return Compiled::empty();
     };
-    render(&out, &full_layout(model), zoom, flow, prev, "en")
+    render(&out, &full_layout(model), None, zoom, flow, prev, "en")
 }
 
 pub fn diagnostics(out: &dim::Output) -> Vec<ViewDiag> {
@@ -272,6 +272,7 @@ pub fn diagnostics(out: &dim::Output) -> Vec<ViewDiag> {
 pub fn render(
     out: &dim::Output,
     camera: &ZoomLayout,
+    deployment: Option<&dim::map::deployment::DeploymentMap>,
     zoom: f32,
     flow: &str,
     prev: &HashSet<String>,
@@ -280,6 +281,8 @@ pub fn render(
     let Some(model) = &out.model else {
         return Compiled::empty();
     };
+    let software = model;
+    let model = deployment.map_or(model, |d| &d.model);
     let zoom = zoom.clamp(0.02, 16.0);
     let tree = Tree::new(model);
     let lang = Lang::parse(language);
@@ -310,6 +313,10 @@ pub fn render(
         if kind != "member" {
             deepest = deepest.max(rank(node.keyword()));
         }
+        let keyword = deployment
+            .and_then(|d| d.kinds.get(owner))
+            .copied()
+            .unwrap_or_else(|| node.keyword());
         let description = node.base().description.clone().unwrap_or_default();
         let summary = match &description {
             d if !d.is_empty() => d.clone(),
@@ -335,13 +342,17 @@ pub fn render(
             h: scene.rect.h as f64,
             kind,
             name: scene.text,
-            kind_label: scene.kind_label,
+            kind_label: if deployment.is_some() {
+                kind_name(keyword, scene.external, lang)
+            } else {
+                scene.kind_label
+            },
             detail: scene.detail.unwrap_or_default(),
             icon: kind_icon(node.keyword()),
             mark: scene.appearance.icon.map_or("", |i| i.as_str()),
             tone: scene.appearance.background.as_str(),
             external: scene.external,
-            node: node.keyword(),
+            node: keyword,
             depth: scene.rect.depth as f64,
             file,
             start,
@@ -397,7 +408,7 @@ pub fn render(
         })
         .collect();
 
-    let flows = model
+    let flows = software
         .flows
         .iter()
         .map(|f| ViewFlow {
@@ -428,11 +439,15 @@ pub fn render(
         edges,
         flows,
         rects,
-        level_label: kind_name(
-            ["system", "container", "component", "code"][(deepest as usize).clamp(1, 4) - 1],
-            false,
-            lang,
-        ),
+        level_label: if deployment.is_some() {
+            kind_name("environment", false, lang)
+        } else {
+            kind_name(
+                ["system", "container", "component", "code"][(deepest as usize).clamp(1, 4) - 1],
+                false,
+                lang,
+            )
+        },
         open,
     }
 }
