@@ -20,6 +20,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.3'
+      - name: Verify bundled SDK runtime against Rust sources
+        run: bun packages/sdk-typescript/scripts/verify-runtime.mjs
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component cargo
       - run: cargo +1.99.1 test --workspace --locked
@@ -27,6 +29,16 @@ jobs:
         run: |
           cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/shop/main.dim
           cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/shop/to-be.dim
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/review/main.dim
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build dim-lsp for the VS Code tests
+        run: cargo +1.99.1 build --locked -p dim-lsp
+      - run: bun install --frozen-lockfile
+      - name: Test VS Code extension against dim-lsp
+        run: bun run --cwd packages/vscode test
       - name: Detect runtime changes
         if: github.ref == 'refs/heads/main'
         id: runtime

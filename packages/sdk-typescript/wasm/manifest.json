@@ -1,11 +1,11 @@
 {
   "version": "0.3.2",
-  "sourceSha256": "b2516d4d6d6e720163831fb4541c28c9e715439ecea0267646ef3e919355b194",
+  "sourceSha256": "0ce74b28b096fa6d8697c97749870ff34ba4f4964e9e93326e22ede8c082afba",
   "sha256": {
     "THIRD_PARTY_NOTICES.txt": "926ea695c193c5630920c27a31c56bbafa451eee8ddefdaaea49df7cb3145e29",
     "dim_web.d.ts": "fb12cdb721c2b071eb06665128ef423aa5ca66b74afe2be473d6fb0a4f848dcf",
     "dim_web.js": "048eda9763815f56c90243445b993299779484743f672dce1806f9864e7a4095",
-    "dim_web_bg.wasm": "c6ce5a183dee3d9a7544cc14b5f911331f58a63d924a4ad91ff402f9f4b209bb",
+    "dim_web_bg.wasm": "4bd05fa3bb90780a319c180eebf7c378c243acf235907dae43395211abb6d3fd",
     "dim_web_bg.wasm.d.ts": "c9b2ec65b575329f8a7e1316dafe0785cb3851204e58ca6f0ec0fb6873628802",
     "model.schema.json": "2f34b0d39060790500a977b3ea6bbaf94b551d246a704915ee4f775f059faa6e",
     "vocab.json": "4f8461c69281f57d87d5ba5091e1fd08be3eca5a5b2f908eb151bc7afffe3d0a"

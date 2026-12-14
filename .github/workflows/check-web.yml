@@ -18,6 +18,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.3'
+      - name: Verify bundled SDK runtime against Rust sources
+        run: bun packages/sdk-typescript/scripts/verify-runtime.mjs
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
