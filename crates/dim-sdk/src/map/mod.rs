@@ -19,7 +19,7 @@ pub mod zoom;
 
 pub use geometry::{Curve, Geometry, Pt, geometry};
 pub use layout::{Layout, MapBox, layout};
-pub use projection::{Badge, MapProjection, ProjectedRoute, project_map};
+pub use projection::{Badge, MapProjection, ProjectedRoute, project_map, project_map_at_zoom};
 pub use scene::{BoxKind, SceneBox, scene_boxes};
 pub use style::{Appearance, appearance};
 pub use tree::{

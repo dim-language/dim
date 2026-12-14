@@ -16,6 +16,8 @@ Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK T
 
 ---
 
+[Aturan, grup, tampilan, keputusan dan perilaku runtime](/id/referensi/spesifikasi/arsitektur/)
+
 ## 1. Prinsip desain
 
 **Model yang bisa di-zoom**

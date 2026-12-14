@@ -42,6 +42,8 @@ pub struct Relation {
     pub to: String,
     pub op: Op,
     pub category: Category,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<Runtime>,
     /// Hanya kalau ditulis; label turunan dihitung konsumen (SPEC §9.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -66,4 +68,31 @@ pub struct DataFlow {
     /// Diambil dari kontrak endpoint, bukan ditulis di relasi (SPEC §10.8).
     #[serde(default, skip_serializing_if = "is_false")]
     pub derived: bool,
+}
+
+word_enum!(Backoff { Fixed="fixed", Linear="linear", Exponential="exponential" });
+word_enum!(Delivery { AtMostOnce="atMostOnce", AtLeastOnce="atLeastOnce", ExactlyOnce="exactlyOnce" });
+word_enum!(Ordering { Unordered="unordered", Fifo="fifo", PerKey="perKey" });
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Runtime {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backoff: Option<Backoff>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub idempotent: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordering: Option<Ordering>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dead_letter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consumer_group: Option<String>,
 }

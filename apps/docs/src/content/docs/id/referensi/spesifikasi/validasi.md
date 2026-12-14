@@ -5,7 +5,7 @@ description: Daftar kode error dalam spesifikasi dim.
 
 ## 15. Validasi
 
-dim v0.6 **tidak punya warning**. Setiap pelanggaran adalah error, dan model dengan error tidak menghasilkan output. Setiap diagnostik menyertakan lokasi sumber (file, baris, kolom, rentang) dan, kalau ada, saran perbaikan.
+Semua diagnostik compiler berupa error. Perintah terpisah `dim lint` juga mendukung peringatan. Setiap pelanggaran adalah error, dan model dengan error tidak menghasilkan output. Setiap diagnostik menyertakan lokasi sumber (file, baris, kolom, rentang) dan, kalau ada, saran perbaikan.
 
 Kode dikelompokkan per bab: `E0xx` leksikal dan grammar, `E1xx` konfigurasi, `E2xx` elemen dan path, `E3xx` level kode dan tipe, `E4xx` relasi, `E5xx` endpoint, `E6xx` komposisi dan flow, `E7xx` deployment.
 
@@ -122,3 +122,8 @@ Kode dikelompokkan per bab: `E0xx` leksikal dan grammar, `E1xx` konfigurasi, `E2
 | `E703` | `replicas` tidak ditulis atau kurang dari 1 |
 | `E704` | relasi di environment yang ujungnya bukan `infra` atau `deploy`, tanpa ujung `infra`, atau dengan `op` selain `use` dan `call` |
 | `E705` | id environment duplikat |
+
+
+## Pemeriksaan arsitektur
+
+E108 menandai konfigurasi lint yang tidak valid, E408 properti runtime yang tidak sesuai, E801 deklarasi arsitektur yang salah, E802 pelanggaran aturan dan E803 identitas stabil yang tidak valid atau duplikat.

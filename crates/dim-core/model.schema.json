@@ -9,6 +9,9 @@
     "config": {
       "$ref": "#/$defs/Config"
     },
+    "architecture": {
+      "$ref": "#/$defs/Architecture"
+    },
     "elements": {
       "type": "array",
       "items": {
@@ -85,6 +88,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/Style"
+          }
+        },
+        "lint": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LintLevel"
           }
         }
       },
@@ -304,6 +313,273 @@
         "teal"
       ]
     },
+    "LintLevel": {
+      "type": "string",
+      "enum": [
+        "off",
+        "warn",
+        "error"
+      ]
+    },
+    "Architecture": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Group"
+          }
+        },
+        "views": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/View"
+          }
+        },
+        "decisions": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Decision"
+          }
+        },
+        "rules": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Rule"
+          }
+        }
+      },
+      "required": [
+        "groups",
+        "views",
+        "decisions",
+        "rules"
+      ]
+    },
+    "Group": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "members"
+      ]
+    },
+    "View": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dependencies": {
+          "type": "boolean"
+        },
+        "hideExternal": {
+          "type": "boolean"
+        },
+        "depth": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "focus",
+        "dependencies",
+        "hideExternal"
+      ]
+    },
+    "Decision": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "affects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "context": {
+          "type": "string"
+        },
+        "consequence": {
+          "type": "string"
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "affects",
+        "context",
+        "consequence"
+      ]
+    },
+    "Rule": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "deny"
+            },
+            "from": {
+              "$ref": "#/$defs/Selector"
+            },
+            "to": {
+              "$ref": "#/$defs/Selector"
+            },
+            "except": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Selector"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "op": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Op"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "from",
+            "to",
+            "message"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "acyclic"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ]
+        }
+      ]
+    },
+    "Selector": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "any"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "role": {
+              "$ref": "#/$defs/ContainerRole"
+            }
+          },
+          "required": [
+            "role"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "group": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "group"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ContainerRole": {
+      "description": "Peran container (SPEC §6.5).",
+      "type": "string",
+      "enum": [
+        "app",
+        "service",
+        "database",
+        "queue",
+        "storage",
+        "cache"
+      ]
+    },
+    "Op": {
+      "description": "Jenis relasi (SPEC §9.3).",
+      "type": "string",
+      "enum": [
+        "use",
+        "call",
+        "read",
+        "write",
+        "publish",
+        "subscribe",
+        "inherits",
+        "implements",
+        "owns",
+        "refers"
+      ]
+    },
     "Element": {
       "oneOf": [
         {
@@ -515,18 +791,6 @@
       "required": [
         "id",
         "name"
-      ]
-    },
-    "ContainerRole": {
-      "description": "Peran container (SPEC §6.5).",
-      "type": "string",
-      "enum": [
-        "app",
-        "service",
-        "database",
-        "queue",
-        "storage",
-        "cache"
       ]
     },
     "Paradigm": {
@@ -1861,6 +2125,16 @@
         "category": {
           "$ref": "#/$defs/Category"
         },
+        "runtime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Runtime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "label": {
           "description": "Hanya kalau ditulis; label turunan dihitung konsumen (SPEC §9.6).",
           "type": [
@@ -1908,27 +2182,109 @@
         "category"
       ]
     },
-    "Op": {
-      "description": "Jenis relasi (SPEC §9.3).",
-      "type": "string",
-      "enum": [
-        "use",
-        "call",
-        "read",
-        "write",
-        "publish",
-        "subscribe",
-        "inherits",
-        "implements",
-        "owns",
-        "refers"
-      ]
-    },
     "Category": {
       "type": "string",
       "enum": [
         "interaction",
         "structure"
+      ]
+    },
+    "Runtime": {
+      "type": "object",
+      "properties": {
+        "timeoutMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "retry": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "backoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Backoff"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "idempotent": {
+          "type": "boolean"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delivery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ordering": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ordering"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retentionMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "deadLetter": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "consumerGroup": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Backoff": {
+      "type": "string",
+      "enum": [
+        "fixed",
+        "linear",
+        "exponential"
+      ]
+    },
+    "Delivery": {
+      "type": "string",
+      "enum": [
+        "atMostOnce",
+        "atLeastOnce",
+        "exactlyOnce"
+      ]
+    },
+    "Ordering": {
+      "type": "string",
+      "enum": [
+        "unordered",
+        "fifo",
+        "perKey"
       ]
     },
     "DataFlow": {

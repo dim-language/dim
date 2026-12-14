@@ -22,6 +22,7 @@ macro_rules! word_enum {
     };
 }
 
+pub(crate) mod architecture;
 pub(crate) mod code;
 pub(crate) mod composition;
 pub(crate) mod config;

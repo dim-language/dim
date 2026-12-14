@@ -1,0 +1,36 @@
+{
+  "name": "dim-vscode",
+  "displayName": "Dim",
+  "description": "Language support for Dim software architecture models",
+  "publisher": "dim-language",
+  "version": "0.3.2",
+  "license": "GPL-2.0-only",
+  "private": true,
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages", "Formatters"],
+  "main": "./extension.js",
+  "capabilities": { "untrustedWorkspaces": { "supported": false } },
+  "contributes": {
+    "languages": [{
+      "id": "dim",
+      "aliases": ["Dim", "dim"],
+      "extensions": [".dim"],
+      "filenames": ["dim.config"],
+      "configuration": "./language-configuration.json"
+    }],
+    "configuration": {
+      "title": "Dim",
+      "properties": {
+        "dim.serverPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "dim-lsp",
+          "description": "Absolute path to dim-lsp or executable name on PATH. Reload the window after changing this setting."
+        }
+      }
+    }
+  },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "dependencies": { "vscode-languageclient": "9.0.1" },
+  "devDependencies": { "vscode-jsonrpc": "8.2.0" }
+}

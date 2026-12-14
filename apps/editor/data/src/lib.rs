@@ -4,6 +4,7 @@
 //! Reading or writing is a job: a queue of steps, one storage request each, kept per source between
 //! `answer` and the `parse` calls that bring each step's reply.
 
+mod keyboard;
 mod project;
 mod view;
 
@@ -12,13 +13,13 @@ use std::sync::Arc;
 
 use dim::i18n::Lang;
 use dim::i18n::Localized;
-use dim::map::{inspect, Tree, ZoomLayout};
+use dim::map::{Tree, ZoomLayout, inspect};
 use dim::model::{Op, SourceSpan};
 
 use exact_runner::{Answer, DataError, DataSource, Outcome, Request, Store, Value};
-use serde_json::{json, Value as Json};
+use serde_json::{Value as Json, json};
 
-pub use project::{Conflict, Kind, Project, Stat, LOCAL_ROOT};
+pub use project::{Conflict, Kind, LOCAL_ROOT, Project, Stat};
 
 #[allow(dead_code, clippy::all)]
 mod shapes {
@@ -680,6 +681,7 @@ fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled 
                 line: b.line,
                 description: b.description.clone(),
                 summary: b.summary.clone(),
+                contents: b.contents.clone(),
             })
             .collect(),
         edges: c
@@ -1008,6 +1010,13 @@ impl DataSource for DimEditor {
                 let (sources, file, text) = (arg(source, args, 0)?, arg(source, args, 1)?, arg(source, args, 2)?);
                 let out = self.model_for(file, text);
                 Ok(edge_value(out, sources, arg(source, args, 4)?))
+            }
+            "keyboard" => {
+                let (file, text) = (arg(source, args, 0)?, arg(source, args, 1)?);
+                let start = number(source, args, 2)? as usize;
+                let end = number(source, args, 3)? as usize;
+                let out = self.model_for(file, text);
+                Ok(keyboard::edits(file, text, start, end, out).to_value())
             }
             "caret" => {
                 let (text, start) = (arg(source, args, 0)?, number(source, args, 1)?);

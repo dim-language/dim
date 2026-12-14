@@ -407,14 +407,36 @@ fn arrows_run_straight_bend_around_boxes_and_loop() {
     assert_eq!(straight.curve.end_direction(), (1.0, 0.0));
 
     let bent = geometry(&a, &b, &[&a, &b, &wall]);
-    let Curve::Quad(_, c, _) = bent.curve else {
-        panic!("harus melengkung: {bent:?}")
+    let Curve::Elbow(p, u, v, q) = bent.curve else {
+        panic!("expected orthogonal bypass: {bent:?}")
     };
-    assert!(c.y > wall.y + wall.h, "lengkung lewat di bawah kotak penghalang");
+    assert_eq!((p.x, u.y, v.x), (u.x, v.y, q.x));
+    assert!(u.y > wall.y + wall.h);
+    assert_eq!(bent.curve.end_direction(), (0., -1.));
+    assert_eq!(bent.mid.y, u.y);
 
     let looped = geometry(&a, &a, &[&a]);
-    assert!(matches!(looped.curve, Curve::Cubic(..)));
-    assert_eq!(looped.curve.start().y, a.y);
+    assert!(matches!(looped.curve, Curve::Elbow(..)));
+    assert_eq!(looped.curve.start().x, a.x + a.w);
+    assert_eq!(looped.curve.end_direction(), (-1., 0.));
+}
+
+#[test]
+fn card_rows_connect_from_the_side_and_avoid_solid_cards() {
+    let mut a = place("a", 0., 0.);
+    let mut b = place("b", 300., 100.);
+    a.member = Some("first".into());
+    b.member = Some("second".into());
+    let mut card = place("card", 150., 0.);
+    card.card = true;
+    card.h = 150.;
+    let route = geometry(&a, &b, &[&card]);
+    let Curve::Detour(p, u, v, w, z, q) = route.curve else {
+        panic!("expected side ports and a bypass: {route:?}")
+    };
+    assert_eq!((p.y, u.x, v.y, w.x, z.y), (u.y, v.x, w.y, z.x, q.y));
+    assert!(v.y < card.y || v.y > card.y + card.h);
+    assert_eq!(route.curve.end_direction(), (1., 0.));
 }
 
 #[test]

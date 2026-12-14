@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dim map</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; height:100dvh; display:flex; flex-direction:column; font:14px/1.5 system-ui,sans-serif; color:#192d40 }
+header,nav { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+header { padding:12px 18px; border-bottom:1px solid #d1dce4 }
+strong { margin-right:auto; overflow-wrap:anywhere }
+b { color:#08766d; font-size:19px; letter-spacing:-1px; margin-right:10px }
+button,select { color:inherit; font:inherit; border:1px solid #c7d5df; border-radius:7px; padding:6px 11px; background:white; cursor:pointer; max-width:100% }
+button:hover,button[aria-pressed=true] { background:#ddf6ef; border-color:#08766d }
+main { display:grid; flex:1; min-height:0; grid-template-columns:1fr min(310px,32vw) }
+#canvas { position:relative; overflow:hidden; background:radial-gradient(#dae3ea 1px,transparent 1px) 0 0/18px 18px #f7fafc; cursor:grab; touch-action:none; user-select:none }
+#world { transform-origin:0 0 }
+#world button,svg { position:absolute }
+#world button { display:flex; flex-direction:column; justify-content:center; text-align:left; padding:0 11px; border-color:var(--tone,#899eb1); background:color-mix(in srgb,var(--tone,#899eb1) 9%,white); font-weight:600 }
+#world .region,#world .card { justify-content:flex-start; padding-top:6px; background:#f0f5f9dc }
+#world .member { font:12px monospace; background:white; border:0; border-radius:0 }
+#world button:hover,#world button:focus-visible { outline:2px solid #08766d }
+#world button > * { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; width:100% }
+small { display:block; font:12px/1.4 system-ui,sans-serif; color:#4b6478 }
+svg { overflow:visible; pointer-events:none }
+aside { overflow:auto; border-left:1px solid #d1dce4; padding:16px; overflow-wrap:anywhere }
+aside button { display:block; text-align:left; width:100%; margin:6px 0 }
+h2 { font-size:15px; margin:0 0 8px }
+p,pre { white-space:pre-wrap; overflow-wrap:anywhere }
+pre { margin:28px; color:#952537 }
+@media(max-width:700px) { main { grid-template-columns:100%; grid-template-rows:1fr 30% } aside { border-top:1px solid #d1dce4 } }
+</style>
+<header>
+  <b>dim</b><strong id="title"></strong>
+  <select id="level" aria-label="Detail level">
+    <option>1 · Systems</option><option>2 · Containers</option>
+    <option>3 · Components</option><option>4 · Code</option>
+  </select>
+  <select id="flow" aria-label="Flow"><option>All relations</option></select>
+  <nav aria-label="Zoom">
+    <button id="minus" aria-label="Zoom out">−</button>
+    <button id="fit">Fit</button>
+    <button id="plus" aria-label="Zoom in">+</button>
+  </nav>
+</header>
+<main>
+  <section id="canvas" aria-label="Architecture map"><div id="world"></div></section>
+  <aside><div id="info" aria-live="polite"></div><div id="routes"></div></aside>
+</main>
+<script type="application/json" id="data"><!--data--></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const data = JSON.parse($('data').textContent);
+if (data.error) {
+  const error = document.createElement('pre');
+  error.textContent = data.error;
+  document.body.replaceChildren(error);
+} else {
+  setup();
+}
+
+function setup() {
+  const canvas = $('canvas'), world = $('world'), level = $('level'), flow = $('flow');
+  const tones = {blue:'#2563eb',accent:'#08766d',teal:'#0d9488',purple:'#805ad5',orange:'#c06019',green:'#42834b',red:'#c44343'};
+  document.title = $('title').textContent = [data.title,data.view].filter(Boolean).join(' / ');
+  while (level.length > data.levels.length) level.lastElementChild.remove();
+  level.selectedIndex = data.view ? level.length-1 : 1;
+  for (const f of data.levels[0].map.flows) add(flow,'option',f);
+  let scale, x, y, drag, moved = false;
+  function transform() {
+    world.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
+  }
+  function fit() {
+    const {width,height} = data.levels[level.selectedIndex].map;
+    scale = Math.min(1.6, canvas.clientWidth/(width+64), canvas.clientHeight/(height+64));
+    x = (canvas.clientWidth-width*scale)/2;
+    y = (canvas.clientHeight-height*scale)/2;
+    transform();
+  }
+  function zoom(factor, a=canvas.clientWidth/2, b=canvas.clientHeight/2) {
+    const next = Math.min(8,Math.max(0.01,scale*factor));
+    x = a-(a-x)*next/scale;
+    y = b-(b-y)*next/scale;
+    scale = next;
+    transform();
+  }
+  $('minus').onclick = () => zoom(0.8);
+  $('plus').onclick = () => zoom(1.25);
+  $('fit').onclick = fit;
+  canvas.onwheel = e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    zoom(Math.exp(-e.deltaY*0.002), e.clientX-rect.left, e.clientY-rect.top);
+  };
+  canvas.onpointerdown = e => {
+    moved = false;
+    drag = {a:e.clientX,b:e.clientY,x,y};
+    e.target.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove = e => {
+    if (!drag) return;
+    const dx=e.clientX-drag.a, dy=e.clientY-drag.b;
+    if (Math.hypot(dx,dy)>3) moved=true;
+    if (moved) { x=drag.x+dx; y=drag.y+dy; transform(); }
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => drag=null;
+  function add(parent, tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  }
+  function box(item) {
+    const r = item.rect;
+    const button = add(world,'button','');
+    button.className = item.kind.type;
+    Object.assign(button.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+    if (tones[item.background]) button.style.setProperty('--tone',tones[item.background]);
+    if (item.external) button.style.borderStyle = 'dashed';
+    button.title = [r.id,item.memberTitle || item.description].filter(Boolean).join('\n');
+    if (!r.member) add(button,'small',item.kindLabel);
+    add(button,'span',[item.visibility,item.text].filter(Boolean).join(' '));
+    if (item.detail && !r.region) add(button,'small',item.detail);
+    button.onclick = e => {
+      if (moved && e.detail) return;
+      const info = $('info');
+      info.replaceChildren();
+      add(info,'h2',item.text);
+      add(info,'small',r.id);
+      add(info,'p',[item.kindLabel,item.detail,item.description].filter(Boolean).join('\n'));
+      for (const decision of data.decisions.filter(d => d.affects.includes(r.id))) {
+        add(info,'h2',decision.name);
+        add(info,'small',[decision.status,decision.date].filter(Boolean).join(' · '));
+        add(info,'p',decision.context);
+        add(info,'p',decision.consequence);
+      }
+      info.parentElement.scrollTop=0;
+    };
+  }
+  function draw() {
+    const {map,flows} = data.levels[level.selectedIndex];
+    const selected = flows[flow.selectedIndex-1];
+    const routes = $('routes');
+    world.replaceChildren();
+    routes.replaceChildren();
+    $('info').replaceChildren();
+    map.boxes.forEach(box);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    world.append(svg);
+    function shape(tag, attrs, parent=svg) {
+      const node = document.createElementNS(svg.namespaceURI,tag);
+      for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+      parent.append(node);
+      return node;
+    }
+    const hot = new Set(selected?.badges.map(b=>b.route));
+    const paths = map.edges.map(e => e.path && shape('path',{d:e.path,fill:'none','stroke-dasharray':e.structural?'5 4':'none'}));
+    const buttons = new Map();
+    let pinned = null;
+    function highlight(index) {
+      pinned = index===pinned ? null : index;
+      paths.forEach((path,i) => {
+        if (!path) return;
+        const active = pinned===null ? hot.has(i) : pinned===i;
+        path.setAttribute('stroke',active?'#08766d':'#72889a');
+        path.setAttribute('stroke-width',active?3:1.5);
+        path.setAttribute('marker-end',active?'url(#hot)':'url(#normal)');
+      });
+      buttons.forEach((i,button)=>button.setAttribute('aria-pressed',String(i===pinned)));
+    }
+    for (const [id,fill] of [['hot','#08766d'],['normal','#72889a']]) {
+      const marker = shape('marker',{id,markerWidth:8,markerHeight:8,refX:7,refY:4,orient:'auto',markerUnits:'userSpaceOnUse'});
+      shape('path',{d:'M0 0 L8 4 L0 8 Z',fill},marker);
+    }
+    for (const b of selected?.badges || []) {
+      shape('rect',{x:b.at.x-b.width/2,y:b.at.y-10,width:b.width,height:20,rx:6,fill:'#08766d'});
+      shape('text',{x:b.at.x,y:b.at.y+4,'text-anchor':'middle','font-size':12,fill:'white'}).textContent=b.text;
+    }
+    const detail = selected?.detail;
+    add(routes,'h2',detail?.title || 'Relations');
+    if (detail?.description) add(routes,'p',detail.description);
+    if (!detail && !map.routes.length) add(routes,'p','No visible relations at this level.');
+    (detail?.steps || map.routes).forEach((row,i) => {
+      if (row.route===null) return add(routes,'p',row.number+' · '+row.meta);
+      const index = row.route ?? i;
+      const label = (row.number ? row.number+' · ' : '')+row.from+' → '+row.to;
+      const button = add(routes,'button',label);
+      add(button,'small',row.meta);
+      buttons.set(button,index);
+      button.onclick = () => highlight(index);
+    });
+    if (detail?.hidden) add(routes,'p',detail.hidden);
+    highlight(null);
+  }
+  level.onchange = () => { draw(); fit(); };
+  flow.onchange = draw;
+  draw();
+  new ResizeObserver(fit).observe(canvas);
+  fit();
+}
+</script>
+<!--live-->
+</html>

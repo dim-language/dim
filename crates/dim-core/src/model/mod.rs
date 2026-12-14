@@ -7,6 +7,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod architecture;
+pub use architecture::*;
 mod read;
 mod schema;
 mod spans;
@@ -34,6 +36,8 @@ pub(crate) fn is_false(b: &bool) -> bool {
 pub struct Model {
     pub version: String,
     pub config: Config,
+    #[serde(default, skip_serializing_if = "Architecture::is_empty")]
+    pub architecture: Architecture,
     pub elements: Vec<Element>,
     pub relations: Vec<Relation>,
     pub flows: Vec<Flow>,

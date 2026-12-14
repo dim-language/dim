@@ -5,7 +5,7 @@ description: The error codes in the dim specification.
 
 ## 15. Validation
 
-dim v0.6 **has no warnings**. Every violation is an error, and a model with errors produces no output. Every diagnostic includes its source location (file, line, column, range) and, where possible, a suggested fix.
+Compiler diagnostics are errors. The separate `dim lint` command also supports warnings. Every violation is an error, and a model with errors produces no output. Every diagnostic includes its source location (file, line, column, range) and, where possible, a suggested fix.
 
 Codes are grouped by chapter: `E0xx` lexical and grammar, `E1xx` configuration, `E2xx` elements and paths, `E3xx` code level and types, `E4xx` relations, `E5xx` endpoints, `E6xx` composition and flows, `E7xx` deployment.
 
@@ -122,3 +122,8 @@ Codes are grouped by chapter: `E0xx` lexical and grammar, `E1xx` configuration, 
 | `E703` | `replicas` missing or less than 1 |
 | `E704` | a relation in an environment whose ends aren't `infra` or `deploy`, that has no `infra` end, or whose `op` isn't `use` or `call` |
 | `E705` | a duplicate environment id |
+
+
+## Architecture checks
+
+E108 reports an invalid lint setting, E408 invalid runtime properties, E801 invalid architecture declarations, E802 rule violations and E803 invalid or duplicate stable IDs.

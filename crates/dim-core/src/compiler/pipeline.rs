@@ -58,6 +58,7 @@ pub fn analyze(loaded: &Loaded, files: &[SourceFile], diags: &mut Vec<Diagnostic
         mut symbols,
         mut rels,
         flows,
+        architecture,
         mut removed_rels,
         ..
     } = composer;
@@ -116,15 +117,18 @@ pub fn analyze(loaded: &Loaded, files: &[SourceFile], diags: &mut Vec<Diagnostic
         None
     } else {
         let spans = super::spans::spans(files, &project, &symbols, &order, &rels, &flows);
-        Some(Model {
+        let mut model = Model {
             version: crate::model::VERSION.to_string(),
             config: project.config,
+            architecture: Default::default(),
             elements,
             relations,
             flows: built_flows,
             environments,
             spans: Some(spans),
-        })
+        };
+        crate::domain::architecture::apply(&mut model, &architecture, &symbols, &mut refs, diags);
+        (!diags.iter().any(Diagnostic::is_error)).then_some(model)
     };
     (model, refs.finish(&symbols))
 }

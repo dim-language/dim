@@ -322,6 +322,33 @@ pub const CONFIG_KEYWORDS: &[&str] = &["tech", "tag", "scope", "root", "style"];
 
 pub const PROTOCOL_KEYWORDS: &[&str] = &["http", "grpc", "graphql", "event", "on"];
 
+// Contextual keywords may still be identifiers in existing 0.6 models.
+pub const ARCHITECTURE: &[&str] = &["group", "view", "decision", "rule"];
+pub const OPTIONS: &[&str] = &[
+    "include",
+    "focus",
+    "dependencies",
+    "hideExternal",
+    "depth",
+    "affects",
+    "context",
+    "consequence",
+    "from",
+    "to",
+    "except",
+    "message",
+    "acyclic",
+    "timeout",
+    "retry",
+    "backoff",
+    "idempotent",
+    "delivery",
+    "ordering",
+    "retention",
+    "deadLetter",
+    "consumerGroup",
+];
+
 pub const PROPERTY_KEYWORDS: &[&str] = &[
     "description",
     "tags",

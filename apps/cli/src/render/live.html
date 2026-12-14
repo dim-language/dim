@@ -1,0 +1,10 @@
+<script>
+async function poll() {
+  try {
+    const response = await fetch('/revision');
+    if (response.ok && await response.text() !== 'REVISION') return location.reload();
+  } catch { /* Retry when the local server is available again. */ }
+  setTimeout(poll, 750);
+}
+poll();
+</script>

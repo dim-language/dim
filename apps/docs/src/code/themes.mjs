@@ -11,8 +11,8 @@ function theme(type) {
 					string: '#6b4a12',
 					constant: '#3d5c2e',
 					property: '#4a3f6b',
-					route: '#895800',
-					selection: '#ffe7aa',
+					route: '#7A501F',
+					selection: '#f4e2b8',
 				}
 			: {
 					bg: '#1c2330',
@@ -23,7 +23,7 @@ function theme(type) {
 					string: '#d9c08a',
 					constant: '#a9c99a',
 					property: '#c3b6e6',
-					route: '#ffce68',
+					route: '#e6bf73',
 					selection: '#394250',
 				};
 

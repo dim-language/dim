@@ -1,0 +1,62 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import model from '../examples/model-pertama/kode.dim?raw';
+
+const id = Astro.locals.starlightRoute.lang === 'id';
+const base = id ? '/id/mulai/' : '/mulai/';
+
+function excerpt(start: string) {
+	const lines = model.split('\n');
+	const first = lines.findIndex(line => line.trimStart().startsWith(start));
+	if (first < 0) throw new Error(`Missing tutorial example: ${start}`);
+	const indent = lines[first]!.indexOf(start);
+	const last = lines.indexOf(' '.repeat(indent) + '}', first);
+	if (last < 0) throw new Error(`Unclosed block: ${start}`);
+	return lines.slice(first, last + 1).map(line => line.slice(indent)).join('\n');
+}
+---
+<fieldset aria-label={id ? 'Tahap checkout' : 'Checkout stage'}>
+	<label><input type="radio" name="stage" checked />{id ? '1. Pesanan' : '1. Order'}</label>
+	<label><input type="radio" name="stage" />{id ? '2. Kontrak API' : '2. API contract'}</label>
+	<label><input type="radio" name="stage" />3. Postgres</label>
+	<div class="example">
+		<div>
+			<h3>{id ? 'Apa yang dikirim pembeli?' : 'What does the customer send?'}</h3>
+			<p>{id ? 'Web mengirim daftar barang dan alamat pengiriman. Di komponen Orders, record Order menyatukan kedua data itu dalam satu tipe.' : 'Web sends a list of items and a shipping address. The Order record in the Orders component gives those two fields a single type.'}</p>
+			<a href={base + 'checkout/'}>{id ? 'Hubungkan Web dan API' : 'Connect Web and the API'} →</a>
+		</div>
+		<Code code={excerpt('record order ')} lang="dim" />
+	</div>
+	<div class="example">
+		<div>
+			<h3>{id ? 'Apa balasan API?' : 'What does the API return?'}</h3>
+			<p>{id ? 'Baca dari sisi Web. push mengirim pesanan lengkap ke API. pull menerima nomor pesanan untuk ditampilkan di halaman konfirmasi.' : 'Read the relation from Web’s side. The push sends the full order to the API. The pull brings back just the order ID for the confirmation page.'}</p>
+			<a href={base + 'kontrak/'}>{id ? 'Ubah tipe respons' : 'Change the response type'} →</a>
+		</div>
+		<Code code={excerpt('placeOrder:')} lang="dim" />
+	</div>
+	<div class="example">
+		<div>
+			<h3>{id ? 'Fungsi mana yang menyimpan pesanan?' : 'Which function saves the order?'}</h3>
+			<p>{id ? 'Kalau pesanan tersimpan dua kali, ikuti relasi saveOrder dari Postgres ke sumbernya. Di komponen Orders, kamu bisa mulai memeriksa fungsi save_order().' : 'If an order appears twice in Postgres, trace the saveOrder relation back to its source. Start your review at save_order() in the Orders component.'}</p>
+			<a href={base + 'review/'}>{id ? 'Telusuri penulisan data' : 'Trace the database write'} →</a>
+		</div>
+		<Code code={excerpt('saveOrder:')} lang="dim" />
+	</div>
+</fieldset>
+<style>
+	fieldset { min-width: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+	label { cursor: pointer; font-weight: 600; padding: .5rem .85rem; border-bottom: 3px solid var(--sl-color-gray-5); }
+	label:has(:checked) { color: var(--ink); background: var(--gold); border-color: var(--ink); }
+	label:has(:focus-visible) { outline: 2px solid currentColor; outline-offset: 3px; }
+	input { position: absolute; opacity: 0; }
+	.example { width: 100%; }
+	fieldset:has(label:nth-child(1) :checked) .example:not(:nth-of-type(1)),
+	fieldset:has(label:nth-child(2) :checked) .example:not(:nth-of-type(2)),
+	fieldset:has(label:nth-child(3) :checked) .example:not(:nth-of-type(3)) { display: none; }
+	.example { display: grid; gap: 2rem; align-items: center; padding-top: 1.5rem; }
+	.example > * { min-width: 0; }
+	@media (min-width: 48rem) {
+		.example { grid-template-columns: 2fr 3fr; gap: 4rem; }
+	}
+</style>

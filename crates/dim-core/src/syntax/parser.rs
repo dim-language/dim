@@ -275,6 +275,9 @@ impl Parser<'_> {
                 })
             }
             w if MEMBER_KEYWORDS.contains(&w) => self.member().map(Stmt::Member),
+            w if w == "lint" || crate::ast::ARCHITECTURE.contains(&w) || crate::ast::OPTIONS.contains(&w) => {
+                self.prop().map(Stmt::Prop)
+            }
             w if is_reserved(w) => self.prop().map(Stmt::Prop),
             w => {
                 let span = self.span();

@@ -2,6 +2,8 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+word_enum!(LintLevel { Off="off", Warn="warn", Error="error" });
+pub const LINT_CODES: &[&str] = &["W001", "W002", "W003", "W004", "W005", "W006", "W007", "W008"];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -11,6 +13,8 @@ pub struct Config {
     pub scopes: Vec<Scope>,
     pub roots: Vec<Root>,
     pub styles: Vec<Style>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub lint: std::collections::BTreeMap<String, LintLevel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

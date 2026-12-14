@@ -1,7 +1,10 @@
 :root {
-	--gold: #AD722C;
+	--sl-nav-height: 3rem;
+	--sl-nav-pad-y: .25rem;
+	--sl-nav-pad-x: var(--sl-sidebar-pad-x);
+	--gold: #b18841;
 	--ink: #161b24;
-	--sl-font: 'Source Sans 3', var(--sl-font-system);
+	--sl-font: 'Inter Variable', var(--sl-font-system);
 	--sl-font-mono: 'IBM Plex Mono', var(--sl-font-system-mono);
 	--sl-content-width: 46rem;
 	--sl-line-height: 1.6;
@@ -14,9 +17,9 @@
 	--sl-color-gray-6: #242c39;
 	--sl-color-gray-7: #1c2330;
 	--sl-color-black: #121720;
-	--sl-color-accent-low: #493511;
-	--sl-color-accent: var(--gold);
-	--sl-color-accent-high: #ffce68;
+	--sl-color-accent-low: #493614;
+	--sl-color-accent: #ffd16b;
+	--sl-color-accent-high: #ffe19d;
 	--sl-color-bg-sidebar: var(--sl-color-gray-7);
 }
 :root[data-theme='light'] {
@@ -29,20 +32,25 @@
 	--sl-color-gray-6: #eceff3;
 	--sl-color-gray-7: #f6f7f9;
 	--sl-color-black: #fff;
-	--sl-color-accent-low: #ffedbf;
-	--sl-color-accent: #895800;
-	--sl-color-accent-high: #764900;
+	--sl-color-accent-low: #f8edcf;
+	--sl-color-accent: #7A501F;
+	--sl-color-accent-high: #624019;
 }
+:is(h1, h2, h3, h4, h5, h6), .topbar .brand { font-family: 'Poppins', var(--sl-font); }
 header.header {
 	background: var(--gold);
-	color: var(--ink);
+	color: white;
 	border: none;
 }
-.topbar :is(label, button[data-open-modal], option) { color: var(--ink); }
-.topbar option { background: white; }
-.topbar button[data-open-modal] { background: #ffffff63; border: 1px solid #161b2440; border-radius: 2px; }
-.topbar button[data-open-modal]:hover { background: #ffffff99; }
-.topbar kbd { background: transparent; }
+.topbar :is(label, button[data-open-modal]) { color: white; }
+.topbar .social-icons { display: flex; align-items: center; }
+.topbar .social-icons a { color: white; }
+.topbar .social-icons a:hover { opacity: .7; }
+.topbar .social-icons svg { width: 1.5rem; height: 1.5rem; }
+.topbar option { color: var(--ink); background: white; }
+.topbar button[data-open-modal] { background: #161b2414; border: none; border-radius: 0; max-width: 13rem; height: var(--sl-nav-height); }
+.topbar button[data-open-modal]:hover { background: #161b2440; }
+.topbar kbd { color: inherit; background: transparent; }
 .topbar dialog { color: var(--sl-color-gray-2); }
 starlight-lang-select select { width: 11.5rem; }
 starlight-theme-select select { width: 8rem; }

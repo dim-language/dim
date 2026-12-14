@@ -1,5 +1,6 @@
 ---
 import Search from '@astrojs/starlight/components/Search.astro';
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
 import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
 import LanguageSelect from '@astrojs/starlight/components/LanguageSelect.astro';
 
@@ -14,11 +15,12 @@ const links = [
 ];
 ---
 <div class="topbar">
-	<a class="brand" href={base}><img src="/favicon.svg" width="36" height="36" alt="" />{siteTitle}</a>
+	<a class="brand" href={base}><img src="/favicon.svg" width="32" height="34" alt="" />{siteTitle}</a>
 	<nav aria-label={id ? 'Utama' : 'Main'}>
 		{links.map(([path, label]) => <a href={base + path} aria-current={Astro.url.pathname === base + path ? 'page' : undefined}>{label}</a>)}
 	</nav>
 	<Search />
+	<div class="social-icons"><SocialIcons /></div>
 	<div class:list={['preferences', { 'with-sidebar': hasSidebar }]}>
 		<ThemeSelect />
 		<LanguageSelect />
@@ -27,12 +29,13 @@ const links = [
 
 <style>
 	.topbar, nav, .brand, .preferences { display: flex; align-items: center; }
-	.topbar { height: 100%; gap: clamp(.75rem, 2vw, 2rem); max-width: 96rem; margin: auto; }
+	.topbar { height: 100%; gap: clamp(.75rem, 2vw, 2rem); }
 	a { color: inherit; text-decoration: none; white-space: nowrap; }
-	.brand { font-size: 1.55rem; font-weight: 700; gap: .5rem; letter-spacing: -.04em; }
-	.brand img { border: 2px solid; }
-	nav { gap: 1.6rem; font-weight: 600; }
-	nav a:hover, nav a[aria-current] { text-decoration: underline 2px; text-underline-offset: .35em; }
+	.brand { font-size: 1.55rem; font-weight: 600; gap: .5rem; letter-spacing: -.04em; }
+	.brand img { filter: brightness(0) invert(1); }
+	nav { gap: .1rem; font-weight: 500; }
+	nav a { padding: .4rem .5rem; }
+	nav a:hover, nav a[aria-current] { background: rgb(0 0 0 / 12%); }
 	.preferences { gap: 1rem; }
 	.topbar :global(button[data-open-modal]) { margin-inline-start: auto; flex-shrink: 1; }
 	@media (max-width: 49.99rem) {

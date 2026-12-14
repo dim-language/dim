@@ -2,6 +2,7 @@
 
 mod ends;
 pub(crate) mod model;
+mod runtime;
 
 use crate::ast::{Ident, Kind, Path, Prop, Text, TypeExpr, Value};
 use crate::diag::{Diagnostic, Span};
@@ -212,6 +213,7 @@ impl RelationRules<'_> {
                 "tech" => techs = self.rel_refs(p, "tech"),
                 "tags" => tags = self.rel_refs(p, "tag"),
                 "description" => description = one_text(p, self.diags).map(|t| t.value.clone()),
+                key if !env && runtime::KEYS.contains(&key) => {}
                 "meta" => meta_out = meta(p, self.diags),
                 _ => {
                     let msg = if env {
@@ -353,6 +355,7 @@ fn relation(
         to: types.tree.symbols.nodes[r.to].path.clone(),
         op: r.op,
         category: r.op.category(),
+        runtime: runtime::read(types, rel, r.op),
         label: rel.label.as_ref().map(|t| t.value.clone()),
         data,
         techs: r.techs.clone(),

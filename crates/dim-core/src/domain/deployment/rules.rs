@@ -202,6 +202,7 @@ impl DeploymentRules<'_> {
                 }
                 let rel = &self.rels[r.rel];
                 relations.push(Relation {
+                    runtime: None,
                     id: rel.id.name.clone(),
                     from: self.env_path(r.from),
                     to: self.env_path(r.to),

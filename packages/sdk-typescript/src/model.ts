@@ -42,6 +42,7 @@ export interface DimConfig {
 	scopes: DimScope[];
 	roots: DimRoot[];
 	styles: DimStyle[];
+	lint?: Record<string, 'off' | 'warn' | 'error'>;
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +199,20 @@ export interface DimData {
 	derived?: boolean;
 }
 
+export interface DimRuntime {
+	timeoutMs?: number;
+	retry?: number;
+	backoff?: 'fixed' | 'linear' | 'exponential';
+	idempotent?: boolean;
+	delivery?: 'atMostOnce' | 'atLeastOnce' | 'exactlyOnce';
+	ordering?: 'unordered' | 'fifo' | 'perKey';
+	retentionMs?: number;
+	deadLetter?: string;
+	consumerGroup?: string;
+}
+
 export interface DimRelation {
+	runtime?: DimRuntime;
 	id: string;
 	from: string;
 	to: string;
@@ -280,7 +294,33 @@ export interface DimSpans {
 	config: Record<string, DimSpan>;
 }
 
+export type DimSelector = 'any' | { role: DimContainerRole } | { path: string } | { group: string };
+export type DimRule =
+	| { kind: 'deny'; from: DimSelector; to: DimSelector; except?: DimSelector; op?: DimOp; message: string }
+	| { kind: 'acyclic'; message: string };
+
+export interface DimArchitecture {
+	groups: Record<string, { name: string; members: string[] }>;
+	views: Record<string, {
+		name: string;
+		focus: string[];
+		dependencies: boolean;
+		hideExternal: boolean;
+		depth?: 'system' | 'container' | 'component' | 'code';
+	}>;
+	decisions: Record<string, {
+		name: string;
+		status: 'proposed' | 'accepted' | 'deprecated' | 'rejected' | 'superseded';
+		date?: string;
+		affects: string[];
+		context: string;
+		consequence: string;
+	}>;
+	rules: Record<string, DimRule>;
+}
+
 export interface DimModel {
+	architecture?: DimArchitecture;
 	version: '0.6';
 	config: DimConfig;
 	elements: DimElement[];

@@ -17,6 +17,7 @@ pub(crate) struct Composer<'a> {
     pub symbols: SymbolTable,
     pub rels: Vec<Rel>,
     pub flows: Vec<FlowDecl>,
+    pub architecture: Vec<crate::ast::Prop>,
     pub removed_rels: HashSet<String>,
     refs: &'a mut References,
     diags: &'a mut Vec<Diagnostic>,
@@ -32,6 +33,7 @@ impl<'a> Composer<'a> {
             symbols: SymbolTable::default(),
             rels: Vec::new(),
             flows: Vec::new(),
+            architecture: Vec::new(),
             removed_rels: HashSet::new(),
             refs,
             diags,
@@ -125,6 +127,9 @@ impl<'a> Composer<'a> {
                 }
             }
             Stmt::Flow { id, name, body, span } => self.add_flow(id, name, body, *span),
+            Stmt::Prop(p) if crate::ast::ARCHITECTURE.contains(&p.key.name.as_str()) => {
+                self.architecture.push(p.clone())
+            }
             Stmt::Prop(p) => err(
                 self.diags,
                 "E001",

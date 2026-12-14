@@ -1,0 +1,13 @@
+dim "0.6";
+
+person customer "Customer";
+
+system shop "Online Shop" {
+  container web "Web App" { role app; }
+  container api "API" { role service; }
+  container db "Postgres" { role database; }
+}
+
+browse: customer -> shop.web { op use; }
+placeOrder: shop.web -> shop.api "POST /orders" { op call; }
+saveOrder: shop.api -> shop.db "INSERT orders" { op write; }

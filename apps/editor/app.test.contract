@@ -41,6 +41,7 @@ test "zooming out shows only systems, zooming in opens down to the code"
   tap "zoom-in"
   tap "zoom-in"
   tap "zoom-in"
+  tap "pin"
   tap "flow-checkout"
   clock data
   expect tree has "box-shop.api.checkout.route"
@@ -446,3 +447,95 @@ test "language switches in place and survives a reload"
   clock data
   expect text "project-name" == "Local project"
   expect text "status" == "No problems"
+
+test "workspace modes, grid and wrapping survive a reload"
+  size 1440x1000
+  clock data
+  expect tree missing "detail"
+  tap "workspace-kode"
+  expect state showMap == false
+  tap "wrap"
+  tap "workspace-peta"
+  expect tree missing "code"
+  tap "grid"
+  tap "workspace-split"
+  tap "pane-struktur"
+  clock data
+  expect state showMap == true
+  reload
+  clock data
+  expect state pane == "struktur"
+  expect state grid == true
+  expect state wrap == false
+  tap "box-shop.api"
+  clock data
+  expect tree has "detail"
+  tap "detail-close"
+  clock data
+  expect tree missing "detail"
+
+test "quick open jumps to a file and a flow"
+  size 1440x1000
+  clock data
+  tap "quick-open"
+  type "quick-input" "SHOP.DIM"
+  clock data
+  type "quick-input" key "Enter"
+  clock data
+  expect state current == "shop.dim"
+  tap "quick-open"
+  type "quick-input" "checkout"
+  clock data
+  tap "hit-flow-checkout"
+  clock data
+  expect text "flow-name" == "Checkout"
+
+
+test "the quick picker opens an element and a close restores the canvas"
+  size 1280x800
+  clock data
+  tap "quick-open"
+  type "quick-input" "postgres"
+  clock data
+  type "quick-input" key "Enter"
+  clock data
+  expect state selected == "shop.db"
+  expect text "detail-name" == "Postgres"
+  tap "detail-close"
+  clock data
+  expect tree missing "detail"
+
+test "keyboard editing pairs braces and indents a new block"
+  size 1280x800
+  clock data
+  tap "file-payment.dim"
+  type "code" "system payment "
+  clock data
+  type "code" key "{"
+  clock data
+  expect text "code" == "system payment {}"
+  type "code" key "Enter"
+  clock data
+  expect text "code" == "system payment {\n  \n}"
+
+test "the map keeps a readable preview of collapsed children"
+  size 1360x860
+  clock data
+  expect tree has "contents-shop.api.checkout"
+  tap "workspace-peta"
+  tap "zoom-fit"
+  clock data
+  expect tree has "contents-shop"
+
+test "a file restores the caret when reopened"
+  size 1280x820
+  clock data
+  tap "file-payment.dim"
+  type "code" "system payment {}"
+  clock data
+  expect state selStart == 17
+  tap "file-main.dim"
+  clock data
+  tap "file-payment.dim"
+  clock data
+  expect state selStart == 17

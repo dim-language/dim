@@ -17,12 +17,18 @@ pub fn kinds() -> Vec<&'static str> {
 
 /// Kata pembuka statement selain kind: komposisi, flow, deployment, dan konfigurasi.
 pub fn statement_keywords() -> Vec<&'static str> {
-    union(&[STATEMENT_KEYWORDS, CONFIG_KEYWORDS])
+    union(&[STATEMENT_KEYWORDS, CONFIG_KEYWORDS, &["lint"], crate::ast::ARCHITECTURE])
 }
 
 /// Properti, member, dan baris protokol.
 pub fn attributes() -> Vec<&'static str> {
-    union(&[PROPERTY_KEYWORDS, &["tech"], MEMBER_KEYWORDS, PROTOCOL_KEYWORDS])
+    union(&[
+        PROPERTY_KEYWORDS,
+        crate::ast::OPTIONS,
+        &["tech"],
+        MEMBER_KEYWORDS,
+        PROTOCOL_KEYWORDS,
+    ])
 }
 
 /// Tipe primitif dim dan `map` (SPEC §8).

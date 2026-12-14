@@ -1,0 +1,12 @@
+[package]
+name = "dim-lsp"
+description = "Language server for Dim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+dim.workspace = true
+serde_json.workspace = true
+url = "2.5"

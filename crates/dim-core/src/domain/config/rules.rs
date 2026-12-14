@@ -1,4 +1,4 @@
-//! `dim.config` (SPEC §5): deklarasi `tech`, `tag`, `scope`, `root`, dan `style`.
+//! `dim.config` (SPEC §5): deklarasi `tech`, `tag`, `scope`, `root`, `lint`, dan `style`.
 
 use crate::i18n::tr;
 use std::collections::{BTreeMap, HashMap};
@@ -52,12 +52,39 @@ pub(crate) fn read(stmts: &[Stmt], diags: &mut Vec<Diagnostic>) -> Project {
         match stmt {
             Stmt::Version(..) => {}
             Stmt::Decl(d) => r.decl(d),
+            Stmt::Prop(p) if p.key.name == "lint" => {
+                if let [crate::ast::Value::Text(code), level] = p.values.as_slice()
+                    && crate::model::LINT_CODES.contains(&code.value.as_str())
+                    && let Some(level) = level.word().and_then(crate::model::LintLevel::parse)
+                    && p.block.is_none()
+                {
+                    if r.project.config.lint.insert(code.value.clone(), level).is_some() {
+                        err(
+                            r.diags,
+                            "E103",
+                            p.span,
+                            tr("duplicate lint setting", "pengaturan lint duplikat"),
+                        );
+                    }
+                    r.project.spans.insert(format!("lint.{}", code.value), p.span);
+                } else {
+                    err(
+                        r.diags,
+                        "E108",
+                        p.span,
+                        tr(
+                            "expected lint \"W001\" off|warn|error (W001–W008)",
+                            "tulis lint \"W001\" off|warn|error (W001–W008)",
+                        ),
+                    );
+                }
+            }
             other => err(
                 r.diags,
                 "E102",
                 other.span(),
                 tr(
-                    "`dim.config` holds only `dim`, `tech`, `tag`, `scope`, `root`, and `style`",
+                    "`dim.config` holds only `dim`, `tech`, `tag`, `scope`, `root`, `lint`, and `style`",
                     "`dim.config` hanya berisi `dim`, `tech`, `tag`, `scope`, `root`, dan `style`",
                 ),
             ),

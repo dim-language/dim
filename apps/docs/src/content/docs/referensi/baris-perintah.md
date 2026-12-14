@@ -37,10 +37,12 @@ style role cache { icon cache; background teal; }
 
 An existing `dim.config` is never overwritten: `dim init` stops with an error instead. Add `tech`, `tag`, `scope`, and `root` declarations as the model needs them. See [Set up dim.config](/menulis/konfigurasi/).
 
+A missing `main.dim` is created with a working example. Existing model files are preserved.
+
 ## dim check
 
 ```sh
-dim check <file.dim> [--sources] [--root <id>=<folder>]...
+dim check <file.dim> [--verbose] [--sources] [--root <id>=<folder>]...
 ```
 
 Validates the project that starts at `<file.dim>`. A valid model prints nothing. Every problem is an error with a code, a file, a line, and a column. This is the `op read` change from [Connect two elements](/menulis/relasi/#check-the-result):
@@ -55,8 +57,9 @@ error[E406]: `read` only pulls
 failed: 1 error
 ```
 
+- `-v` or `--verbose` prints element, relation and flow counts and elapsed time to stderr on success.
 - `--sources` also checks every `source` against a local checkout of its root: the path must exist, and a `line` must be within the file.
-- `--root <id>=<folder>` names the checkout of one root. Without it, `dim check` uses the git repository that holds the main file when one of its remotes matches the root's `repo`. A root with no checkout is an error.
+- `--root <id>=<folder>` names the checkout of one root and requires `--sources`. Without it, `dim check` uses the git repository that holds the main file when one of its remotes matches the root's `repo`. A root with no checkout is an error.
 
 ## dim parse
 
@@ -79,6 +82,22 @@ Formats files in [canonical form](/referensi/spesifikasi/bentuk-kanonik/).
 - `--check` names each file that isn't in canonical form. `--write` rewrites those files.
 
 In CI, run `dim check main.dim` and `dim fmt --check` together.
+
+## Maps and review
+
+```sh
+dim dev main.dim
+dim render main.dim -o map.html
+dim diff --base HEAD main.dim
+dim diff main.dim to-be.dim
+dim lint main.dim --strict
+```
+
+`dim dev` serves a local map on 127.0.0.1 and reloads saved edits. It defaults to `main.dim` and accepts `--port`. `dim render` exports an interactive HTML map that works offline. Both commands support `--view <id>`.
+
+`dim diff` compares two compiled models. With `--base`, Dim reads the old configuration and imports from the specified Git commit without changing the checkout. A successful comparison exits with 0 even when the models differ.
+
+`dim lint` checks model quality. With `--strict`, any enabled warning returns exit code 1. See [rules, views and lint settings](/referensi/spesifikasi/arsitektur/).
 
 ## Exit codes
 

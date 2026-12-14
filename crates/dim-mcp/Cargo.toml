@@ -1,0 +1,12 @@
+[package]
+name = "dim-mcp"
+description = "Read-only Dim architecture queries over MCP stdio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dim.workspace = true
+serde_json.workspace = true

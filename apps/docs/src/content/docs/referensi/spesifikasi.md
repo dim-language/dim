@@ -16,6 +16,8 @@ Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the
 
 ---
 
+[Rules, groups, views, decisions and runtime behavior](/referensi/spesifikasi/arsitektur/)
+
 ## 1. Design principles
 
 **A zoomable model**
