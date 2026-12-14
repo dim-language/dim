@@ -1054,17 +1054,17 @@ component Dim
         // The map, and Rincian beside it (on a narrow window, a sheet over it).
         row flex=1 min-width=0 display=(showMap ? "flex" : "none") position="relative"
           column flex=1 min-width=0 position="relative" overflow="hidden" background-color="canvas.ground"
-            row role="group" aria-label=t("history") height=34 flex-shrink=0 align-items="center" padding-left=8 padding-right=8 background-color="-exact-background" box-shadow="inset 0 -1px 0 -exact-separator"
+            row role="group" aria-label=t("history") min-height=34 flex-shrink=0 align-items="center" padding-left=8 padding-right=8 background-color="-exact-background" box-shadow="inset 0 -1px 0 -exact-separator"
               button press=undoLast aria-label=(view.undoLabel != "" ? t("undoChange", change=view.undoLabel) : t("undo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Z") disabled=(view.undoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-undo"
                 image "symbol:icon.undo" width=16 height=16
               button press=redoLast aria-label=(view.redoLabel != "" ? t("redoChange", change=view.redoLabel) : t("redo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Shift+Z") disabled=(view.redoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-redo"
                 image "symbol:icon.redo" width=16 height=16
               box width=1 height=16 margin-left=6 margin-right=6 background-color="-exact-separator"
               if map.environments.length > 0
-                button popovertarget="map-menu" aria-label=t("mapView") appearance="none" display="flex" flex-direction="row" gap=6 align-items="center" height=28 padding-left=8 padding-right=8 font-size="0.8125rem" font-weight=500 testId="map-menu-button"
-                  text (match first(map.environments.filter(e => e.id == map.environment)) { case some(e) => e.name, case none => t("software") }) max-width="10rem" overflow="hidden" text-overflow="ellipsis" white-space="nowrap"
+                button popovertarget="map-menu" aria-label=t("mapView") appearance="none" display="flex" flex-direction="row" gap=6 align-items="center" min-height=28 min-width=0 flex-shrink=1 padding-left=8 padding-right=8 font-size="0.8125rem" font-weight=500 testId="map-menu-button"
+                  text (match first(map.environments.filter(e => e.id == map.environment)) { case some(e) => e.name, case none => t("software") }) min-width=0 flex-shrink=1 max-width="10rem" overflow="hidden" text-overflow="ellipsis" white-space="nowrap"
                   image "symbol:icon.open" font-size="0.75rem" aria-hidden=true
-              button press=askAdd("", "", "") disabled=(map.environment != "") appearance="none" height=28 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=3 font-size=13 font-weight=500 testId="add-element"
+              button press=askAdd("", "", "") disabled=(map.environment != "") appearance="none" height=28 flex-shrink=0 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=3 font-size=13 font-weight=500 testId="add-element"
                 image "symbol:add" width=16 height=16 aria-hidden=true
                 text t("element")
               if errors > 0
