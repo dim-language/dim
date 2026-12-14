@@ -43,7 +43,7 @@ fn parse_streams_valid_json_with_optional_locations() {
 
 #[test]
 fn help_and_actionable_usage_errors() {
-    for name in ["check", "parse", "fmt", "init"] {
+    for name in ["check", "parse", "fmt", "init", "simulate"] {
         let help = dim(&[name, "--help"], 0);
         assert_eq!(help.stdout, dim(&["help", name], 0).stdout);
         assert!(String::from_utf8(help.stdout).unwrap().contains("Example:"));
@@ -168,4 +168,105 @@ fn lint_settings_change_severity_without_changing_check() {
             .unwrap()
             .contains("E108")
     );
+}
+
+const REVIEW: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/examples/review/main.dim");
+
+#[test]
+fn simulate_recovers_on_retry_and_counts_the_initial_attempt_separately() {
+    let run = |duration| dim(&["simulate", REVIEW, "--relation", "checkout", "--outage", duration], 0).stdout;
+    let trace = run("5s");
+    assert_eq!(trace, run("5000ms"));
+    assert_eq!(
+        String::from_utf8(trace).unwrap(),
+        "\
+checkout: shop.web -> shop.api | outage [0, 5000) ms
+exponential backoff: base delay unspecified, assume 1000 ms
+0 ms  initial attempt
+3000 ms  timeout
+3000 ms  backoff 1000 ms
+4000 ms  retry 1/2
+7000 ms  timeout
+7000 ms  backoff 2000 ms
+9000 ms  retry 2/2
+9000 ms  success after 2 retries
+"
+    );
+    assert!(
+        String::from_utf8(run("4s"))
+            .unwrap()
+            .ends_with("4000 ms  success after 1 retry\n")
+    );
+}
+
+#[test]
+fn simulate_exhausts_retries_without_an_extra_backoff() {
+    let out = dim(&["simulate", REVIEW, "--relation", "checkout", "--outage", "30s"], 0);
+    let trace = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(trace.matches("  timeout").count(), 3);
+    assert!(trace.ends_with("12000 ms  timeout\n12000 ms  failed: exhausted 2 retries\n"));
+}
+
+#[test]
+fn simulate_healthy_baseline_and_unspecified_policy() {
+    let out = dim(&["simulate", REVIEW, "--relation", "checkout"], 0);
+    let trace = String::from_utf8(out.stdout).unwrap();
+    assert!(trace.ends_with("0 ms  initial attempt\n0 ms  success after 0 retries\n"));
+    let out = dim(&["simulate", REVIEW, "--relation", "browse", "--outage", "1ms"], 0);
+    let trace = String::from_utf8(out.stdout).unwrap();
+    assert!(trace.contains("timeout unspecified") && trace.contains("retry unspecified"));
+    assert!(trace.ends_with("0 ms  unavailable\n0 ms  failed: exhausted 0 retries\n"));
+}
+
+#[test]
+fn simulate_backoff_strategies_and_large_budgets() {
+    let dir = Temp::new("simulation");
+    fs::write(dir.0.join("dim.config"), r#"dim "0.6";"#).unwrap();
+    let path = dir.0.join("main.dim");
+    for (policy, duration, expected) in [
+        ("backoff fixed;", "5s", "6000 ms  success after 3 retries"),
+        ("backoff linear;", "8s", "9000 ms  success after 3 retries"),
+        ("", "2s", "2000 ms  success after 2 retries"),
+        (
+            "backoff linear;",
+            "2003000s",
+            "2003000000 ms  success after 2000 retries",
+        ),
+    ] {
+        fs::write(
+            &path,
+            format!(
+                r#"dim "0.6";
+system a "A";
+system b "B";
+charge: a -> b {{ op call; timeout 1s; retry 5000; {policy} }}"#
+            ),
+        )
+        .unwrap();
+        let out = dim(
+            &[
+                "simulate",
+                path.to_str().unwrap(),
+                "--relation",
+                "charge",
+                "--outage",
+                duration,
+            ],
+            0,
+        );
+        let trace = String::from_utf8(out.stdout).unwrap();
+        assert!(trace.trim_end().ends_with(expected), "{trace}");
+        if policy.is_empty() {
+            assert!(trace.contains("backoff unspecified"));
+        }
+    }
+}
+
+#[test]
+fn simulate_rejects_unknown_relations_and_invalid_durations() {
+    dim(&["simulate", REVIEW], 2);
+    dim(&["simulate", REVIEW, "--relation", "missing"], 2);
+    for value in ["-1s", "3", "2.5s", "18446744073709551615d"] {
+        dim(&["simulate", REVIEW, "--relation", "checkout", "--outage", value], 2);
+    }
 }

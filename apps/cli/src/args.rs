@@ -23,6 +23,11 @@ pub enum Command {
         paths: Vec<PathBuf>,
         mode: Mode,
     },
+    Simulate {
+        path: String,
+        relation: String,
+        outage_ms: u64,
+    },
     Init(PathBuf),
     Diff(Vec<String>),
     Render(Vec<String>, bool),
@@ -43,6 +48,7 @@ const HELP: &str = "Usage: dim <command> [options]
   dev     Serve an interactive map with live reload
   render  Export a standalone interactive HTML map
   diff    Compare models from files or Git
+  simulate  Trace a temporary outage on one interaction
   lint    Report architecture warnings
 
 Use dim <command> --help for examples or dim --version for version information.
@@ -81,6 +87,12 @@ Example: dim init shop";
 
 fn help(name: &str) -> Result<&'static str, String> {
     match name {
+        "simulate" => Ok("Usage: dim simulate <file.dim> --relation <id> [--outage <duration>]
+
+Use the relation ID from dim parse. The outage starts at zero and lasts for
+a whole number of ms, s, m, h or d. Omit --outage for a healthy baseline.
+
+Example: dim simulate main.dim --relation checkout --outage 5s"),
         "check" => Ok(CHECK),
         "parse" => Ok(PARSE),
         "fmt" => Ok(FMT),
@@ -122,6 +134,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "render" | "dev" => return Ok(Command::Render(rest.to_vec(), name == "dev")),
         _ => {}
     }
+    let mut relation = None;
+    let mut outage_ms = None;
     let mut strict = false;
     let mut args = rest.iter();
     let mut paths = Vec::new();
@@ -130,6 +144,27 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut mode = Mode::Print;
     while let Some(arg) = args.next() {
         match (name.as_str(), arg.as_str()) {
+            ("simulate", "--relation") => {
+                if relation.is_some() {
+                    return Err(invalid("duplicate --relation"));
+                }
+                relation = Some(
+                    args.next()
+                        .filter(|id| !id.is_empty() && !id.starts_with('-'))
+                        .ok_or_else(|| invalid("expected --relation <id>"))?
+                        .clone(),
+                );
+            }
+            ("simulate", "--outage") => {
+                if outage_ms.is_some() {
+                    return Err(invalid("duplicate --outage"));
+                }
+                outage_ms = Some(
+                    args.next()
+                        .and_then(|s| crate::simulate::duration_ms(s))
+                        .ok_or_else(|| invalid("expected --outage <duration> (e.g. 30s)"))?,
+                );
+            }
             ("lint", "--strict") => strict = true,
             ("check", "--sources") => sources = true,
             ("check", "-v" | "--verbose") => verbose = true,
@@ -169,6 +204,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         "init" => Ok(Command::Init(paths.pop().unwrap_or_else(|| ".".into()).into())),
         _ => {
             let path = paths.pop().ok_or_else(|| invalid("missing <file.dim>"))?;
+            if name == "simulate" {
+                return Ok(Command::Simulate {
+                    path,
+                    relation: relation.ok_or_else(|| invalid("missing --relation <id>"))?,
+                    outage_ms: outage_ms.unwrap_or(0),
+                });
+            }
             if name == "lint" {
                 return Ok(Command::Lint { path, strict });
             }
