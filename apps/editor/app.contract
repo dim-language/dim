@@ -3,12 +3,23 @@
 // and Rincian on the right for what is chosen. A narrow window shows one of Kode, Struktur and Peta at a
 // time, with Rincian as a sheet over the map.
 // data/src/lib.rs holds the open project (a folder of .dim files), reads and writes it, and compiles it
-// with the dim SDK (`crates/dim`, its `map` and `edit` modules); `dim::map::inspect` answers the side panels.
+// with the dim SDK (`packages/sdk-rust`, its `map` and `edit` modules); `dim::map::inspect` answers the side panels.
 // Colours: the platform's roles for text, lines and fills; dim's own (the map, the vermilion mark) are
 // tokens in app.forma.
 
 routes nav
   home "/"
+
+shape Cursor
+  file: string
+  start: number
+  end: number
+
+shape ResultItem
+  kind: string
+  value: string
+  label: string
+  hint: string
 
 shape Viewport
   width: number
@@ -35,6 +46,7 @@ shape MapBox
   line: number
   description: string
   summary: string
+  contents: string[]
 
 shape MapEdge
   id: string
@@ -95,6 +107,14 @@ shape Span
 shape Highlight
   text: string
   spans: Span[]
+
+shape KeyEdit
+  shortcut: string
+  replacement: string
+  start: number
+  end: number
+  anchor: number
+  head: number
 
 shape Caret
   line: number
@@ -237,8 +257,8 @@ decoration label color="light-dark(#a8380a, #ff9f6b)"
 decoration error color="light-dark(#b3261e, #ff6b5f)" background-color="light-dark(rgba(179, 38, 30, 0.12), rgba(255, 69, 58, 0.22))" text-decoration="underline"
 decoration bracket background-color="light-dark(rgba(118, 118, 128, 0.24), rgba(255, 255, 255, 0.2))"
 
-// A floating group of map controls.
-style Capsule
+// Temporary feedback for a map operation.
+style Banner
   position="absolute"
   height=36
   box-sizing="border-box"
@@ -246,7 +266,7 @@ style Capsule
   display="flex"
   flex-direction="row"
   align-items="center"
-  border-radius=10
+  border-radius=4
   background-color="float.fill"
   box-shadow="0 0 0 0.5px card.line, 0 1px 3px card.shade"
 
@@ -258,7 +278,7 @@ style IconButton
   display="flex"
   align-items="center"
   justify-content="center"
-  border-radius=6
+  border-radius=3
   color="-exact-secondary-label"
 
 // A row in the tree or in Rincian: 28 tall, its icon 16.
@@ -270,7 +290,7 @@ style Row
   flex-direction="row"
   align-items="center"
   gap=8
-  border-radius=6
+  border-radius=3
   font-size=12
   text-align="start"
 
@@ -301,6 +321,15 @@ style Fact
   gap=12
   font-size=12
 
+style Tab
+  height=34
+  padding-left=12
+  padding-right=12
+  font-size=12
+  font-weight=500
+  border-radius=0
+  flex-shrink=0
+
 style Sheet
   width="22.5rem"
   box-sizing="border-box"
@@ -308,7 +337,7 @@ style Sheet
   display="flex"
   flex-direction="column"
   gap=12
-  border-radius=14
+  border-radius=8
   background-color="-exact-background"
   box-shadow="0 0 0 0.5px card.line, 0 12px 32px card.shade"
 
@@ -316,7 +345,7 @@ style SheetButton
   height=28
   padding-left=12
   padding-right=12
-  border-radius=8
+  border-radius=4
   font-size=13
 
 component Dim
@@ -329,6 +358,10 @@ component Dim
   state draftSerial = -1
   // The left panel: "kode" or "struktur"; a narrow window also has "peta". And whether it is hidden.
   state pane = "kode" persist
+  state codeOnly = false persist
+  state pinned = false persist
+  state grid = false persist
+  state wrap = true persist
   state leftHidden = false persist
   state preferredLeftWidth = 400 persist
   state resizeStart = 0
@@ -347,7 +380,7 @@ component Dim
   state edgeTitle = ""
   state problemsOpen = false
   state aimed = ""
-  state zoom = 0.5
+  state zoom = 0.45
   // Where the map scrolls to when an element is chosen from a list: its box in the full layout.
   state ax = 0
   state ay = 0
@@ -398,10 +431,14 @@ component Dim
   resource ops = relationOps(subject, relationTo, view.rev) as shape string[] else empty()
   derive pickedOp = ops.includes(relationOp) ? relationOp : match first(ops) { case some(o) => o, case none => "" }
   derive narrow = viewport.width < 768
-  derive maxLeftWidth = max(264, min(720, viewport.width - 512))
+  derive maxLeftWidth = max(264, min(720, viewport.width - 420))
   derive leftWidth = max(264, min(preferredLeftWidth, maxLeftWidth))
   derive showLeft = narrow ? pane != "peta" : not leftHidden
-  derive showMap = not narrow or pane == "peta"
+  derive showMap = narrow ? pane == "peta" : not codeOnly
+  derive fullCode = not narrow and codeOnly
+  derive inspect = hasDetail or (pinned and not narrow)
+  derive sheet = narrow or (showLeft and viewport.width - leftWidth < 650)
+  derive activeBox = codeFocused and map.ok ? match first(map.boxes.filter(b => b.file == current and b.line == caretAt.line)) { case some(b) => b.id, case none => "" } : (about == "element" ? selected : "")
   derive struktur = pane == "struktur"
   derive codeLines = text.split("\n")
   derive marks = TextDecorations(value=hl.text, spans=hl.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)).concat(map.diags.filter(d => d.file == current).map(d => TextDecorationSpan(name=d.severity, start=d.start, end=d.end))).concat(codeFocused ? caretAt.spans.map(s => TextDecorationSpan(name=s.name, start=s.start, end=s.end)) : []))
@@ -418,6 +455,7 @@ component Dim
   derive editNote = match typed { case some(r) => r.ok ? "" : (language == "id" ? r.messageId : r.message), case none => "" }
   derive mapError = match mapped { case some(r) => hasMapError ? (language == "id" ? r.messageId : r.message) : "", case none => "" }
   derive note = match changed { case some(r) => r.ok ? "" : (language == "id" ? r.messageId : r.message), case none => "" }
+  derive connected = map.edges.filter(e => e.from == activeBox or e.to == activeBox).map(e => e.from == activeBox ? e.to : e.from)
   derive selectedNode = info.id == selected ? info.node : match first(map.boxes.filter(b => b.id == selected)) { case some(b) => b.node, case none => "" }
   derive subjectKinds = childKinds(nesting, subjectNode)
   derive deleteReach = [info.inside > 0 ? (info.inside == 1 ? t("childCountOne", count=info.inside) : t("childCountMany", count=info.inside)) : "", info.touching > 0 ? (info.touching == 1 ? t("arrowCountOne", count=info.touching) : t("arrowCountMany", count=info.touching)) : ""].filter(s => s != "").join(t("and"))
@@ -440,15 +478,39 @@ component Dim
   action caretMoved(e: InputEvent)
     selStart = e.selectionStart
     selEnd = e.selectionEnd
-  // Tab indents by two spaces (Shift-Tab still leaves the field); Esc leaves it, the caret where it was.
+  resource keyEdits = keyboard(current, text, selStart, selEnd, view.rev) as shape KeyEdit[] else empty()
   action codeKey(k: string, e: KeyboardEvent)
-    if k == "Tab" and not e.shiftKey and not e.metaKey and not e.ctrlKey and not e.altKey
-      preventDefault()
-      setRangeText("code", "  ", selStart, selEnd, "end")
-    if k == "Escape"
-      blur("code")
+    let command = e.metaKey or e.ctrlKey
+    let shortcut = e.altKey or e.isComposing ? "" : (command ? (k == "/" ? "comment" : (k == " " ? "complete" : "")) : (k == "Tab" and e.shiftKey ? "outdent" : k))
+    match first(keyEdits.filter(item => item.shortcut == shortcut))
+      case some(change)
+        preventDefault()
+        if shortcut == "F12"
+          showAt(change.replacement, change.start, change.end)
+        else
+          if change.start != change.end or change.replacement != ""
+            setRangeText("code", change.replacement, change.start, change.end, "end")
+          setSelectionRange("code", change.anchor, change.head)
+      case none
+        if k == "Escape"
+          blur("code")
+  state cursors: Cursor[] = []
+  action rememberCursor
+    cursors = cursors.filter(c => c.file != current and view.files.map(f => f.name).includes(c.file)).concat([Cursor(file=current, start=selStart, end=selEnd)])
   action openFile(name: string)
-    file = name
+    if current != name
+      let savedCursor = first(cursors.filter(c => c.file == name))
+      rememberCursor()
+      file = name
+      match savedCursor
+        case some(c)
+          selStart = c.start
+          selEnd = c.end
+          setSelectionRange("code", c.start, c.end)
+        case none
+          selStart = 0
+          selEnd = 0
+          setSelectionRange("code", 0, 0)
     scrollIntoView(`tab-${name}`, block="nearest", inline="nearest")
   action resizeLeft(w: number)
     preferredLeftWidth = max(264, min(w, maxLeftWidth))
@@ -540,14 +602,18 @@ component Dim
   action typedElementName(v: string)
     elementName = v
   action addElement
+    close("add-element")
     sendEdit("add", subject, elementKind, elementName, "")
+    elementName = ""
   action askRenameElement
     subject = info.id
     subjectName = info.name
     elementName = info.name
     showModal("rename-element")
   action renameElement
+    close("rename-element")
     sendEdit("rename", subject, elementName, "", "")
+    elementName = ""
   action askDeleteElement
     subject = info.id
     subjectName = info.name
@@ -568,6 +634,15 @@ component Dim
     hasMapError = false
   action cancelMode
     mode = ""
+  action boxKey(id: string, name: string, k: string)
+    if k == "Enter" or k == " "
+      preventDefault()
+      pressBox(id, name)
+    if k == "F2" and id == selected and hasElement
+      preventDefault()
+      askRenameElement()
+    if k == "Escape"
+      closeDetail()
   action pressBox(id: string, name: string)
     if mode == "move"
       sendEdit("move", subject, id, "", "")
@@ -586,20 +661,93 @@ component Dim
   action chooseOp(o: string)
     relationOp = o
   action addRelation
+    close("relation")
     sendEdit("relate", subject, relationTo, pickedOp, relationLabel)
+    relationLabel = ""
   action askRelabel(edge: string, label: string)
     relationEdge = edge
     relationLabel = label
     showModal("relabel")
   action relabel
+    close("relabel")
     sendEdit("relabel", relationEdge, relationLabel, "", "")
+    relationLabel = ""
   action deleteRelation(edge: string)
     sendEdit("unrelate", edge, "", "", "")
 
   // The panels.
   action showPane(p: string)
     pane = p
+  action workspace(layout: string)
+    leftHidden = layout == "peta"
+    codeOnly = layout == "kode"
+    if layout != "peta"
+      pane = "kode"
+    if layout == "kode"
+      focus("code")
+  state term = ""
+  state resultIndex = 0
+  derive needle = term.trim().toLowerCase()
+  resource matches = outline(current, text, toggled.join("\n"), needle, view.rev) as shape Outline else empty()
+  derive fileHits = view.files.filter(f => f.name.toLowerCase().includes(needle)).map(f => ResultItem(kind="file", value=f.name, label=f.name, hint=t("files")))
+  derive flowHits = map.flows.filter(f => f.name.toLowerCase().includes(needle) or f.id.toLowerCase().includes(needle)).map(f => ResultItem(kind="flow", value=f.id, label=f.name, hint=t("flow")))
+  derive commands = [ResultItem(kind="action", value="fit", label=t("fit"), hint=t("map")), ResultItem(kind="action", value="grid", label=t("grid"), hint=t("map")), ResultItem(kind="action", value="wrap", label=t("wrap"), hint=t("code")), ResultItem(kind="action", value="download", label=t("download"), hint=current)]
+  derive results = fileHits.concat(flowHits).concat(commands.filter(c => c.label.toLowerCase().includes(needle))).concat(matches.rows.filter(r => r.name.toLowerCase().includes(needle) or r.id.toLowerCase().includes(needle)).map(r => ResultItem(kind="element", value=r.id, label=r.name, hint=r.id)))
+  action quickOpen
+    term = ""
+    resultIndex = 0
+    showModal("quick")
+    focus("quick-input")
+  action quickSearch(v: string)
+    term = v
+    resultIndex = 0
+  action runResult(kind: string, value: string)
+    term = ""
+    close("quick")
+    if kind == "file"
+      leftHidden = false
+      pane = "kode"
+      openFile(value)
+      focus("code")
+    if kind == "element"
+      choose(value)
+    if kind == "flow"
+      showFlow(value)
+    if kind == "action"
+      if value == "fit" or value == "grid"
+        codeOnly = false
+        if narrow
+          pane = "peta"
+        if value == "fit"
+          fitPending = true
+        else
+          toggleGrid()
+      if value == "wrap"
+        toggleWrap()
+      if value == "download"
+        download()
+  action quickKey(k: string, e: KeyboardEvent)
+    if k == "ArrowDown" or k == "ArrowUp"
+      preventDefault()
+      let index = max(0, min(results.length - 1, resultIndex + (k == "ArrowDown" ? 1 : -1)))
+      resultIndex = index
+      scrollIntoView(`hit-${index}`, block="nearest")
+    if k == "Enter" and not e.isComposing
+      preventDefault()
+      match results.at(resultIndex)
+        case some(hit)
+          runResult(hit.kind, hit.value)
+        case none
+          resultIndex = 0
+  action togglePin
+    pinned = not pinned
+    codeOnly = false
+  action toggleGrid
+    grid = not grid
+  action toggleWrap
+    wrap = not wrap
   action toggleLeft
+    codeOnly = false
     leftHidden = not leftHidden
   action toggleRow(id: string)
     toggled = toggled.includes(id) ? toggled.filter(t => t != id) : toggled.concat([id])
@@ -609,7 +757,11 @@ component Dim
     problemsOpen = not problemsOpen
   // Show a range of a file in the code panel: an element, a flow, a relation or a problem.
   action showAt(name: string, start: number, end: number)
+    rememberCursor()
     file = name
+    selStart = start
+    selEnd = end
+    scrollIntoView(`tab-${name}`, block="nearest", inline="nearest")
     if narrow
       pane = "kode"
     else
@@ -632,6 +784,7 @@ component Dim
     pick(id)
   // From the tree or Rincian: select it and bring it into view, zooming in when it is inside something closed.
   action choose(id: string)
+    codeOnly = false
     pick(id)
     if narrow
       pane = "peta"
@@ -654,6 +807,9 @@ component Dim
     else
       choose(id)
   action showFlow(id: string)
+    codeOnly = false
+    if narrow
+      pane = "peta"
     about = "flow"
     shownFlow = id
     flow = id
@@ -670,6 +826,7 @@ component Dim
     edgeSources = sources
     edgeTitle = title
   action closeDetail
+    flow = ""
     selected = ""
     about = "element"
   action zoomed(scrollLeft: number, scrollTop: number, e: ScrollEvent)
@@ -678,7 +835,11 @@ component Dim
     zoom = min(zoom * 1.25, 3)
   action zoomOut
     zoom = max(zoom / 1.25, 0.1)
+  state fitPending = false
+  task fitAfterLayout when fitPending
+    after(16, fit)
   action fit
+    fitPending = false
     let g = measure("map-scroll")
     zoom = max(0.1, min(3, min((g.width - 32) / (map.width + 192), (g.height - 32) / (map.height + 192))))
   action zoomTo(id: string)
@@ -703,10 +864,10 @@ component Dim
       head title="dim"
       input id="download" display="none"
 
-      // The bar across the top. Over the left panel it holds the logo; over the map, where you are.
-      row height=56 flex-shrink=0 box-shadow="inset 0 -1px 0 -exact-separator"
+      // The toolbar keeps project navigation and workspace controls in reach.
+      row height=44 flex-shrink=0 box-shadow="inset 0 -1px 0 -exact-separator"
         if showLeft and not narrow
-          row width=(leftWidth + 8) flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding-left=16 padding-right=10 box-shadow="inset -1px 0 0 -exact-separator"
+          row width=(fullCode ? 144 : leftWidth + 8) flex-shrink=0 box-sizing="border-box" align-items="center" gap=8 padding-left=16 padding-right=10 box-shadow="inset -1px 0 0 -exact-separator"
             DimLogo()
             text "dim" font-size=15 font-weight=600 flex=1
             button press=toggleLeft aria-label=t("hideLeft") aria-keyshortcuts="Control+Meta+S" -exact-menu="view" appearance="none" class=IconButton testId="hide-left"
@@ -721,27 +882,38 @@ component Dim
           nav aria-label=t("location") display="flex" flex-direction="row" align-items="center" gap=6 flex=1 min-width=0 white-space="nowrap" overflow="hidden"
             text t("localProject") color="-exact-secondary-label" flex-shrink=0 testId="project-name"
             if hasFlow
-              image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-              text t("flow") color="-exact-secondary-label"
-              image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-              text flowCard.name font-weight=600 testId="crumb"
+              image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+              text t("flow") color="-exact-secondary-label" flex-shrink=0
+              image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+              text flowCard.name font-weight=600 flex-shrink=1 min-width=0 overflow="hidden" text-overflow="ellipsis" white-space="nowrap" testId="crumb"
             else
               if hasEdge
-                image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                text t("arrow") color="-exact-secondary-label"
-                image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                text edgeTitle font-weight=600 overflow="hidden" text-overflow="ellipsis" testId="crumb"
+                image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+                text t("arrow") color="-exact-secondary-label" flex-shrink=0
+                image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+                text edgeTitle font-weight=600 flex-shrink=1 min-width=0 overflow="hidden" text-overflow="ellipsis" white-space="nowrap" testId="crumb"
               else
                 if hasElement
                   for c in info.trail key=c.id
-                    image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                    button press=choose(c.id) appearance="none" color="-exact-secondary-label" flex-shrink=1 min-width=0 overflow="hidden" text-overflow="ellipsis" testId=`crumb-${c.id}`
-                      text c.name
-                  image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                  text info.name font-weight=600 flex-shrink=0 testId="crumb"
+                    image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+                    button press=choose(c.id) appearance="none" color="-exact-secondary-label" display="flex" align-items="center" flex-shrink=1 min-width=0 overflow="hidden" testId=`crumb-${c.id}`
+                      text c.name max-width="100%" overflow="hidden" text-overflow="ellipsis" white-space="nowrap"
+                  image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+                  text info.name font-weight=600 flex-shrink=1 min-width=0 overflow="hidden" text-overflow="ellipsis" white-space="nowrap" testId="crumb"
                 else
-                  image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
-                  text current font-weight=600 testId="crumb"
+                  image "symbol:forward-chevron" width=12 height=12 flex-shrink=0 color="-exact-tertiary-label" aria-hidden=true
+                  text current font-weight=600 flex-shrink=1 min-width=0 overflow="hidden" text-overflow="ellipsis" white-space="nowrap" testId="crumb"
+          if not narrow
+            button press=workspace("kode") appearance="none" class=Tab aria-pressed=(fullCode) aria-keyshortcuts="Meta+1" color=(fullCode ? "-exact-label" : "-exact-secondary-label") background-color=(fullCode ? "-exact-tertiary-fill" : "transparent") testId="workspace-kode"
+              text t("code")
+            button press=workspace("split") appearance="none" class=Tab aria-pressed=(showLeft and showMap) aria-keyshortcuts="Meta+2" color=(showLeft and showMap ? "-exact-label" : "-exact-secondary-label") background-color=(showLeft and showMap ? "-exact-tertiary-fill" : "transparent") testId="workspace-split"
+              text t("split")
+            button press=workspace("peta") appearance="none" class=Tab aria-pressed=(leftHidden) aria-keyshortcuts="Meta+3" color=(leftHidden ? "-exact-label" : "-exact-secondary-label") background-color=(leftHidden ? "-exact-tertiary-fill" : "transparent") testId="workspace-peta"
+              text t("map")
+            button press=togglePin aria-label=t("pin") title=t("pin") aria-pressed=pinned aria-keyshortcuts="Meta+Alt+I" appearance="none" class=IconButton color=(pinned ? "mark" : "-exact-secondary-label") testId="pin"
+              image "symbol:icon.sidebar" width=16 height=16 rotate="180deg"
+          button press=quickOpen appearance="none" class=IconButton aria-label=t("commands") title=t("commands") aria-keyshortcuts="Meta+Shift+P" testId="quick-open"
+            image "symbol:icon.search" width=16 height=16
           button popovertarget="language-menu" aria-label=t("language") appearance="none" class=IconButton testId="language-menu-button"
             text t("languageShort") font-size=11 font-weight=600
 
@@ -758,13 +930,13 @@ component Dim
       row flex=1 min-height=0
         // The left panel: Kode or Struktur, the notes about the project, and the problems.
         if showLeft
-          aside id="left-panel" testId="left-panel" aria-label=(struktur ? t("outline") : t("code")) display="flex" flex-direction="column" min-width=0 width=(narrow ? "100%" : leftWidth) flex-shrink=0 box-sizing="border-box"
+          aside id="left-panel" testId="left-panel" aria-label=(struktur ? t("outline") : t("code")) display="flex" flex-direction="column" min-width=0 width=(narrow or fullCode ? "100%" : leftWidth) flex-shrink=0 box-sizing="border-box"
             if not narrow
-              column flex-shrink=0 padding-top=12 padding-left=16 padding-right=16
+              column flex-shrink=0 padding-left=8 padding-right=8 box-shadow="inset 0 -1px 0 -exact-separator"
                 row role="tablist" aria-label=t("leftPanel") width="100%"
-                  button role="tab" aria-selected=(not struktur) press=showPane("kode") flex=1 testId="pane-kode"
+                  button role="tab" aria-selected=(not struktur) press=showPane("kode") appearance="none" class=Tab color=(not struktur ? "-exact-label" : "-exact-secondary-label") box-shadow=(not struktur ? "inset 0 -2px 0 mark" : "none") testId="pane-kode"
                     text t("code")
-                  button role="tab" aria-selected=struktur press=showPane("struktur") flex=1 testId="pane-struktur"
+                  button role="tab" aria-selected=struktur press=showPane("struktur") appearance="none" class=Tab color=(struktur ? "-exact-label" : "-exact-secondary-label") box-shadow=(struktur ? "inset 0 -2px 0 mark" : "none") testId="pane-struktur"
                     text t("outline")
             if view.message != "" or note != "" or editNote != "" or view.undo != ""
               column flex-shrink=0 gap=8 padding-top=12 padding-left=16 padding-right=16 font-size=12 testId="notes"
@@ -815,111 +987,124 @@ component Dim
                         text f.name font-weight=(hasFlow and shownFlow == f.id ? 600 : 400) flex=1
                         text (f.steps == 1 ? t("stepCountOne", count=f.steps) : t("stepCountMany", count=f.steps)) font-size=11 color="-exact-secondary-label"
             else
-              row flex-shrink=0 padding-top=8 padding-bottom=12 padding-left=16 padding-right=10 gap=4 align-items="center" box-shadow="inset 0 -1px 0 -exact-separator"
+              row flex-shrink=0 padding-left=4 padding-right=8 gap=4 align-items="center" box-shadow="inset 0 -1px 0 -exact-separator"
                 row role="tablist" aria-label=t("files") flex=1 min-width=0 gap=4 align-items="center" overflow-x="auto" scrollbar-width="none"
                   for f in view.files key=f.name
-                    button role="tab" aria-selected=(f.name == current) press=openFile(f.name) appearance="none" title=(f.name == view.entry ? t("entryHint") : f.used ? "" : t("unusedHint")) testId=`file-${f.name}` id=`tab-${f.name}` height=28 flex-shrink=0 padding-left=10 padding-right=10 border-radius=8 font-size=12 font-weight=(f.name == current ? 600 : 400) color=(f.name == current ? "-exact-label" : "-exact-secondary-label") background-color=(f.name == current ? "-exact-tertiary-fill" : "transparent")
+                    button role="tab" aria-selected=(f.name == current) press=openFile(f.name) appearance="none" title=(f.name == view.entry ? t("entryHint") : f.used ? "" : t("unusedHint")) testId=`file-${f.name}` id=`tab-${f.name}` class=Tab font-weight=(f.name == current ? 600 : 400) color=(f.name == current ? "-exact-label" : "-exact-secondary-label") box-shadow=(f.name == current ? "inset 0 -2px 0 -exact-label" : "none")
                       row align-items="center" gap=6
                         if f.name == view.entry
-                          box width=6 height=6 border-radius=3 background-color="mark" aria-label=t("entryFile") testId=`entry-${f.name}`
+                          box width=5 height=5 background-color="mark" aria-label=t("entryFile") testId=`entry-${f.name}`
                         if f.used
                           text f.name white-space="nowrap"
                         else
                           text f.name white-space="nowrap" text-decoration="line-through" testId=`unused-${f.name}`
+                button press=toggleWrap aria-label=t("wrap") title=t("wrap") aria-pressed=wrap appearance="none" class=IconButton color=(wrap ? "-exact-label" : "-exact-tertiary-label") testId="wrap"
+                  text "↩" font-size=15
                 button press=addFile aria-label=t("newFile") appearance="none" class=IconButton testId="file-new"
                   image "symbol:add" width=16 height=16
                 button popovertarget="file-menu" aria-label=t("fileActions") appearance="none" class=IconButton testId="file-menu"
                   image "symbol:ellipsis" width=16 height=16
               // The hidden rows reserve space for soft wraps and align the gutter with the editable text.
-              scroll flex=1 min-height=0 overflow-x="hidden" testId="code-scroll"
-                column position="relative" width="100%" min-width=0 padding-top=8 padding-bottom=28 font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px"
+              scroll flex=1 min-height=0 overflow-x="auto" testId="code-scroll"
+                column position="relative" width=(wrap ? "100%" : "max-content") min-width="100%" padding-top=8 padding-bottom=28 font-family="ui-monospace, Menlo, monospace" font-size=13 line-height="21px"
                   for i in range(codeLines.length) key=i
-                    row align-items="flex-start" min-width=0 min-height=20 padding-right=12 aria-hidden=true background-color=(i + 1 == curLine ? "code.line" : "transparent") testId=(i + 1 == curLine ? "current-line" : `code-row-${i + 1}`)
+                    row align-items="flex-start" min-width=0 min-height=21 padding-right=12 aria-hidden=true background-color=(i + 1 == curLine ? "code.line" : "transparent") testId=(i + 1 == curLine ? "current-line" : `code-row-${i + 1}`)
                       text `${i + 1}` width=40 flex-shrink=0 text-align="right" color=(i + 1 == curLine ? "-exact-label" : "-exact-tertiary-label")
-                      text (match codeLines.at(i) { case some(line) => line, case none => "" }) margin-left=8 flex=1 min-width=0 opacity=0 white-space="pre-wrap" overflow-wrap="anywhere"
-                  textarea id="code" testId="code" value=text input=edit selectionchange=caretMoved key=codeKey focus=codeFocus blur=codeBlur decorations=marks aria-label=t("code") spellcheck=false autocorrect=false autocapitalize="off" appearance="none" outline="none" position="absolute" left=48 top=8 width="calc(100% - 60px)" height="calc(100% - 16px)" min-width=0 border="none" padding=0 background-color="transparent" font-family="ui-monospace, Menlo, monospace" font-size=12 line-height="20px" white-space="pre-wrap" overflow-wrap="anywhere" overflow="hidden"
+                      text (match codeLines.at(i) { case some(line) => line, case none => "" }) margin-left=8 flex=1 min-width=0 opacity=0 white-space=(wrap ? "pre-wrap" : "pre") overflow-wrap=(wrap ? "break-word" : "normal")
+                  textarea id="code" testId="code" value=text input=edit selectionchange=caretMoved key=codeKey focus=codeFocus blur=codeBlur decorations=marks aria-label=t("code") spellcheck=false autocorrect=false autocapitalize="off" appearance="none" outline="none" position="absolute" left=48 top=8 width="calc(100% - 60px)" height="calc(100% - 16px)" min-width=0 border="none" padding=0 background-color="transparent" font-family="ui-monospace, Menlo, monospace" font-size=13 line-height="21px" white-space=(wrap ? "pre-wrap" : "pre") overflow-wrap=(wrap ? "break-word" : "normal") overflow="hidden"
 
             if problemsOpen and map.diags.length > 0
               scroll max-height=240 flex-shrink=0 box-shadow="inset 0 1px 0 -exact-separator" testId="problems"
                 column padding-top=4 padding-bottom=4 padding-left=8 padding-right=8
                   for d in map.diags key=`${d.file}:${d.start}:${d.code}`
-                    button press=showAt(d.file, d.start, d.end) appearance="none" display="flex" flex-direction="row" align-items="flex-start" gap=8 padding=8 border-radius=6 text-align="start" font-size=12 testId=`problem-${d.file}-${d.line}`
+                    button press=showAt(d.file, d.start, d.end) appearance="none" display="flex" flex-direction="row" align-items="flex-start" gap=8 padding=8 border-radius=3 text-align="start" font-size=12 testId=`problem-${d.file}-${d.line}`
                       image "symbol:icon.error" width=16 height=16 flex-shrink=0 color="-exact-system-red" aria-label=t("error")
                       column gap=2 flex=1 min-width=0
                         text (language == "id" ? d.messageId : d.message) lang=language
                         text t("lineInFile", file=d.file, line=d.line) font-size=11 color="-exact-secondary-label"
-            button press=toggleProblems aria-expanded=problemsOpen appearance="none" height=36 flex-shrink=0 box-sizing="border-box" display="flex" flex-direction="row" align-items="center" gap=8 padding-left=16 padding-right=16 font-size=12 color="-exact-secondary-label" text-align="start" box-shadow="inset 0 1px 0 -exact-separator" testId="status-button"
+            button press=toggleProblems aria-expanded=problemsOpen appearance="none" height=30 flex-shrink=0 box-sizing="border-box" display="flex" flex-direction="row" align-items="center" gap=8 padding-left=16 padding-right=16 font-size=12 color="-exact-secondary-label" text-align="start" box-shadow="inset 0 1px 0 -exact-separator" testId="status-button"
               if map.diags.length == 0
-                image "symbol:icon.ok" width=16 height=16 color="-exact-system-green" aria-hidden=true
-                text t("noProblems") testId="status"
+                image "symbol:icon.ok" width=16 height=16 color="-exact-secondary-label" aria-hidden=true
+                text t("noProblems") flex=1 testId="status"
+                if not struktur
+                  if curLine > 0
+                    text t("lineNo", line=curLine) font-variant-numeric="tabular-nums"
               else
                 image "symbol:icon.error" width=16 height=16 color="-exact-system-red" aria-hidden=true
                 text problems flex=1 testId="status"
                 image (problemsOpen ? "symbol:icon.open" : "symbol:icon.up") width=10 height=10 color="-exact-tertiary-label" aria-hidden=true
 
-          if not narrow
+          if not narrow and not fullCode
             box role="separator" aria-label=t("leftPanelWidth") aria-orientation="vertical" aria-controls="left-panel" aria-valuemin=264 aria-valuemax=maxLeftWidth aria-valuenow=leftWidth tabindex=0 width=8 flex-shrink=0 cursor="col-resize" touch-action="none" pointerdown=startResize pointermove=moveResize pointerup=endResize key=resizeKey testId="resize-left"
               box width=1 height="100%" margin-left=3 background-color=(resizing ? "mark" : "-exact-separator") pointer-events="none"
         // The map, and Rincian beside it (on a narrow window, a sheet over it).
         row flex=1 min-width=0 display=(showMap ? "flex" : "none") position="relative"
-          box flex=1 min-width=0 position="relative" overflow="hidden" background-color="canvas.ground"
-            scroll id="map-scroll" testId="map-scroll" width="100%" height="100%" -exact-min-zoom=0.1 -exact-max-zoom=3 scrollZoom=zoom scroll=zoomed
+          column flex=1 min-width=0 position="relative" overflow="hidden" background-color="canvas.ground"
+            row role="group" aria-label=t("history") height=34 flex-shrink=0 align-items="center" padding-left=8 padding-right=8 background-color="-exact-background" box-shadow="inset 0 -1px 0 -exact-separator"
+              button press=undoLast aria-label=(view.undoLabel != "" ? t("undoChange", change=view.undoLabel) : t("undo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Z") disabled=(view.undoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-undo"
+                image "symbol:icon.undo" width=16 height=16
+              button press=redoLast aria-label=(view.redoLabel != "" ? t("redoChange", change=view.redoLabel) : t("redo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Shift+Z") disabled=(view.redoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-redo"
+                image "symbol:icon.redo" width=16 height=16
+              box width=1 height=16 margin-left=6 margin-right=6 background-color="-exact-separator"
+              button press=askAdd("", "", "") appearance="none" height=28 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=3 font-size=13 font-weight=500 testId="add-element"
+                image "symbol:add" width=16 height=16 aria-hidden=true
+                text t("element")
+              if errors > 0
+                text t("lastValid") margin-left="auto" font-size=11 color="-exact-system-red" testId="last-valid"
+            scroll id="map-scroll" testId="map-scroll" width="100%" flex=1 min-height=0 -exact-min-zoom=0.1 -exact-max-zoom=3 scrollZoom=zoom scroll=zoomed
               box position="relative" width=(map.width + 192) height=(map.height + 192)
                 svg position="absolute" left=0 top=0 width="100%" height="100%" pointer-events="none" aria-hidden="true"
                   defs
                     pattern id="dots" width=(16 / zoom) height=(16 / zoom) patternUnits="userSpaceOnUse"
                       circle cx=(8 / zoom) cy=(8 / zoom) r=(1 / zoom) fill="canvas.dot"
-                  rect width="100%" height="100%" fill="url(#dots)"
+                  rect width="100%" height="100%" fill=(grid ? "url(#dots)" : "none")
                 box id="anchor" position="absolute" left=(ax + 96) top=(ay + 96) width=aw height=ah aria-hidden="true"
                 for b in map.boxes key=b.id
                   if b.kind == "region" or b.kind == "card"
-                    box id=`box-${b.id}` position="absolute" left=(b.x + 96) top=(b.y + 96) width=b.w height=b.h box-sizing="border-box" border-width=k border-style=(b.external ? "dotted" : "dashed") border-color="region.line" border-radius=(16 * k) background-color=(b.kind == "card" ? "card.body" : "region.fill") box-shadow=(b.id == selected and about == "element" ? `0 0 0 ${2 * k}px mark` : "none") press=pressBox(b.id, b.name) dblclick=zoomTo(b.id) contextmenu=aim(b.id) contextPopover="box-menu" testId=`box-${b.id}`
-                      row position="absolute" left=(15 * k) right=(15 * k) top=(5 * k) height=(20 * k) align-items="center" gap=(6 * k) font-size=(12 * k) white-space="nowrap" overflow="hidden"
+                    box id=`box-${b.id}` position="absolute" left=(b.x + 96) top=(b.y + 96) width=b.w height=b.h box-sizing="border-box" border-width=k border-style=(b.external ? "dashed" : "solid") border-color="region.line" border-radius=(2 * k) background-color=(b.kind == "card" ? "card.body" : "region.fill") box-shadow=(b.id == activeBox ? `0 0 0 ${2 * k}px mark` : "none") role="button" tabindex=0 aria-label=b.name title=b.name key=boxKey(b.id, b.name) press=pressBox(b.id, b.name) dblclick=zoomTo(b.id) contextmenu=aim(b.id) contextPopover="box-menu" testId=`box-${b.id}`
+                      row position="absolute" left=(15 * k) right=(15 * k) top=(min(5 * k, 10)) height=(min(20 * k, 48)) align-items="center" gap=(6 * k) font-size=(min(12 * k, 40)) white-space="nowrap" overflow="hidden"
                         image `symbol:icon.${b.mark != "" ? b.mark : b.icon}` width=(12 * k) height=(12 * k) flex-shrink=0 color="-exact-secondary-label" aria-hidden=true
                         text b.name font-weight=600 flex-shrink=0
                         text b.kindLabel font-size=(11 * k) color="-exact-secondary-label" overflow="hidden" text-overflow="ellipsis"
                 svg position="absolute" left=96 top=96 width=map.width height=map.height viewBox=`0 0 ${map.width} ${map.height}` overflow="visible" pointer-events="none" aria-hidden="true"
                   for e in map.edges key=e.id
-                    path d=e.d fill="none" stroke=(e.inFlow ? "mark" : "edge.line") stroke-width=(e.inFlow ? 2 : 1.5) stroke-dasharray=(e.structural ? "4 3" : "none") vector-effect="non-scaling-stroke"
-                    path d=e.head fill=(e.inFlow ? "mark" : "edge.line")
+                    path d=e.d fill="none" stroke=((e.inFlow or e.from == activeBox or e.to == activeBox) ? "mark" : "edge.line") stroke-width=((e.inFlow or e.from == activeBox or e.to == activeBox) ? 2 : 1.5) stroke-dasharray=(e.structural ? "4 3" : "none") vector-effect="non-scaling-stroke"
+                    path d=e.head fill=((e.inFlow or e.from == activeBox or e.to == activeBox) ? "mark" : "edge.line")
                 for b in map.boxes key=b.id
                   if b.kind == "place"
-                    if b.h * zoom < 40 or b.w * zoom < 112
-                      row id=`box-${b.id}` position="absolute" left=(b.x + 96) top=(b.y + 96) height=(max(b.h, 20 * k)) box-sizing="border-box" align-items="center" gap=(4 * k) padding-left=(8 * k) padding-right=(8 * k) border-radius=(8 * k) background-color=`tone.${b.tone}` border-width=(b.external ? k : 0) border-style="dashed" border-color="region.line" white-space="nowrap" box-shadow=(b.id == selected and about == "element" ? `0 0 0 ${2 * k}px mark` : `0 0 0 ${0.5 * k}px card.line`) press=pressBox(b.id, b.name) dblclick=zoomTo(b.id) contextmenu=aim(b.id) contextPopover="box-menu" testId=`box-${b.id}`
-                        text b.name font-size=(11 * k) font-weight=600
+                    if b.h * zoom < 40 or b.w * zoom < 104
+                      row id=`box-${b.id}` position="absolute" left=(b.x + 96) top=(b.y + 96) width=b.w height=(max(b.h, 20 * k)) overflow="hidden" box-sizing="border-box" align-items="center" gap=(4 * k) padding-left=(8 * k) padding-right=(8 * k) border-radius=(2 * k) background-color=`tone.${b.tone}` border-width=(b.external ? k : 0) border-style="dashed" border-color="region.line" white-space="nowrap" box-shadow=(b.id == activeBox ? `0 0 0 ${2 * k}px mark` : (connected.includes(b.id) ? `0 0 0 ${1.5 * k}px mark.soft` : `0 0 0 ${0.5 * k}px card.line`)) role="button" tabindex=0 aria-label=b.name title=b.name key=boxKey(b.id, b.name) press=pressBox(b.id, b.name) dblclick=zoomTo(b.id) contextmenu=aim(b.id) contextPopover="box-menu" testId=`box-${b.id}`
+                        text b.name font-size=(11 * k) font-weight=600 min-width=0 overflow="hidden" text-overflow="ellipsis" title=b.name
                     else
-                      column id=`box-${b.id}` position="absolute" left=(b.x + 96) top=(b.y + 96) width=b.w height=b.h box-sizing="border-box" padding=(4 * k) border-radius=(12 * k) background-color=`tone.${b.tone}` border-width=(b.external ? k : 0) border-style="dashed" border-color="region.line" overflow="hidden" box-shadow=(b.id == selected and about == "element" ? `0 0 0 ${2 * k}px mark` : `0 0 0 ${0.5 * k}px card.line, 0 ${k}px ${2 * k}px card.shade`) press=pressBox(b.id, b.name) dblclick=zoomTo(b.id) contextmenu=aim(b.id) contextPopover="box-menu" testId=`box-${b.id}`
+                      column id=`box-${b.id}` position="absolute" left=(b.x + 96) top=(b.y + 96) width=b.w height=b.h box-sizing="border-box" padding=(3 * k) border-radius=(2 * k) background-color=`tone.${b.tone}` border-width=(b.external ? k : 0) border-style="dashed" border-color="region.line" overflow="hidden" box-shadow=(b.id == activeBox ? `0 0 0 ${2 * k}px mark` : (connected.includes(b.id) ? `0 0 0 ${1.5 * k}px mark.soft` : `0 0 0 ${k}px card.line`)) role="button" tabindex=0 aria-label=b.name title=b.name key=boxKey(b.id, b.name) press=pressBox(b.id, b.name) dblclick=zoomTo(b.id) contextmenu=aim(b.id) contextPopover="box-menu" testId=`box-${b.id}`
                         if b.h * zoom >= 64
                           row height=(20 * k) flex-shrink=0 align-items="center" gap=(6 * k) padding-left=(10 * k) padding-right=(10 * k) font-size=(11 * k) color="-exact-secondary-label"
                             image `symbol:icon.${b.mark != "" ? b.mark : b.icon}` width=(12 * k) height=(12 * k) flex-shrink=0 aria-hidden=true
                             text b.kindLabel white-space="nowrap"
                             text b.detail margin-left="auto" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                        column flex=1 min-height=0 justify-content="center" padding-left=(10 * k) padding-right=(10 * k) border-radius=(8 * k) background-color="card.body" box-shadow=`0 0 0 ${0.5 * k}px card.line`
-                          text b.name font-size=(13 * k) font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                          if b.summary != "" and b.h * zoom >= 48
-                            text b.summary font-size=(12 * k) color="-exact-secondary-label" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                        column flex=1 min-height=0 gap=(4 * k) padding-top=(b.h * zoom >= 100 ? 8 * k : 0) justify-content=(b.h * zoom >= 100 ? "flex-start" : "center") padding-left=(10 * k) padding-right=(10 * k)
+                          text b.name font-size=(14 * k) font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                          if b.summary != "" and b.h * zoom >= 54
+                            text b.summary font-size=(12 * k) color="-exact-secondary-label" max-height=(b.h * zoom >= 150 ? 48 * k : 16 * k) white-space=(b.h * zoom >= 150 ? "normal" : "nowrap") overflow="hidden" text-overflow="ellipsis" title=b.summary
+                          if b.contents.length > 0
+                            column gap=(6 * k) margin-top=(8 * k) padding-top=(10 * k) box-shadow=`inset 0 ${k}px 0 card.line` testId=`contents-${b.id}`
+                              for j in range(b.contents.length) key=j
+                                row align-items="center" gap=(6 * k) min-width=0
+                                  image "symbol:icon.closed" width=(9 * k) height=(9 * k) color="-exact-secondary-label" aria-hidden=true
+                                  text (match b.contents.at(j) { case some(name) => name, case none => "" }) font-size=(11 * k) white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                   if b.kind == "member"
                     row position="absolute" left=(b.x + 96) top=(b.y + 96) width=b.w height=b.h align-items="center" padding-left=(12 * k) font-family="ui-monospace, Menlo, monospace" font-size=(11 * k) white-space="nowrap" overflow="hidden" testId=`box-${b.id}`
                       text b.detail != "" ? `${b.name}: ${b.detail}` : b.name
                 for e in map.edges key=e.id
                   if e.label != "" or e.step != ""
-                    button press=showEdge(e.sources, `${e.fromName} → ${e.toName}`) aria-label=t("arrowBetween", from=e.fromName, to=e.toName) appearance="none" position="absolute" left=(e.lx + 96) top=(e.ly + 96) translate="-50% -50%" height=(20 * k) box-sizing="border-box" display="flex" flex-direction="row" padding-left=(e.step != "" ? 2 * k : 8 * k) padding-right=(8 * k) align-items="center" gap=(6 * k) border-radius=(10 * k) background-color="float.fill" font-size=(11 * k) white-space="nowrap" box-shadow=(e.inFlow ? `0 0 0 ${k}px mark.soft` : `0 0 0 ${0.5 * k}px card.line`) color=(e.inFlow ? "-exact-label" : "-exact-secondary-label") testId=`edge-${e.id}`
+                    button title=e.label press=showEdge(e.sources, `${e.fromName} → ${e.toName}`) aria-label=t("arrowBetween", from=e.fromName, to=e.toName) appearance="none" position="absolute" left=(e.lx + 96) top=(e.ly + 96) translate="-50% -50%" height=(20 * k) box-sizing="border-box" display="flex" flex-direction="row" padding-left=(e.step != "" or zoom < 0.6 ? 2 * k : 8 * k) padding-right=(zoom < 0.6 ? 2 * k : 8 * k) align-items="center" gap=(6 * k) border-radius=(2 * k) background-color="float.fill" font-size=(11 * k) white-space="nowrap" box-shadow=((e.inFlow or e.from == activeBox or e.to == activeBox) ? `0 0 0 ${k}px mark.soft` : "none") color=((e.inFlow or e.from == activeBox or e.to == activeBox) ? "-exact-label" : "-exact-secondary-label") testId=`edge-${e.id}`
                       if e.step != ""
-                        text e.step min-width=(16 * k) height=(16 * k) border-radius=(8 * k) background-color="mark" color="ink.on-mark" font-size=(10 * k) font-weight=600 text-align="center" line-height=`${16 * k}px`
+                        text e.step min-width=(16 * k) height=(16 * k) border-radius=(2 * k) background-color="mark" color="ink.on-mark" font-size=(10 * k) font-weight=600 text-align="center" line-height=`${16 * k}px`
                       if e.label != ""
-                        text e.label
+                        text (zoom < 0.6 and e.sources.includes("\n") ? `×${e.sources.split("\n").length}` : e.label)
 
-            row class=Capsule role="group" aria-label=t("history") left=16 top=8
-              button press=undoLast aria-label=(view.undoLabel != "" ? t("undoChange", change=view.undoLabel) : t("undo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Z") disabled=(view.undoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-undo"
-                image "symbol:icon.undo" width=16 height=16
-              button press=redoLast aria-label=(view.redoLabel != "" ? t("redoChange", change=view.redoLabel) : t("redo")) aria-keyshortcuts=(codeFocused ? "" : "Meta+Shift+Z") disabled=(view.redoLabel == "") appearance="none" class=IconButton color="-exact-label" testId="map-redo"
-                image "symbol:icon.redo" width=16 height=16
-            row class=Capsule right=16 top=8
-              button press=askAdd("", "", "") appearance="none" height=28 display="flex" flex-direction="row" align-items="center" gap=6 padding-left=8 padding-right=10 border-radius=6 font-size=13 font-weight=500 testId="add-element"
-                image "symbol:add" width=16 height=16 aria-hidden=true
-                text t("element")
             if mode != "" or mapError != ""
-              row class=Capsule left="50%" top=8 translate="-50% 0" gap=8 padding-left=12 max-width="60%" testId="map-banner"
+              row class=Banner left="50%" top=42 translate="-50% 0" gap=8 padding-left=12 max-width="96%" testId="map-banner"
                 if mode != ""
                   text (mode == "move" ? t("movePrompt", name=subjectName) : t("arrowPrompt", name=subjectName)) font-size=12 white-space="nowrap" overflow="hidden" text-overflow="ellipsis" testId="mode-text"
                   button press=cancelMode aria-keyshortcuts="Escape" testId="mode-cancel"
@@ -929,7 +1114,10 @@ component Dim
                   text mapError font-size=12 overflow="hidden" text-overflow="ellipsis" testId="map-error"
                   button press=closeMapError aria-label=t("close") appearance="none" class=IconButton testId="map-error-close"
                     image "symbol:close" width=14 height=14
-            row class=Capsule role="group" aria-label=t("zoom") left="50%" bottom=16 translate="-50% 0"
+            row role="group" aria-label=t("zoom") height=30 flex-shrink=0 align-items="center" padding-left=8 padding-right=8 background-color="-exact-background" box-shadow="inset 0 1px 0 -exact-separator"
+              button press=toggleGrid aria-pressed=grid appearance="none" font-size=12 color=(grid ? "mark" : "-exact-secondary-label") testId="grid"
+                text t("grid")
+              box flex=1
               button press=zoomOut aria-label=t("zoomOut") appearance="none" class=IconButton color="-exact-label" testId="zoom-out"
                 image "symbol:minus" width=16 height=16
               text `${round(zoom * 100)}%` min-width="3.25rem" text-align="center" font-size=12 font-variant-numeric="tabular-nums" testId="zoom-level"
@@ -941,8 +1129,8 @@ component Dim
               text map.levelLabel font-size=12 color="-exact-secondary-label" padding-left=4 padding-right=8 white-space="nowrap" testId="level"
 
           // Rincian: the chosen element, flow or arrow. Beside the map, or a sheet over a narrow one.
-          if not narrow or hasDetail
-            aside aria-label=t("details") display="flex" flex-direction="column" box-sizing="border-box" width=(narrow ? "auto" : 304) flex-shrink=0 position=(narrow ? "absolute" : "relative") left=(narrow ? 0 : "auto") right=(narrow ? 0 : "auto") bottom=(narrow ? 0 : "auto") max-height=(narrow ? "55%" : "none") background-color="-exact-background" border-top-left-radius=(narrow ? 14 : 0) border-top-right-radius=(narrow ? 14 : 0) box-shadow=(narrow ? "0 0 0 0.5px card.line, 0 -8px 24px card.shade" : "inset 1px 0 0 -exact-separator") testId=(narrow ? "detail-sheet" : "detail")
+          if inspect
+            aside aria-label=t("details") display="flex" flex-direction="column" box-sizing="border-box" width=(sheet ? "auto" : 272) flex-shrink=0 position=(sheet ? "absolute" : "relative") left=(sheet ? 0 : "auto") right=(sheet ? 0 : "auto") bottom=(sheet ? 0 : "auto") max-height=(sheet ? "55%" : "none") background-color="-exact-background" border-top-left-radius=(sheet ? 6 : 0) border-top-right-radius=(sheet ? 6 : 0) box-shadow=(sheet ? "0 0 0 0.5px card.line, 0 -8px 24px card.shade" : "inset 1px 0 0 -exact-separator") testId=(narrow ? "detail-sheet" : "detail")
               scroll flex=1 min-height=0
                 column
                   if hasElement
@@ -952,9 +1140,8 @@ component Dim
                         text info.name role="heading" aria-level=2 font-size=15 font-weight=600 flex=1 min-width=0 overflow="hidden" text-overflow="ellipsis" testId="detail-name"
                         button popovertarget="box-menu" aria-label=t("elementActions", name=info.name) appearance="none" class=IconButton testId="detail-more"
                           image "symbol:ellipsis" width=16 height=16
-                        if narrow
-                          button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
-                            image "symbol:close" width=14 height=14
+                        button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
+                          image "symbol:close" width=14 height=14
                       column margin-top=8
                         row class=Fact
                           text t("identifier") color="-exact-secondary-label"
@@ -965,7 +1152,7 @@ component Dim
                         if info.tech != ""
                           row class=Fact
                             text t("technology") color="-exact-secondary-label"
-                            text info.tech height=20 display="flex" align-items="center" padding-left=8 padding-right=8 border-radius=6 background-color="-exact-tertiary-fill" font-size=11 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                            text info.tech height=20 display="flex" align-items="center" padding-left=8 padding-right=8 border-radius=3 background-color="-exact-tertiary-fill" font-size=11 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                         row class=Fact
                           text t("definedIn") color="-exact-secondary-label"
                           button press=showAt(info.place.file, info.place.start, info.place.end) appearance="none" color="LinkText" font-size=12 testId="detail-place"
@@ -990,10 +1177,11 @@ component Dim
                           text `${info.children.length}` font-size=12 color="-exact-secondary-label"
                         column margin-top=4
                           for c in info.children key=c.id
-                            button press=choose(c.id) appearance="none" class=Row testId=`child-${c.id}`
+                            button press=choose(c.id) appearance="none" class=Row height=40 testId=`child-${c.id}`
                               image `symbol:icon.${c.icon}` width=16 height=16 color="-exact-secondary-label" aria-hidden=true
-                              text c.name flex=1 min-width=0 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
-                              text c.summary color="-exact-secondary-label"
+                              column flex=1 min-width=0 gap=2
+                                text c.name white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                                text c.summary color="-exact-secondary-label" font-size=11 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
                               image "symbol:forward-chevron" width=12 height=12 color="-exact-tertiary-label" aria-hidden=true
                     if info.links.length > 0
                       column class=Section
@@ -1024,9 +1212,8 @@ component Dim
                         row class=SectionTitle gap=8
                           image "symbol:icon.flow" width=16 height=16 color="-exact-secondary-label" aria-hidden=true
                           text flowCard.name role="heading" aria-level=2 font-size=15 font-weight=600 flex=1 testId="flow-name"
-                          if narrow
-                            button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
-                              image "symbol:close" width=14 height=14
+                          button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
+                            image "symbol:close" width=14 height=14
                         column margin-top=8
                           row class=Fact
                             text t("identifier") color="-exact-secondary-label"
@@ -1063,9 +1250,8 @@ component Dim
                         column class=Section
                           row class=SectionTitle gap=8
                             text edgeTitle role="heading" aria-level=2 font-size=15 font-weight=600 flex=1 testId="edge-name"
-                            if narrow
-                              button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
-                                image "symbol:close" width=14 height=14
+                            button press=closeDetail aria-label=t("closeDetails") appearance="none" class=IconButton testId="detail-close"
+                              image "symbol:close" width=14 height=14
                           text (arrow.relations.length == 1 ? t("oneRelation") : t("multipleRelations", count=arrow.relations.length)) font-size=12 color="-exact-secondary-label"
                         column class=Section
                           row class=SectionTitle
@@ -1136,6 +1322,24 @@ component Dim
         button role="menuitemradio" aria-checked=(language == "id") press=chooseLanguage("id") popovertarget="language-menu" popovertargetaction="hide" testId="language-id"
           text "Bahasa Indonesia" lang="id"
 
+      dialog id="quick" aria-label=t("commands") class=Sheet width="32rem" max-width="94%" padding=12 gap=8
+        row align-items="center" gap=8
+          image "symbol:icon.search" width=16 height=16 color="-exact-secondary-label"
+          input id="quick-input" testId="quick-input" value=term input=quickSearch key=quickKey aria-label=t("findAll") placeholder=t("findAll") spellcheck=false autocorrect=false autocapitalize="off" flex=1 min-width=0 border="none" outline="none" font-size=14
+          button commandfor="quick" command="close" aria-label=t("close") appearance="none" class=IconButton testId="quick-close"
+            image "symbol:close" width=14 height=14
+        scroll max-height=320
+          column
+            if results.length == 0
+              text t("noResults") padding=12 color="-exact-secondary-label"
+            for i in range(results.length) key=i
+              match results.at(i)
+                case some(hit)
+                  button id=`hit-${i}` testId=`hit-${hit.kind}-${hit.value}` press=runResult(hit.kind, hit.value) appearance="none" class=Row height=32 padding-left=10 padding-right=10 background-color=(i == resultIndex ? "-exact-tertiary-fill" : "transparent")
+                    text hit.label flex=1 min-width=0 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                    text hit.hint color="-exact-secondary-label" font-size=11 max-width="50%" white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                case none
+                  box height=0
       dialog id="rename" aria-label=t("renameFile") class=Sheet
         text t("renameFile") font-size=15 font-weight=600
         input id="rename-input" value=newName input=typedName aria-label=t("fileName") spellcheck=false autocorrect=false autocapitalize="off" testId="rename-input"
@@ -1167,7 +1371,7 @@ component Dim
         row gap=8 justify-content="flex-end"
           button commandfor="add-element" command="close" class=SheetButton testId="add-cancel"
             text t("cancel")
-          button press=addElement disabled=(elementName == "" or elementKind == "") commandfor="add-element" command="close" class=SheetButton testId="add-ok"
+          button press=addElement disabled=(elementName == "" or elementKind == "") class=SheetButton testId="add-ok"
             text t("add")
 
       dialog id="rename-element" aria-label=t("renameElement") class=Sheet
@@ -1177,7 +1381,7 @@ component Dim
         row gap=8 justify-content="flex-end"
           button commandfor="rename-element" command="close" class=SheetButton testId="rename-element-cancel"
             text t("cancel")
-          button press=renameElement disabled=(elementName == "") commandfor="rename-element" command="close" class=SheetButton testId="rename-element-ok"
+          button press=renameElement disabled=(elementName == "") class=SheetButton testId="rename-element-ok"
             text t("rename")
 
       dialog id="delete-element" role="alertdialog" aria-label=t("confirmDelete", name=subjectName) class=Sheet
@@ -1200,7 +1404,7 @@ component Dim
         row gap=8 justify-content="flex-end"
           button commandfor="relation" command="close" class=SheetButton testId="relation-cancel"
             text t("cancel")
-          button press=addRelation disabled=(pickedOp == "") commandfor="relation" command="close" class=SheetButton testId="relation-ok"
+          button press=addRelation disabled=(pickedOp == "") class=SheetButton testId="relation-ok"
             text t("addArrow")
 
       dialog id="relabel" aria-label=t("editArrowLabel") class=Sheet
@@ -1209,7 +1413,7 @@ component Dim
         row gap=8 justify-content="flex-end"
           button commandfor="relabel" command="close" class=SheetButton testId="relabel-cancel"
             text t("cancel")
-          button press=relabel commandfor="relabel" command="close" class=SheetButton testId="relabel-ok"
+          button press=relabel class=SheetButton testId="relabel-ok"
             text t("save")
 
 component DimLogo

@@ -1,0 +1,11 @@
+$schema: '../../.moon/cache/schemas/project.json'
+language: 'rust'
+layer: 'library'
+stack: 'backend'
+dependsOn:
+  - 'dim-sdk'
+tasks:
+  test:
+    inputs:
+      - '/apps/docs/examples/**/*'
+      - '/apps/docs/src/content/docs/**/*'

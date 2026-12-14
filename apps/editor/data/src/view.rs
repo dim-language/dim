@@ -13,7 +13,7 @@ use dim::diag::Severity;
 use dim::i18n::Lang;
 use dim::load::MemLoader;
 use dim::map::text::{self, child_summary, kind_name};
-use dim::map::{project_map, scene_boxes, BoxKind, Tree, ZoomLayout};
+use dim::map::{BoxKind, Tree, ZoomLayout, project_map_at_zoom, scene_boxes};
 use dim::vocab;
 
 pub struct ViewBox {
@@ -46,6 +46,7 @@ pub struct ViewBox {
     pub description: String,
     /// The line under a closed box's name: its description, else what it holds.
     pub summary: String,
+    pub contents: Vec<String>,
 }
 
 pub struct ViewEdge {
@@ -283,7 +284,7 @@ pub fn render(
     let tree = Tree::new(model);
     let lang = Lang::parse(language);
     let open = camera.expanded(&tree, zoom, prev);
-    let projection = project_map(&tree, camera.project(&tree, &open), &open, Some(flow));
+    let projection = project_map_at_zoom(&tree, camera.project(&tree, &open), &open, Some(flow), zoom);
     let mut boxes = Vec::new();
     let mut deepest = 1;
     let sources: HashMap<_, _> = out
@@ -348,6 +349,18 @@ pub fn render(
             line,
             description,
             summary,
+            contents: if kind == "place" && scene.rect.w * zoom >= 104. {
+                // Leave space for the title and up to three lines of description.
+                let capacity = ((scene.rect.h * zoom - 126.) / 20.).clamp(0., 12.) as usize;
+                tree.children(Some(owner))
+                    .iter()
+                    .filter_map(|id| tree.node(id))
+                    .take(capacity)
+                    .map(|child| child.name().to_owned())
+                    .collect()
+            } else {
+                Vec::new()
+            },
         });
     }
 
@@ -464,7 +477,7 @@ fn is_relation_id(after: &str) -> bool {
 }
 
 /// Colour runs for the code field, using the same categories as the docs' grammar
-/// (`docs/src/code/dim.tmLanguage.json`).
+/// (`apps/docs/src/code/dim.tmLanguage.json`).
 pub fn highlight(text: &str) -> Vec<Span16> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let mut u16_at = Vec::with_capacity(chars.len() + 1);
@@ -751,7 +764,9 @@ mod tests {
 
     #[test]
     fn relation_ids_types_and_flow_words_are_coloured() {
-        let got = spans("saveOrder: api -> db { op write; } record order \"Order\" { field id: uuid[]; } flow f \"F\" { step saveOrder; }");
+        let got = spans(
+            "saveOrder: api -> db { op write; } record order \"Order\" { field id: uuid[]; } flow f \"F\" { step saveOrder; }",
+        );
         for want in [("label", "saveOrder"), ("constant", "uuid"), ("keyword", "step")] {
             assert!(got.contains(&(want.0, want.1.to_string())), "{want:?} in {got:?}");
         }

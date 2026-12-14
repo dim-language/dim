@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 336" width="1200" height="336" role="img" aria-labelledby="title desc">
+  <title id="title">Dim · Diagram In Markup</title>
+  <desc id="desc">One architecture model at every scale. An order travels from Web to the API, through save_order() and into Postgres.</desc>
+  <defs>
+    <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#9d8a68" opacity=".34"/>
+    </pattern>
+    <marker id="tip" orient="auto" markerWidth="6" markerHeight="6" refX="5" refY="3">
+      <path d="M0 0 6 3 0 6Z" fill="#91661f"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="336" rx="20" fill="#f8f5ed"/>
+  <rect x="480" width="720" height="336" rx="20" fill="url(#grid)"/>
+  <g transform="translate(52 58) scale(.15)">
+  <path fill="#b18841" fill-rule="evenodd" d="
+    M0 88V22Q0 0 22 0H460Q482 0 482 22V88Z
+    M0 114H482V490Q482 512 460 512H22Q0 512 0 490Z
+    M196 324H219V471H196V457C188 468 177 474 163 474
+    C135 474 116 451 116 419S135 364 163 364Q184 364 196 379Z
+    M197 419C197 398 185 384 168 384S139 398 139 419
+    S151 453 168 453S197 440 197 419Z
+    M240 337a14 14 0 1 0 28 0a14 14 0 1 0-28 0Z
+    M242.5 367H265.5V471H242.5Z
+    M289 367H311V380Q322 364 341 364Q362 364 371 382
+    Q383 364 404 364C427 364 441 379 441 403V471H418V407
+    Q418 384 398 384C385 384 376 395 376 411V471H353V407
+    Q353 384 334 384C320 384 312 396 312 411V471H289Z"/>
+</g>
+  <g font-family="Helvetica,Arial,sans-serif" fill="#2c2a24">
+    <text x="145" y="111" font-size="36" font-weight="700" letter-spacing="-1">Diagram In Markup</text>
+    <text x="52" y="211" font-size="37" letter-spacing="-1">One architecture model</text>
+    <text x="52" y="256" font-size="37" letter-spacing="-1">at every scale.</text>
+    <rect x="518" y="40" width="639" height="256" rx="18" fill="#fffcf5" stroke="#c1b49e" stroke-width="1.5"/>
+    <text x="544" y="79" font-size="21" font-weight="600">Online Shop</text>
+    <g stroke="#b8a98d" stroke-width="1.5" fill="#fff">
+      <rect x="544" y="156" width="113" height="67" rx="11"/>
+      <rect x="708" y="101" width="255" height="162" rx="12" fill="#f6ead0" stroke="#b18841"/>
+      <rect x="730" y="156" width="211" height="67" rx="9"/>
+      <rect x="1014" y="156" width="116" height="67" rx="11"/>
+    </g>
+    <g font-size="19" text-anchor="middle" font-weight="600">
+      <text x="600" y="196">Web</text>
+      <text x="746" y="136">API</text>
+      <text x="1072" y="196">Postgres</text>
+      <text x="835" y="196" font-family="monospace" font-size="18" fill="#73501c">save_order()</text>
+    </g>
+    <g stroke="#91661f" stroke-width="2" marker-end="url(#tip)">
+      <path d="M657 189H727"/>
+      <path d="M941 189H1011"/>
+    </g>
+  </g>
+</svg>

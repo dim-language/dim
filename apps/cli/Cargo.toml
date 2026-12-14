@@ -11,5 +11,5 @@ name = "dim"
 path = "src/main.rs"
 
 [dependencies]
-dim.workspace = true
+dim = { workspace = true, features = ["map"] }
 serde_json.workspace = true

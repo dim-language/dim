@@ -25,8 +25,8 @@ jobs:
       - run: cargo +1.99.1 test --workspace --locked
       - name: Check the shop examples with the CLI
         run: |
-          cargo +1.99.1 run --locked --quiet -p dim-cli -- check docs/examples/shop/main.dim
-          cargo +1.99.1 run --locked --quiet -p dim-cli -- check docs/examples/shop/to-be.dim
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/shop/main.dim
+          cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/shop/to-be.dim
       - name: Detect runtime changes
         if: github.ref == 'refs/heads/main'
         id: runtime
@@ -38,7 +38,7 @@ jobs:
             echo 'build=true' >> "$GITHUB_OUTPUT"
           elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet "$BEFORE" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml .prototools crates/dim crates/dim-web scripts/build-runtime.mjs .github/workflows/runtime.yml; then
+          elif ! git diff --quiet "$BEFORE" HEAD -- Cargo.toml Cargo.lock rust-toolchain.toml .prototools crates/dim-core crates/dim-sdk crates/dim-web scripts/build-runtime.mjs scripts/runtime-source.mjs .github/workflows/runtime.yml; then
             echo 'build=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Install WASM generator

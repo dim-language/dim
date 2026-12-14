@@ -1,0 +1,9 @@
+$schema: '../../.moon/cache/schemas/project.json'
+language: 'rust'
+layer: 'library'
+stack: 'backend'
+tasks:
+  test:
+    inputs:
+      - 'model.schema.json'
+      - 'vocab.json'

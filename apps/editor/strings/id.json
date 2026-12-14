@@ -113,5 +113,14 @@
   "endpoint": "Endpoint",
   "operation": "Operasi",
   "noOperation": "dim tidak mengizinkan panah di antara kedua elemen ini.",
-  "loadExample": "Muat contoh"
+  "loadExample": "Muat contoh",
+  "split": "Berdampingan",
+  "pin": "Sematkan rincian",
+  "commands": "Buka cepat",
+  "findAll": "Cari file, elemen, alur, dan perintah",
+  "grid": "Kisi",
+  "wrap": "Bungkus baris",
+  "lastValid": "Peta valid terakhir",
+  "lineNo": "Baris {line}",
+  "noResults": "Tidak ada hasil"
 }

@@ -3,7 +3,7 @@ language: 'rust'
 layer: 'application'
 stack: 'backend'
 dependsOn:
-  - 'dim'
+  - 'sdk-rust'
 tasks:
   build:
     command: 'cargo build --release -p dim-cli'
@@ -12,8 +12,8 @@ tasks:
     outputs:
       - '/target/release/dim'
   smoke:
-    # Jalankan CLI terhadap contoh di root repo: model utama dan turunannya.
-    script: 'cargo run -q -p dim-cli -- check ../../docs/examples/shop/main.dim && cargo run -q -p dim-cli -- check ../../docs/examples/shop/to-be.dim'
+    # Jalankan CLI terhadap contoh di aplikasi docs: model utama dan turunannya.
+    script: 'cargo run -q -p dim-cli -- check ../docs/examples/shop/main.dim && cargo run -q -p dim-cli -- check ../docs/examples/shop/to-be.dim'
     inputs:
       - '@group(sources)'
-      - '/docs/examples/**/*'
+      - '/apps/docs/examples/**/*'

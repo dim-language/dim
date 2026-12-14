@@ -113,5 +113,14 @@
   "endpoint": "Endpoint",
   "operation": "Operation",
   "noOperation": "dim does not allow an arrow between these two elements.",
-  "loadExample": "Load the example"
+  "loadExample": "Load the example",
+  "split": "Split",
+  "pin": "Pin inspector",
+  "commands": "Quick open",
+  "findAll": "Search files, elements, flows and commands",
+  "grid": "Grid",
+  "wrap": "Wrap lines",
+  "lastValid": "Last valid map",
+  "lineNo": "Line {line}",
+  "noResults": "No results"
 }

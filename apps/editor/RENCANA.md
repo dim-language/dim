@@ -1,6 +1,22 @@
 # Rencana: editor dim di Exact
 
-`apps/editor` adalah app Exact untuk web dan macOS. App ini menggantikan editor gpui-ce dan Vite. Tampilannya mengikuti [mockup](https://claude.ai/artifact/8ejh7dFzPrtjwtjUmp7deu), dengan panel kiri berlabuh (`Kode | Struktur`), kanvas berkisi titik, kartu dua lapis, dan inspector putih di kanan. Hasil dan temuan spike ada di [SPIKE.md](SPIKE.md).
+`apps/editor` adalah app Exact untuk web dan macOS. App ini menggantikan editor gpui-ce dan Vite. Panel kiri memuat Kode dan Struktur. Di kanan, Rincian muncul saat ada pilihan dan bisa disematkan. Hasil dan temuan spike ada di [SPIKE.md](SPIKE.md).
+
+## Workspace
+
+| Pintasan Mac | Aksi |
+| --- | --- |
+| ⌘1, ⌘2, ⌘3 | Kode, berdampingan, peta |
+| ⌃⌘S | Tampilkan atau sembunyikan panel kiri |
+| ⌥⌘I | Sematkan atau lepas Rincian |
+| ⇧⌘P | Cari file, elemen, alur, atau perintah. Gunakan ↑, ↓ dan Enter untuk memilih. |
+| F12 | Buka definisi dari referensi di kode |
+| ⌘/ atau Ctrl+/ | Aktifkan atau nonaktifkan komentar baris |
+| Ctrl+Spasi | Lengkapi awalan dengan bagian yang sama dari kata kunci dan ID yang cocok |
+| Tab, Shift+Tab | Tambah atau kurangi indentasi pada baris yang dipilih |
+| F2 | Ganti nama kotak yang dipilih saat kotak itu mendapat fokus |
+
+Kisi peta, pembungkusan baris, mode workspace dan lebar panel diingat antar sesi. Posisi kursor per file diingat selama editor terbuka. Browser dan sistem operasi bisa mengambil alih sebagian pintasan.
 
 ## Sudah ada (dari spike)
 
@@ -29,7 +45,7 @@ Yang belum:
 
 Logo ada di atas panel kiri. Bilah atas menampilkan lokasi yang sedang dilihat, misalnya `Proyek › Online Shop › API`. Rincian panel samping dihitung di `dim::map::inspect`.
 
-- [x] Panel kiri berlabuh dengan `Kode | Struktur` (segmented control asli di Mac). Struktur berisi pohon elemen, terbuka sampai level container, dengan kolom cari dan daftar alur. Memilih elemen di pohon menggeser peta ke elemen itu, dan memperbesar peta kalau elemennya masih tertutup.
+- [x] Panel kiri berlabuh dengan `Kode | Struktur`. Struktur berisi pohon elemen, terbuka sampai level container, dengan kolom cari dan daftar alur. Memilih elemen di pohon menggeser peta ke elemen itu, dan memperbesar peta kalau elemennya masih tertutup.
 - [x] Rincian di kanan menampilkan yang dipilih, seperti di mockup (bukan tab):
   - **Elemen**: Id, Jenis, Tech, "Ditulis di" (membuka kodenya), Deskripsi, Isi, Relasi yang keluar-masuk (disebut di level elemen itu), dan Alur yang melewatinya.
   - **Alur**: langkah-langkahnya dan switch "Sorot di peta".
@@ -49,7 +65,7 @@ Yang belum:
 
 ## Tahap 3: edit lewat peta (selesai)
 
-Logika edit lewat peta ada di `dim::edit` (`crates/dim/src/edit/`), diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
+Logika edit lewat peta ada di `dim::edit` (`crates/dim-sdk/src/edit/`), diambil dari app Mac lama. Setiap edit dihitung dari teks versi valid terakhir, diperiksa compiler, lalu langsung disimpan seperti ketikan biasa.
 
 - [x] Klik kanan kotak (atau `⋯` di Rincian): Tampilkan di kode, Tambah isi…, Ganti nama…, Pindahkan…, Tarik panah…, Hapus…. Tombol "+ Elemen" di peta menambah sistem atau orang di tingkat teratas.
 - [x] Pindahkan dan Tarik panah menunggu tujuan, yang dipilih di peta atau di pohon Struktur. Ada bannernya di atas peta, dan bisa dibatalkan dengan Esc.
@@ -67,9 +83,9 @@ Yang belum:
 
 - [x] Baris kursor disorot dan nomornya digelapkan. Saat editor tidak fokus, yang disorot baris elemen yang dipilih di peta (kalau ditulis di file yang terbuka), seperti di mockup.
 - [x] Kurung di samping kursor dan pasangannya ditandai. Kurung di dalam string dan komentar tidak dihitung (`view::caret`).
-- [x] Tab menyisipkan dua spasi. Shift-Tab tetap pindah ke kontrol sebelumnya, dan Esc keluar dari editor tanpa memindahkan kursor. Memilih sesuatu di peta juga melepas fokus dari editor, supaya ⌘Z kembali milik peta (di Mac, klik tidak memindahkan fokus).
+- [x] Tab menyisipkan dua spasi. Enter melanjutkan indentasi. Kurung dan tanda kutip berpasangan otomatis. Esc keluar dari editor tanpa memindahkan kursor. Memilih sesuatu di peta juga melepas fokus dari editor, supaya ⌘Z kembali milik peta (di Mac, klik tidak memindahkan fokus).
 - [x] Warna untuk sintaks HTTP v0.4: atribut endpoint dan scope, `endpoint`, method HTTP, skema auth, dan angka. Daftarnya diambil dari `dim::http`.
-- Panel kode membungkus baris sesuai lebar panel. Di tampilan desktop, geser pembatas panel atau fokuskan pembatas dan pakai tombol panah kiri dan kanan.
+- Tombol ↩ di samping tab file mengatur pembungkusan baris. Di tampilan desktop, geser pembatas panel atau fokuskan pembatas dan pakai tombol panah kiri dan kanan.
 
 Yang belum, karena Exact:
 
@@ -78,13 +94,14 @@ Yang belum, karena Exact:
 
 ## Tahap 5: peta
 
-- [ ] Layout `dim::map`: panah siku, dan pill yang tidak bertumpuk.
-- [ ] Kotak bisa difokus dan dibuka dengan keyboard, plus label untuk VoiceOver dan pembaca layar.
+- [x] Panah siku dan penempatan label sesuai zoom di `dim::map`. Posisi kotak tetap saat zoom berubah.
+- [ ] Di ruang sempit, label relasi masih bisa menyentuh tepi kotak.
+- [x] Kotak dapat difokuskan dengan Tab dan dipilih dengan Enter atau Spasi. Setiap kotak punya nama aksesibel.
 - [ ] Cek dengan tangan: menu klik kanan native (NSMenu) di Mac.
 
 ## Tahap 6: pindah
 
 - [ ] Bundle `dim.app` dan build web statis dari app ini.
 - [x] Hapus app Mac lama (`apps/mac`).
-- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `@dim/sdk/map` (`sdk/typescript`).
+- [x] Hapus editor Vite dan crate WASM khususnya. Docs memakai `@dim/sdk/map` (`packages/sdk-typescript`).
 - [ ] Perbarui README dan tautan dari docs.

@@ -1,0 +1,53 @@
+dim "0.6";
+
+person buyer "Buyer";
+
+system shop "Online Shop" {
+  meta {
+    "owner": "commerce"
+  }
+
+  container web "Web" { role app; }
+
+  container api "API" {
+    role service;
+    meta {
+      "stableId": "orders-api"
+    }
+  }
+
+  container db "Orders" { role database; }
+  container events "Events" { role queue; }
+  container failed "Failed deliveries" { role queue; }
+}
+
+browse: buyer -> shop.web { op use; }
+
+checkout: shop.web -> shop.api {
+  op call;
+  timeout 3s;
+  retry 2;
+  backoff exponential;
+  idempotent;
+}
+
+saveOrder: shop.api -> shop.db { op write; }
+
+notify: shop.api -> shop.events {
+  op publish;
+  delivery atLeastOnce;
+  ordering perKey;
+  retention 24h;
+  deadLetter shop.failed;
+}
+
+group frontend "Customer experience" { include buyer shop.web; }
+view onboarding "Checkout overview" { focus group frontend; dependencies; depth container; }
+rule noDirectDatabase { from role app; to role database; message "Use the service API."; }
+decision durableCheckout "Persist before publishing" {
+  status accepted;
+  date "2026-12-13";
+  affects shop.api shop.db shop.events;
+  context "A notification failure must not lose an order.";
+  consequence "Consumers may receive a notification twice.";
+}

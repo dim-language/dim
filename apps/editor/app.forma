@@ -4,15 +4,15 @@ forma dim
 // `-exact-separator`, `-exact-tertiary-fill`); what is here has no role: the map's ground and cards, the
 // vermilion that marks what is chosen or lit, and the logo.
 theme
-  canvas.ground = light-dark(#f7f7f8, #161618)
-  canvas.dot = light-dark(rgb(0 0 0 / 0.16), rgb(255 255 255 / 0.14))
+  canvas.ground = light-dark(#fafafb, #171719)
+  canvas.dot = light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.08))
   card.strip = light-dark(#ededf0, #2c2c2e)
   card.body = light-dark(#ffffff, #1c1c1e)
-  card.line = light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.14))
+  card.line = light-dark(rgb(0 0 0 / 0.23), rgb(255 255 255 / 0.25))
   card.shade = light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.4))
   region.fill = light-dark(rgb(0 0 0 / 0.02), rgb(255 255 255 / 0.03))
   region.line = light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.24))
-  edge.line = light-dark(#8e8e96, #7c7c84)
+  edge.line = light-dark(#85858c, #96969e)
   code.line = light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06))
   float.fill = light-dark(#ffffff, #2c2c2e)
   mark = light-dark(#a8380a, #ff7a45)
@@ -21,7 +21,7 @@ theme
   strong.fill = light-dark(#1d1d1f, #f5f5f7)
   ink.on-strong = light-dark(#ffffff, #1d1d1f)  pair=strong.fill
   // The backgrounds a `style` may give a box (SPEC §5.8), soft enough for the secondary label on top.
-  tone.neutral = light-dark(#ededf0, #2c2c2e)
+  tone.neutral = light-dark(#ffffff, #242426)
   tone.accent = light-dark(#f6e1d6, #3d2519)
   tone.info = light-dark(#dce9f6, #1d2e3f)
   tone.success = light-dark(#dcefe0, #1c3323)

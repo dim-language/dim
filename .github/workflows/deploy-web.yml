@@ -5,8 +5,10 @@ on:
     branches: [main]
     paths:
       - 'apps/editor/**'
-      - 'crates/dim/**'
-      - 'docs/examples/shop/**'
+      - 'crates/dim-core/**'
+      - 'crates/dim-sdk/**'
+      - 'packages/sdk-rust/**'
+      - 'apps/docs/examples/shop/**'
       - 'Cargo.*'
       - 'bun.lock'
       - 'package.json'
