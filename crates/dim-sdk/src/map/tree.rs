@@ -276,7 +276,6 @@ impl<'a> Tree<'a> {
     /// Lifting + aggregasi per pasangan berarah (SPEC §14.2, §14.3), dalam urutan kemunculan pertama.
     pub fn lift_edges(&self, expanded: &HashSet<String>) -> Vec<LiftedEdge> {
         let mut out: Vec<LiftedEdge> = Vec::new();
-        let mut count: Vec<usize> = Vec::new();
         let mut index: HashMap<(&str, &str), usize> = HashMap::new();
         for r in &self.model.relations {
             let from = self.visible(expanded, &r.from);
@@ -296,10 +295,19 @@ impl<'a> Tree<'a> {
                     label: None,
                     data: Vec::new(),
                 });
-                count.push(0);
                 out.len() - 1
             });
             let g = &mut out[i];
+            // Deployment expands one declaration into adjacent placement pairs.
+            // A closed node can lift several of them back onto the same arrow.
+            if g.sources.last() == Some(&r.id) {
+                continue;
+            }
+            g.label = if g.sources.is_empty() && r.from == from && r.to == to {
+                r.label.clone()
+            } else {
+                None
+            };
             g.sources.push(r.id.clone());
             if r.category != Category::Structure {
                 g.structural = false;
@@ -321,15 +329,6 @@ impl<'a> Tree<'a> {
                 if !entry.types.contains(&d.ty) {
                     entry.types.push(d.ty.clone());
                 }
-            }
-        }
-        for g in &mut out {
-            if let [only] = g.sources.as_slice()
-                && let Some(r) = self.relation(only)
-                && r.from == g.from
-                && r.to == g.to
-            {
-                g.label = r.label.clone();
             }
         }
         out

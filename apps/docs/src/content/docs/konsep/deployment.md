@@ -7,6 +7,8 @@ The platform team wants to know which containers run on the same cluster before 
 
 The software model answers **what the software is made of**. Deployment answers **where it runs**. Its hierarchy is different (environment → region → cluster → machine), and one container can run in many places. So deployment is a second hierarchy that refers to the software model, not part of its nesting.
 
+In the editor, open **Software** in the map toolbar and choose **Production**. Zoom in to see the cluster and its placements. The number after × shows the replica count. Right-click a node and choose **Show in code** to edit its declaration. Choose **Software** to return to the architecture.
+
 ```dim
 environment production "Production" {
   description "One AWS region, with a managed database.";

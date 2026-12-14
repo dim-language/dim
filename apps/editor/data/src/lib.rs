@@ -9,10 +9,11 @@ mod project;
 mod view;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use dim::i18n::Lang;
 use dim::i18n::Localized;
+use dim::map::deployment::DeploymentMap;
 use dim::map::{Tree, ZoomLayout, inspect};
 use dim::model::{Op, SourceSpan};
 
@@ -123,6 +124,7 @@ struct ParsedProject {
     texts: HashMap<String, String>,
     output: dim::Output,
     layout: Option<ZoomLayout>,
+    deployments: HashMap<String, OnceLock<(DeploymentMap, ZoomLayout)>>,
 }
 
 /// The editor's data source.
@@ -251,6 +253,12 @@ impl DimEditor {
         let parsed = Arc::new(ParsedProject {
             entry: entry.clone(),
             texts,
+            deployments: output
+                .model
+                .iter()
+                .flat_map(|m| &m.environments)
+                .map(|e| (e.id.clone(), OnceLock::new()))
+                .collect(),
             output,
             layout,
         });
@@ -327,7 +335,7 @@ impl DimEditor {
         Ok((true, focus))
     }
 
-    fn compiled(&mut self, file: &str, text: &str, zoom: f32, flow: &str, language: &str) -> Value {
+    fn compiled(&mut self, file: &str, text: &str, zoom: f32, flow: &str, language: &str, environment: &str) -> Value {
         self.parse(file, text);
         let Some(current) = self.parsed.as_deref() else {
             return to_shape(&view::Compiled::empty(), &[], true).to_value();
@@ -336,9 +344,18 @@ impl DimEditor {
             .valid
             .as_deref()
             .and_then(|p| {
+                let model = p.output.model.as_ref()?;
+                let deployment = p.deployments.get(environment).map(|slot| {
+                    slot.get_or_init(|| {
+                        let map = DeploymentMap::new(model, environment).expect("compiled environment");
+                        let layout = view::full_layout(&map.model);
+                        (map, layout)
+                    })
+                });
                 Some(view::render(
                     &p.output,
-                    p.layout.as_ref()?,
+                    deployment.map_or(p.layout.as_ref()?, |(_, layout)| layout),
+                    deployment.map(|(map, _)| map),
                     zoom,
                     flow,
                     &self.open,
@@ -346,9 +363,22 @@ impl DimEditor {
                 ))
             })
             .unwrap_or_else(view::Compiled::empty);
-        let result = to_shape(&shown, &view::diagnostics(&current.output), current.layout.is_some()).to_value();
+        let mut result = to_shape(&shown, &view::diagnostics(&current.output), current.layout.is_some());
+        if let Some(model) = self.valid.as_ref().and_then(|p| p.output.model.as_ref()) {
+            result.environments = model
+                .environments
+                .iter()
+                .map(|e| shapes::Environment {
+                    id: e.id.clone(),
+                    name: e.name.clone(),
+                })
+                .collect();
+            if model.environment(environment).is_some() {
+                result.environment = environment.into();
+            }
+        }
         self.open = shown.open;
-        result
+        result.to_value()
     }
 
     fn start_load(&mut self) -> Answer {
@@ -654,6 +684,8 @@ fn outdated_note() -> Localized {
 fn to_shape(c: &view::Compiled, diags: &[view::ViewDiag], ok: bool) -> Compiled {
     Compiled {
         ok,
+        environment: String::new(),
+        environments: vec![],
         width: c.width,
         height: c.height,
         boxes: c
@@ -988,7 +1020,14 @@ impl DataSource for DimEditor {
                 let (file, text) = (arg(source, args, 0)?, arg(source, args, 1)?);
                 let zoom = number(source, args, 2)? as f32;
                 let flow = arg(source, args, 3)?;
-                Ok(self.compiled(file, text, zoom, flow, arg(source, args, 5)?))
+                Ok(self.compiled(
+                    file,
+                    text,
+                    zoom,
+                    flow,
+                    arg(source, args, 5)?,
+                    args.get(6).and_then(Value::as_str).unwrap_or(""),
+                ))
             }
             "outline" => {
                 let (file, text) = (arg(source, args, 0)?, arg(source, args, 1)?);

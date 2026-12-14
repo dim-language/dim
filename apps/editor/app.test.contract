@@ -539,3 +539,18 @@ test "a file restores the caret when reopened"
   tap "file-payment.dim"
   clock data
   expect state selStart == 17
+
+test "switch between the production deployment and software"
+  size 1440x1000
+  clock data
+  tap "map-menu-button"
+  tap "map-environment-production"
+  clock data
+  expect state map.environment == "production"
+  expect tree has "box-@environment.production.aws"
+  expect tree missing "box-shop.api"
+  tap "map-menu-button"
+  tap "map-software"
+  clock data
+  expect state map.environment == ""
+  expect tree has "box-shop"

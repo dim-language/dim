@@ -7,6 +7,8 @@ Tim platform ingin tahu container mana yang berjalan di cluster yang sama sebelu
 
 Model software menjawab **software-nya terdiri dari apa**. Deployment menjawab **di mana software itu berjalan**. Hierarkinya berbeda (environment → region → cluster → mesin), dan satu container bisa berjalan di banyak tempat. Karena itu deployment adalah hierarki kedua yang merujuk ke model software, bukan bagian dari nesting-nya.
 
+Di editor, buka **Perangkat lunak** di bilah peta lalu pilih **Production**. Perbesar peta untuk melihat cluster dan penempatan container. Angka setelah × menunjukkan jumlah replika. Klik kanan node lalu pilih **Tampilkan di kode** untuk menyunting deklarasinya. Pilih **Perangkat lunak** untuk kembali ke arsitektur.
+
 ```dim
 environment production "Production" {
   description "One AWS region, with a managed database.";

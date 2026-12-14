@@ -5,6 +5,7 @@ mod diff;
 mod formatting;
 mod project;
 mod render;
+mod simulate;
 mod sources;
 
 use args::Command;
@@ -43,6 +44,23 @@ fn run(command: Command, out: &mut impl Write) -> io::Result<ExitCode> {
         )?,
         Command::Diff(args) => return Ok(tool(diff::run(&args))),
         Command::Render(args, dev) => return Ok(tool(render::run(&args, dev))),
+        Command::Simulate {
+            path,
+            relation,
+            outage_ms,
+        } => {
+            let (model, _, _) = match project::compile(&path) {
+                Ok(result) => result,
+                Err(code) => return Ok(code),
+            };
+            let Some(rel) = model.relations.iter().find(|r| r.id == relation) else {
+                return Ok(tool(Err(format!("unknown relation `{relation}`"))));
+            };
+            if rel.op.is_structural() {
+                return Ok(tool(Err(format!("cannot simulate structural relation `{relation}`"))));
+            }
+            simulate::trace(rel, outage_ms, out)?;
+        }
         Command::Lint { path, strict } => {
             let (model, _, refs) = match project::compile(&path) {
                 Ok(result) => result,
