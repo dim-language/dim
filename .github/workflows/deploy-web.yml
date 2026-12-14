@@ -65,6 +65,8 @@ jobs:
         run: |
           bun run --cwd apps/editor exact lock
           cargo +1.99.1 fetch --locked --manifest-path apps/editor/.exact/shells/Cargo.toml
+      - name: Test editor data crate
+        run: cargo +1.99.1 test --manifest-path apps/editor/data/Cargo.toml
       - name: Build editor
         env:
           EXACT: ${{ github.workspace }}/.exact-source
