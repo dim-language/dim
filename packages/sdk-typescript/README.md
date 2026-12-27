@@ -5,7 +5,7 @@ DIM (Diagram In Markup) describes software architecture as a text model you can 
 To build a local package, run `bun install --frozen-lockfile` and `bun run pack:sdk` at the repository root. Install the archive from your application using the path printed by Bun.
 
 ```sh
-npm install /path/to/dim/target/dim-sdk-0.3.2.tgz
+npm install /path/to/dim/target/dim-sdk-0.6.0.tgz
 ```
 
 The SDK has two entries:

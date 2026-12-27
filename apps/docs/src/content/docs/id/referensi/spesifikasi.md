@@ -6,7 +6,7 @@ description: Spesifikasi normatif bahasa dim v0.6, dari struktur leksikal sampai
 **Versi 0.6 (draf)** · Ekstensi file `.dim` · Konfigurasi proyek `dim.config`
 
 :::caution[Draf]
-Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK TypeScript (0.3.2), dan editor sudah memakainya. Model v0.5 tidak bisa dibaca oleh parser v0.6, dan tidak ada migrasi otomatis.
+Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK TypeScript (0.6.0), dan editor sudah memakainya. Model v0.5 tidak bisa dibaca oleh parser v0.6, dan tidak ada migrasi otomatis.
 :::
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:

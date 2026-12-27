@@ -8,7 +8,7 @@ description: Validasi model, ekspor JSON, dan format file DIM di TypeScript.
 Dari folder utama repositori dim, jalankan `bun install --frozen-lockfile` lalu `bun run pack:sdk`. Gunakan lokasi arsip yang dicetak Bun untuk mengganti path contoh berikut.
 
 ```sh
-npm install /path/to/dim/target/dim-sdk-0.3.2.tgz
+npm install /path/to/dim/target/dim-sdk-0.6.0.tgz
 ```
 
 SDK menyertakan runtime WebAssembly. Panggil dan tunggu `initDim()` sebelum menggunakan compiler, formatter, atau peta.

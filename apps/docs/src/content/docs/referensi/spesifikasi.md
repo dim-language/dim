@@ -6,7 +6,7 @@ description: The normative specification for dim v0.6, from lexical structure to
 **Version 0.6 (draft)** · File extension `.dim` · Project configuration `dim.config`
 
 :::caution[Draft]
-Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the TypeScript SDK (0.3.2), and the editor implement it. A v0.6 parser can't read v0.5 models, and there is no automatic migration.
+Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the TypeScript SDK (0.6.0), and the editor implement it. A v0.6 parser can't read v0.5 models, and there is no automatic migration.
 :::
 
 `dim` describes software architecture as **one zoomable, hierarchical model**. It takes its concepts from the [C4 model](https://c4model.com), with two main differences:

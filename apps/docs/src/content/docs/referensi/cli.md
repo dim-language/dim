@@ -8,7 +8,7 @@ description: Validate models, export JSON, and format DIM files in TypeScript.
 From the dim repository root, run `bun install --frozen-lockfile` followed by `bun run pack:sdk`. Replace the example archive path below with the path printed by Bun.
 
 ```sh
-npm install /path/to/dim/target/dim-sdk-0.3.2.tgz
+npm install /path/to/dim/target/dim-sdk-0.6.0.tgz
 ```
 
 The SDK includes a WebAssembly runtime. Call and await `initDim()` before using the compiler, formatter, or map.

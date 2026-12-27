@@ -3,7 +3,7 @@
   "displayName": "Dim",
   "description": "Language support for Dim software architecture models",
   "publisher": "dim-language",
-  "version": "0.3.2",
+  "version": "0.6.0",
   "license": "GPL-2.0-only",
   "private": true,
   "engines": { "vscode": "^1.85.0" },

@@ -409,14 +409,14 @@ dependencies = [
 
 [[package]]
 name = "dim"
-version = "0.3.2"
+version = "0.6.0"
 dependencies = [
  "dim-sdk",
 ]
 
 [[package]]
 name = "dim-core"
-version = "0.3.2"
+version = "0.6.0"
 dependencies = [
  "schemars",
  "serde",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "dim-sdk"
-version = "0.3.2"
+version = "0.6.0"
 dependencies = [
  "dim-core",
  "serde",
