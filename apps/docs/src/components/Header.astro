@@ -16,7 +16,7 @@ const links = [
 ---
 <div class="topbar">
 	<a class="brand" href={base}><img src="/favicon.svg" width="32" height="34" alt="" />{siteTitle}</a>
-	<nav aria-label={id ? 'Utama' : 'Main'}>
+	<nav class="desktop-nav" aria-label={id ? 'Utama' : 'Main'}>
 		{links.map(([path, label]) => <a href={base + path} aria-current={Astro.url.pathname === base + path ? 'page' : undefined}>{label}</a>)}
 	</nav>
 	<Search />
@@ -25,31 +25,71 @@ const links = [
 		<ThemeSelect />
 		<LanguageSelect />
 	</div>
+	{!hasSidebar && (
+		<details class="mobile-menu">
+			<summary aria-label={id ? 'Menu navigasi' : 'Navigation menu'}>
+				<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+					<path d="M4 6h16M4 12h16M4 18h16" />
+				</svg>
+			</summary>
+			<nav aria-label={id ? 'Utama' : 'Main'}>
+				{links.map(([path, label]) => <a href={base + path} aria-current={Astro.url.pathname === base + path ? 'page' : undefined}>{label}</a>)}
+				<div class="mobile-social"><SocialIcons /></div>
+			</nav>
+		</details>
+	)}
 </div>
 
 <style>
-	.topbar, nav, .brand, .preferences { display: flex; align-items: center; }
+	.topbar, .desktop-nav, .brand, .preferences { display: flex; align-items: center; }
 	.topbar { height: 100%; gap: clamp(.75rem, 2vw, 2rem); }
 	a { color: inherit; text-decoration: none; white-space: nowrap; }
 	.brand { font-size: 1.55rem; font-weight: 600; gap: .5rem; letter-spacing: -.04em; }
 	.brand img { filter: brightness(0) invert(1); }
-	nav { gap: .1rem; font-weight: 500; }
-	nav a { padding: .4rem .5rem; }
-	nav a:hover, nav a[aria-current] { background: rgb(0 0 0 / 12%); }
+	.desktop-nav { gap: .1rem; font-weight: 500; }
+	.desktop-nav a { padding: .4rem .5rem; }
+	.desktop-nav a:hover, .desktop-nav a[aria-current] { background: rgb(0 0 0 / 12%); }
 	.preferences { gap: 1rem; }
+	.mobile-menu { display: none; }
 	.topbar :global(button[data-open-modal]) { margin-inline-start: auto; flex-shrink: 1; }
-	@media (max-width: 49.99rem) {
-		.topbar :global(button[data-open-modal]) { width: 2.25rem; justify-content: center; }
-	}
-	@media (max-width: 68rem) { nav a:nth-child(n+3) { display: none; } }
-	@media (max-width: 55rem) { nav a:nth-child(2) { display: none; } }
-	@media (max-width: 49.99rem) {
-		.with-sidebar { display: none; }
-		.topbar { gap: .65rem; }
-		.preferences { gap: .5rem; }
-		.topbar .preferences :global(select) { width: 2.6rem; padding: 0; height: 2.5rem; color: transparent; }
+
+	@media (max-width: 68rem) { .desktop-nav a:nth-child(n+3) { display: none; } }
+	@media (max-width: 55rem) { .desktop-nav a:nth-child(2) { display: none; } }
+	@media (width < 50rem) {
+		.topbar { gap: .25rem; }
+		.brand { margin-inline-end: auto; flex: none; font-size: 1.25rem; gap: .35rem; }
+		.brand img { width: 1.625rem; height: auto; }
+		.desktop-nav, .topbar .social-icons, .with-sidebar { display: none; }
+
+		.topbar :global(button[data-open-modal]), .mobile-menu summary {
+			display: grid;
+			place-items: center;
+			width: 2.5rem;
+			height: 2.5rem;
+		}
+		.topbar :global(button[data-open-modal] :is(kbd, span)) { display: none; }
+		.preferences { gap: .25rem; }
+		.topbar .preferences :global(select) { width: 2.5rem; padding: 0; height: 2.5rem; color: transparent; }
 		.preferences :global(.caret) { display: none; }
 		.preferences :global(.label-icon) { left: 50%; transform: translate(-50%,-50%); font-size: 1.1rem; }
+
+		.mobile-menu { display: block; position: relative; flex: none; }
+		.mobile-menu summary { list-style: none; }
+		.mobile-menu summary::-webkit-details-marker { display: none; }
+		.mobile-menu nav {
+			position: absolute;
+			inset-inline-end: 0;
+			inset-block-start: calc(100% + var(--sl-nav-pad-y));
+			width: min(14rem, calc(100vw - 2 * var(--sl-nav-pad-x)));
+			max-height: calc(100dvh - var(--sl-nav-height));
+			overflow-y: auto;
+			background: var(--sl-color-bg);
+			color: var(--sl-color-text);
+			border: 1px solid var(--sl-color-gray-5);
+			box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 18%);
+		}
+		.mobile-menu nav > a, .mobile-social { display: flex; align-items: center; min-height: 2.75rem; padding-inline: .75rem; }
+		.mobile-menu nav > a:hover, .mobile-menu nav > a[aria-current] { background: var(--sl-color-accent-low); }
+		.mobile-social :global(a) { display: grid; place-items: center; min-height: 2.75rem; min-width: 2.75rem; }
 	}
-	@media (max-width: 23rem) { .brand { font-size: 0; gap: 0; } }
 </style>
