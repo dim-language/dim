@@ -3,7 +3,7 @@ use super::{
     Output,
     loader::{self, Loader, MemLoader, Project as Loaded},
 };
-use crate::domain::{
+use crate::compiler::lowering::{
     composition::Composer,
     config::{self, Project},
     deployment::DeploymentRules,
@@ -56,10 +56,10 @@ pub fn analyze(loaded: &Loaded, files: &[SourceFile], diags: &mut Vec<Diagnostic
     }
     let Composer {
         mut symbols,
-        mut rels,
+        rels,
         flows,
         architecture,
-        mut removed_rels,
+        removed_rels,
         ..
     } = composer;
     symbols.index_software();
@@ -80,8 +80,7 @@ pub fn analyze(loaded: &Loaded, files: &[SourceFile], diags: &mut Vec<Diagnostic
     let checked = RelationRules {
         tree,
         project: &project,
-        rels: &mut rels,
-        removed_rels: &mut removed_rels,
+        rels: &rels,
         refs: &mut refs,
         diags,
     }
@@ -127,7 +126,7 @@ pub fn analyze(loaded: &Loaded, files: &[SourceFile], diags: &mut Vec<Diagnostic
             environments,
             spans: Some(spans),
         };
-        crate::domain::architecture::apply(&mut model, &architecture, &symbols, &mut refs, diags);
+        super::architecture::apply(&mut model, &architecture, &symbols, &mut refs, diags);
         (!diags.iter().any(Diagnostic::is_error)).then_some(model)
     };
     (model, refs.finish(&symbols))

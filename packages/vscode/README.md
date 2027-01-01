@@ -34,3 +34,25 @@ requires a project without compiler errors.
 Run `cargo build -p dim-lsp` then `bun run test` here, or set `DIM_LSP` to the absolute
 path of a development build. The tests exercise the client with a mock VS Code
 host and send real JSON-RPC requests to the server.
+
+## Extension Host and release
+
+From the repository root run `bun install --frozen-lockfile`, then
+`cargo build -p dim-lsp` and `bun run --cwd packages/vscode test:host`.
+This downloads VS Code 1.110.0 unless VSCODE_EXECUTABLE_PATH points to a local
+executable. The two runs use disposable profiles, including a missing server.
+On Linux run under xvfb-run -a when no display is available.
+
+For each release bump the extension version in package.json, refresh the Bun
+lockfile, and run both test suites. Run `bun run --cwd packages/vscode package`.
+Inspect the archive under target/ and install it using “Extensions: Install
+from VSIX…” in a fresh profile. The language client is included. Install dim-lsp
+separately as described above. If startup fails, run `which dim-lsp` in a
+terminal, put that absolute path in the user setting dim.serverPath, reload,
+and check the Dim output channel.
+
+With a Marketplace token for publisher dim-language in VSCE_PAT, publish the
+tested archive from the repository root using
+`bunx --package @vscode/vsce@4.1.1 vsce publish --packagePath target/dim-vscode-0.6.0.vsix`
+(adjust the version). Verify installation by ID dim-language.dim-vscode in
+another clean profile before announcing the release.

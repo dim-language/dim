@@ -567,9 +567,18 @@ impl Parser<'_> {
         } else {
             (None, None)
         };
-        let semi = self.semi()?;
+        let body = if key.name == "field" && self.at(&Tok::LBrace) {
+            Some(self.block()?)
+        } else {
+            None
+        };
+        let end = match &body {
+            Some(block) => block.span,
+            None => self.semi()?,
+        };
         Ok(Member {
-            span: key.span.to(semi),
+            span: key.span.to(end),
+            body,
             key,
             values,
             ty,

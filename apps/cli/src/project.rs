@@ -14,11 +14,20 @@ pub fn read(path: &Path) -> Result<String, ExitCode> {
 /// Compile proyek dengan file utama `path`. Nama di diagnostik dan `span.file` relatif terhadap folder file
 /// utama. `Err` berisi exit code kalau file tidak terbaca atau model punya error.
 pub fn compile(path: &str) -> Result<(Model, PathBuf, Vec<dim::Reference>), ExitCode> {
+    let (out, folder) = compile_output(path)?;
+    compiled(out, folder)
+}
+
+pub fn compile_output(path: &str) -> Result<(dim::Output, PathBuf), ExitCode> {
     let entry = Path::new(path);
     let text = read(entry)?;
     let name = entry.file_name().and_then(|n| n.to_str()).unwrap_or(path);
     let folder = entry.parent().map(Path::to_path_buf).unwrap_or_default();
     let out = dim::compile_with(name, &text, &dim::load::FsLoader { root: folder.clone() });
+    Ok((out, folder))
+}
+
+pub fn compiled(out: dim::Output, folder: PathBuf) -> Result<(Model, PathBuf, Vec<dim::Reference>), ExitCode> {
     if !out.diagnostics.is_empty() {
         eprintln!("{}", out.render_diagnostics());
     }
@@ -41,7 +50,7 @@ style role queue { icon queue; background purple; }
 style role storage { icon storage; background orange; }
 style role cache { icon cache; background teal; }
 ";
-    format!("dim \"{}\";\n\n{STYLES}", dim::model::VERSION)
+    dim::format::format(&format!("dim \"{}\";\n\n{STYLES}", dim::model::VERSION)).expect("valid starter styles")
 }
 
 pub fn init(folder: &Path) -> ExitCode {

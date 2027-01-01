@@ -63,9 +63,17 @@ if (data.error) {
 function setup() {
   const canvas = $('canvas'), world = $('world'), level = $('level'), flow = $('flow');
   const tones = {blue:'#2563eb',accent:'#08766d',teal:'#0d9488',purple:'#805ad5',orange:'#c06019',green:'#42834b',red:'#c44343'};
-  document.title = $('title').textContent = [data.title,data.view].filter(Boolean).join(' / ');
+  if (data.environment) {
+    flow.hidden = true;
+    level.replaceChildren();
+    data.levels.forEach((_,i) => {
+      const name = i === 0 ? 'Overview' : i === data.levels.length-1 ? 'Placements' : 'Node depth '+i;
+      add(level,'option',(i+1)+' · '+name);
+    });
+  }
+  document.title = $('title').textContent = [data.title,data.view,data.environmentName].filter(Boolean).join(' / ');
   while (level.length > data.levels.length) level.lastElementChild.remove();
-  level.selectedIndex = data.view ? level.length-1 : 1;
+  level.selectedIndex = data.view || data.environment ? level.length-1 : 1;
   for (const f of data.levels[0].map.flows) add(flow,'option',f);
   let scale, x, y, drag, moved = false;
   function transform() {
@@ -117,6 +125,7 @@ function setup() {
     button.className = item.kind.type;
     Object.assign(button.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
     if (tones[item.background]) button.style.setProperty('--tone',tones[item.background]);
+    if (item.omitted) button.style.setProperty('--tone','#b7791f');
     if (item.external) button.style.borderStyle = 'dashed';
     button.title = [r.id,item.memberTitle || item.description].filter(Boolean).join('\n');
     if (!r.member) add(button,'small',item.kindLabel);
@@ -129,6 +138,7 @@ function setup() {
       add(info,'h2',item.text);
       add(info,'small',r.id);
       add(info,'p',[item.kindLabel,item.detail,item.description].filter(Boolean).join('\n'));
+      if (Object.hasOwn(data.proofs, r.id)) add(info,'p','Lean · ' + data.proofs[r.id]);
       for (const decision of data.decisions.filter(d => d.affects.includes(r.id))) {
         add(info,'h2',decision.name);
         add(info,'small',[decision.status,decision.date].filter(Boolean).join(' · '));
@@ -173,12 +183,29 @@ function setup() {
       const marker = shape('marker',{id,markerWidth:8,markerHeight:8,refX:7,refY:4,orient:'auto',markerUnits:'userSpaceOnUse'});
       shape('path',{d:'M0 0 L8 4 L0 8 Z',fill},marker);
     }
+    // A chevron follows the local tangent. The arrowhead always points to the interaction target.
+    paths.forEach((path,i) => {
+      const directions = map.edges[i].directions;
+      if (!path || !directions.length || hot.has(i)) return;
+      const length = path.getTotalLength();
+      if (length < 20) return;
+      const at = length/2;
+      const a = path.getPointAtLength(at-1), b = path.getPointAtLength(at+1);
+      const mid = path.getPointAtLength(at);
+      const g = shape('g',{transform:'translate('+mid.x+' '+mid.y+') rotate('+Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI+')'});
+      shape('rect',{x:-10,y:-7,width:20,height:14,rx:5,fill:'#fff',stroke:'#c7d5df'},g);
+      for (const dir of directions) {
+        const sign = dir==='push' ? 1 : -1;
+        shape('path',{d:'M-2 -3 L2 0 L-2 3',transform:'scale('+sign+' 1) translate('+(directions.length===2?4:0)+' 0)',fill:'none',stroke:'#08766d','stroke-width':2},g);
+      }
+    });
     for (const b of selected?.badges || []) {
       shape('rect',{x:b.at.x-b.width/2,y:b.at.y-10,width:b.width,height:20,rx:6,fill:'#08766d'});
       shape('text',{x:b.at.x,y:b.at.y+4,'text-anchor':'middle','font-size':12,fill:'white'}).textContent=b.text;
     }
     const detail = selected?.detail;
     add(routes,'h2',detail?.title || 'Relations');
+    if (!detail && map.edges.some(edge => edge.directions.length)) add(routes,'small','Arrowheads show interactions. Boxed chevrons show data direction.');
     if (detail?.description) add(routes,'p',detail.description);
     if (!detail && !map.routes.length) add(routes,'p','No visible relations at this level.');
     (detail?.steps || map.routes).forEach((row,i) => {
@@ -187,6 +214,10 @@ function setup() {
       const label = (row.number ? row.number+' · ' : '')+row.from+' → '+row.to;
       const button = add(routes,'button',label);
       add(button,'small',row.meta);
+      if (row.sources) {
+        add(button,'small',row.fromId+' → '+row.toId);
+        add(button,'small','Sources · '+row.sources.join(', '));
+      }
       buttons.set(button,index);
       button.onclick = () => highlight(index);
     });

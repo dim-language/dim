@@ -32,7 +32,8 @@ style tag pci { background warning; }
 
 - **Satu proyek, satu config.** `dim.config` harus berada di folder yang sama dengan file utama. Kalau tidak ada, `E101`.
 - Semua file proyek, yaitu file utama dan semua file yang di-`import` atau di-`amends` darinya, harus berada di folder itu atau subfoldernya (`E107`). Semuanya memakai `dim.config` yang sama.
-- `dim.config` memakai sintaks dim. Isinya hanya boleh deklarasi versi, `tech`, `tag`, `scope`, `root`, dan `style`. Statement lain di `dim.config`, atau statement konfigurasi di file `.dim`, adalah `E102`.
+- `dim.config` memakai sintaks dim. Isinya hanya boleh deklarasi versi, `tech`, `tag`, `scope`, `root`, `lint`, dan `style`. Statement lain di `dim.config`, atau statement konfigurasi di file `.dim`, adalah `E102`.
+- Gunakan `lint "W002" off;` untuk mengatur satu pemeriksaan. Setiap kode boleh diatur sekali (`E103` jika berulang). Kode atau level selain yang didukung menghasilkan `E108`. Level yang tersedia adalah `off`, `warn`, dan `error`. Secara bawaan, W001–W006 memakai `warn` dan W007–W008 memakai `off`. Lihat [daftar pemeriksaan dan nilai bawaan](/id/referensi/spesifikasi/arsitektur/#identitas-dan-lint).
 - Setiap jenis deklarasi punya namespace sendiri. Id yang sama di dua deklarasi sejenis adalah `E103`. Rujukan ke deklarasi yang tidak ada adalah `E104`.
 
 ### 5.2 `tech`

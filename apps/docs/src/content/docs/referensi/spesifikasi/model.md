@@ -42,6 +42,7 @@ Nesting that breaks this table is `E201`.
 | `paradigm` | ≥1 paradigm ([§6.6](#66-paradigms)) | `container`, `component` | containers with code units other than data types |
 | `external` | flag | `system`, `container` | |
 | `source` | block ([§6.7](#67-implementation-location-source)) | all except `person` | |
+| `verify` | `lean "proofs/Shop.lean"` | all except `person` | [Optional, never inherited](/referensi/baris-perintah/#dim-verify) |
 | `meta` | JSON object ([§6.8](#68-meta)) | all | |
 
 A missing required property is `E205`. A property that doesn't apply to the kind is `E204`.

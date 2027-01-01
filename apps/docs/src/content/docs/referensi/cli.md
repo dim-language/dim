@@ -8,7 +8,7 @@ description: Validate models, export JSON, and format DIM files in TypeScript.
 From the dim repository root, run `bun install --frozen-lockfile` followed by `bun run pack:sdk`. Replace the example archive path below with the path printed by Bun.
 
 ```sh
-npm install /path/to/dim/target/dim-sdk-0.3.2.tgz
+npm install /path/to/dim/target/dim-sdk-0.6.0.tgz
 ```
 
 The SDK includes a WebAssembly runtime. Call and await `initDim()` before using the compiler, formatter, or map.
@@ -49,3 +49,7 @@ if (formatted.text !== null) console.log(formatted.text);
 ```
 
 `createMap(model)` gives you the map state and view model computed by the Rust SDK: `map.view(state, 'en')` returns the boxes, arrows, relations, and flow steps with their text. Call `free()` when you are done. To show the map on a web page, use `renderMapHtml` and `mountAll` from `@dim/sdk/map` with `@dim/sdk/map.css`. The SDK is licensed under `GPL-2.0-only`.
+
+## Deployment maps
+
+Import `projectDeployment` from `@dim/sdk` after initializing the runtime with `await initDim()`. With the shop model, `projectDeployment(model, 'production', ['aws'], 'en')` opens the `aws` node and returns `boxes` and `routes`. Pass `[]` to close all nodes or `null` to open all of them. Each `route.edge.sources` lists original relation IDs and `route.path` contains an SVG path.

@@ -20,16 +20,49 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.3'
+      - run: bun scripts/generate-model.mjs --check
       - name: Verify bundled SDK runtime against Rust sources
         run: bun packages/sdk-typescript/scripts/verify-runtime.mjs
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal --component cargo
+      - name: Check dependency boundaries and isolated SDK features
+        run: |
+          bun scripts/check-architecture.mjs
+          cargo +1.99.1 test --locked -p dim --no-default-features
+          cargo +1.99.1 test --locked -p dim --no-default-features --features edit --test edit
+          cargo +1.99.1 test --locked -p dim --no-default-features --features map --test map
       - run: cargo +1.99.1 test --workspace --locked
+      - name: Verify the example proofs with Lean 4
+        # Proof files execute code. Never run them on pull requests.
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        run: |
+          version=$(sed -n 's/^leanprover\/lean4:v//p' apps/docs/examples/lean/lean-toolchain)
+          archive="lean-$version-linux.tar.zst"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/leanprover/lean4/releases/download/v$version/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/lean-$version-linux/bin:$PATH"
+          lean --version
+          DIM_TEST_LEAN=1 cargo +1.99.1 test --locked -p dim-cli --test verify
       - name: Check the shop examples with the CLI
         run: |
           cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/shop/main.dim
           cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/shop/to-be.dim
           cargo +1.99.1 run --locked --quiet -p dim-cli -- check apps/docs/examples/review/main.dim
+      - name: Validate machine-readable review reports
+        run: |
+          dim=target/debug/dim
+          "$dim" check apps/docs/examples/shop/main.dim --json > check.json
+          "$dim" check apps/docs/examples/openapi/main.dim --sources --openapi apps/docs/examples/openapi/api.yaml --deny-unknown --json > contracts.json
+          jq -e '.drift.openapi == {"checked": 1, "unknown": 0, "failed": 0}' contracts.json
+          "$dim" lint apps/docs/examples/review/main.dim --strict --json > lint.json
+          "$dim" diff apps/docs/examples/shop/main.dim apps/docs/examples/shop/to-be.dim --json > diff.json
+          "$dim" diff --base HEAD apps/docs/examples/shop/main.dim --json > base.json
+          jq -e '.schemaVersion == 1 and .command == "check" and .diagnostics == []' check.json
+          jq -e '.schemaVersion == 1 and .command == "lint" and .findings == []' lint.json
+          jq -e '.schemaVersion == 1 and .command == "diff" and any(.changes[]; .kind == "removed" and .beforeLocation.file != null)' diff.json
+          jq -e '.base == "HEAD" and .changes == [] and .diagnostics == []' base.json
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -37,8 +70,20 @@ jobs:
       - name: Build dim-lsp for the VS Code tests
         run: cargo +1.99.1 build --locked -p dim-lsp
       - run: bun install --frozen-lockfile
+      - name: Verify SDK package and documentation for manual runs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          bun run check
+          bun packages/sdk-typescript/scripts/test-package.mjs
+          bun run --cwd apps/docs build
       - name: Test VS Code extension against dim-lsp
         run: bun run --cwd packages/vscode test
+      - name: Test the extension in VS Code
+        run: xvfb-run -a bun run --cwd packages/vscode test:host
+      - name: Verify the MCP client against the shop project
+        run: |
+          cargo build --locked -p dim-mcp
+          node crates/dim-mcp/smoke.mjs
       - name: Detect runtime changes
         if: github.ref == 'refs/heads/main'
         id: runtime

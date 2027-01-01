@@ -8,3 +8,6 @@ pub mod map;
 
 mod project;
 pub use project::{CompiledProject, FormattedFile, ProjectDiagnostic, compile_project, format_file};
+
+pub mod diff;
+pub mod lint;

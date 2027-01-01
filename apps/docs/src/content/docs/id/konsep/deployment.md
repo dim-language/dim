@@ -7,6 +7,17 @@ Tim platform ingin tahu container mana yang berjalan di cluster yang sama sebelu
 
 Model software menjawab **software-nya terdiri dari apa**. Deployment menjawab **di mana software itu berjalan**. Hierarkinya berbeda (environment → region → cluster → mesin), dan satu container bisa berjalan di banyak tempat. Karena itu deployment adalah hierarki kedua yang merujuk ke model software, bukan bagian dari nesting-nya.
 
+Coba dari folder `apps/docs/examples/shop` di repositori Dim.
+
+```sh
+dim render main.dim --environment production -o production.html
+dim dev main.dim --environment production
+```
+
+Buka `production.html` atau URL lokal dari `dim dev`. Di **Placements**, pilih `apiPods` untuk melihat path dan jumlah replika. Pilih **Node depth 1** dan cari panah **EKS → RDS**. Daftar relasi mencantumkan `insertOrder`, `selectOrder`, dan `recordRefund`. Pilih **Overview** untuk menutup AWS Jakarta. Ketiga relasi kini internal, jadi panahnya hilang.
+
+Di editor web dan macOS, pilih **Software** di bilah alat peta, lalu **Production**. Perbesar peta untuk membuka node atau pilih `apiPods` di panel Struktur. Klik penempatan untuk melihat jumlah replika, container, dan lokasi di file sumber. Klik label panah untuk melihat relasi asal. Ubah deployment lewat kode. Pilih **Software** untuk kembali ke pengeditan di peta dan alur.
+
 ```dim
 environment production "Production" {
   description "One AWS region, with a managed database.";

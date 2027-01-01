@@ -49,7 +49,9 @@ view onboarding "Ringkasan checkout" {
 }
 ```
 
-`focus` menerima beberapa path yang dipisahkan spasi atau satu grup. Tampilan mempertahankan leluhur dan turunan elemen fokus. `dependencies` menambahkan tujuan langsung dari relasi keluar. `hideExternal` menyembunyikan elemen eksternal beserta turunannya. Batasi tingkat detail dengan `depth system`, `depth container`, `depth component`, atau `depth code`. Tampilan mengatur presentasi dan tidak membatasi hak akses.
+`focus` menerima beberapa path yang dipisahkan spasi atau satu grup. Anggota tampilan mencakup elemen fokus, leluhur, dan turunannya. `dependencies` menambahkan tujuan relasi keluar dari fokus atau turunannya, beserta leluhur dan turunan tujuan. Penelusuran berhenti setelah satu langkah. `hideExternal` menyembunyikan elemen eksternal beserta turunannya.
+
+`depth` membatasi jenis elemen yang terlihat. Pilih `system`, `container`, `component`, atau `code` (bawaan). Pada `depth component`, tampilan membuka induk hingga semua component terpilih terlihat, termasuk component bersarang. Endpoint dan kode tetap tersembunyi. MCP menampilkan path yang terlihat pada batas ini. [Penampil HTML](/id/referensi/baris-perintah/) mengangkat relasi anggota tersembunyi ke leluhur yang terlihat pada setiap level. Tampilan mengatur presentasi dan tidak membatasi hak akses.
 
 ## Keputusan
 

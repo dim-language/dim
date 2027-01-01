@@ -8,8 +8,8 @@ use crate::diag::Diagnostic;
 use crate::lexer::{Token, lex};
 use crate::parser::parse;
 
-/// Panjang baris maksimum untuk blok satu baris (SPEC §17.1 aturan 5).
-const MAX_LINE: usize = 100;
+/// Target lebar baris, termasuk indentasi dan tanda akhir.
+const MAX_LINE: usize = 80;
 
 /// Format satu file (`.dim` atau `dim.config`) tanpa memuat file lain. Teks dengan error lexing atau parsing
 /// tidak diformat; error-nya dikembalikan.
@@ -52,8 +52,7 @@ pub fn format_touched(source: &str, ranges: &[Range<usize>]) -> Result<String, V
     sorted.sort_by_key(|(r, ..)| std::cmp::Reverse(r.start));
     let mut out = source.to_string();
     for (range, depth, stmt) in sorted {
-        let ctx = if depth == 0 { Ctx::Top } else { Ctx::Element };
-        let lines = f.stmt(stmt, ctx, depth);
+        let lines = f.stmt(stmt, depth);
         let text = lines.join("\n");
         // Statement yang mulai di awal barisnya diberi indentasi lengkap; yang berbagi baris tidak.
         let line_start = out[..range.start].rfind('\n').map_or(0, |n| n + 1);
@@ -65,6 +64,40 @@ pub fn format_touched(source: &str, ranges: &[Range<usize>]) -> Result<String, V
         }
     }
     Ok(out)
+}
+
+/// Only break whitespace between tokens. Escaped strings, paths and other
+/// indivisible tokens may exceed the target width.
+fn wrap_head(lines: &mut Vec<String>, head: &str, suffix: &str, depth: usize) {
+    let tokens = lex(0, head, &mut Vec::new());
+    let mut line = indent(depth);
+    let mut width = line.len();
+    let mut start = 0;
+    for pair in tokens.windows(2) {
+        let end = pair[0].span.end;
+        let next = pair[1].span.start;
+        if end == next && end != head.len() {
+            continue;
+        }
+        let word = &head[start..end];
+        let len = word.chars().count();
+        let tail = if end == head.len() { suffix.len() } else { 0 };
+        if start != 0 {
+            if width + 1 + len + tail > MAX_LINE {
+                lines.push(line);
+                line = indent(depth + 1);
+                width = line.len();
+            } else {
+                line.push(' ');
+                width += 1;
+            }
+        }
+        line.push_str(word);
+        width += len;
+        start = next;
+    }
+    line.push_str(suffix);
+    lines.push(line);
 }
 
 /// Konteks blok, menentukan urutan statement di dalamnya.
@@ -116,6 +149,7 @@ const PROP_ORDER: &[&str] = &[
     "tags",
     "external",
     "source",
+    "verify",
     "meta",
 ];
 
@@ -141,8 +175,6 @@ enum Line {
 
 struct Entry<'a> {
     stmt: &'a Stmt,
-    /// Kunci urutan: (grup, sub-urutan, kunci teks untuk `import`).
-    key: (u32, u32, String),
     /// Grup untuk aturan baris kosong wajib (SPEC §17.1 aturan 8).
     blank_group: u32,
     leading: Vec<Line>,
@@ -196,15 +228,17 @@ impl<'a> Formatter<'a> {
                 continue;
             }
             let inside = span.start <= r.start && r.end <= span.end;
-            if inside
-                && let Some(block) = s.block()
-                && let Some(inner) = self.touched(&block.stmts, r, depth + 1, Some((s, depth)))
-            {
-                return Some(inner);
+            if inside && let Some(block) = s.block() {
+                // A wrapped relation's body is indented relative to the arrow.
+                let continued = matches!(s, Stmt::Relation(_)) && self.src[span.start..block.span.start].contains('\n');
+                let child_depth = depth + 1 + usize::from(continued);
+                if let Some(inner) = self.touched(&block.stmts, r, child_depth, Some((s, depth))) {
+                    return Some(inner);
+                }
             }
             // Di dalam blok satu baris, atau melewati batas statement ini: format bloknya.
             if let Some((p, pd)) = parent
-                && (!inside || !self.src[p.span().start..p.span().end].contains('\n'))
+                && (!inside || p.block().is_some_and(|b| !self.slice(b.span).contains('\n')))
             {
                 return Some((p, pd));
             }
@@ -220,14 +254,32 @@ impl<'a> Formatter<'a> {
     /// Isi blok (atau file) antara `start` dan `end`, berurutan kanonik.
     fn list(&self, stmts: &[Stmt], ctx: Ctx, start: usize, end: usize, depth: usize) -> Vec<String> {
         let (mut entries, dangling) = self.entries(stmts, ctx, start, end);
-        if ctx != Ctx::Sequence {
-            entries.sort_by(|a, b| a.key.cmp(&b.key));
+        // A child can extend its parent and contribute relations to the same
+        // ordered model. Never move properties across declarations or unset.
+        if !matches!(ctx, Ctx::Top | Ctx::Sequence) {
+            let props = if ctx == Ctx::Relation {
+                RELATION_ORDER
+            } else {
+                PROP_ORDER
+            };
+            for run in entries.split_mut(|e| !matches!(e.stmt, Stmt::Prop(_) | Stmt::Member(_))) {
+                run.sort_by_key(|e| match e.stmt {
+                    Stmt::Prop(p) => (0, position(props, &p.key.name)),
+                    Stmt::Member(m) => (1, position(MEMBER_ORDER, &m.key.name)),
+                    _ => unreachable!(),
+                });
+            }
         }
         let pad = indent(depth);
         let mut out: Vec<String> = Vec::new();
         let mut prev: Option<(u32, bool)> = None;
         for e in &entries {
-            let multi = self.is_multiline_block(e.stmt, ctx, depth);
+            let mut lines = self.stmt(e.stmt, depth);
+            let multi = lines.len() > 1
+                && matches!(
+                    e.stmt,
+                    Stmt::Element(_) | Stmt::Relation(_) | Stmt::Extend { .. } | Stmt::Deploy { .. }
+                );
             let mut lead: &[Line] = &e.leading;
             let author_blank = lead.first() == Some(&Line::Blank);
             while lead.first() == Some(&Line::Blank) {
@@ -248,7 +300,6 @@ impl<'a> Formatter<'a> {
                     Line::Comment(c) => out.push(format!("{pad}{c}")),
                 }
             }
-            let mut lines = self.stmt(e.stmt, ctx, depth);
             if let (Some(t), Some(last)) = (&e.trailing, lines.last_mut()) {
                 last.push(' ');
                 last.push_str(t);
@@ -284,11 +335,9 @@ impl<'a> Formatter<'a> {
             if let (Some(t), Some(last)) = (trailing, entries.last_mut()) {
                 last.trailing = Some(t);
             }
-            let (key, blank_group) = sort_key(s, ctx);
             entries.push(Entry {
                 stmt: s,
-                key,
-                blank_group,
+                blank_group: blank_group(s, ctx),
                 leading,
                 trailing: None,
             });
@@ -357,100 +406,78 @@ impl<'a> Formatter<'a> {
         lines.push(Line::Comment(c));
     }
 
-    /// Elemen, relasi, atau `extend` yang ditulis dengan blok banyak baris (SPEC §17.1 aturan 8).
-    fn is_multiline_block(&self, s: &Stmt, ctx: Ctx, depth: usize) -> bool {
-        matches!(
-            s,
-            Stmt::Element(_) | Stmt::Relation(_) | Stmt::Extend { .. } | Stmt::Deploy { .. }
-        ) && self.stmt(s, ctx, depth).len() > 1
-    }
-
-    // -----------------------------------------------------------------------
-    // Satu statement
-    // -----------------------------------------------------------------------
-
     /// Baris statement, sudah berindentasi.
-    fn stmt(&self, s: &Stmt, _ctx: Ctx, depth: usize) -> Vec<String> {
-        let pad = indent(depth);
-        let head = self.head(s);
-        match s {
-            Stmt::Prop(p) if p.json.is_some() => self.meta(p, depth),
-            Stmt::Prop(p)
-                if p.values
-                    .iter()
-                    .any(|v| matches!(v, Value::Text(Text { multiline: true, .. }))) =>
+    fn stmt(&self, s: &Stmt, depth: usize) -> Vec<String> {
+        let block = block_of(s);
+        let head_end = block.map_or(s.span().end, |(b, ..)| b.span.start);
+        let commented = self.has_comment(s.span().start..head_end);
+        if commented && block.is_none() {
+            // Keep the delimiter on its own line if a // comment precedes it.
+            return vec![format!("{}{}", indent(depth), self.slice(s.span()))];
+        }
+        if let Stmt::Prop(p) = s {
+            if p.json.is_some() {
+                return self.meta(p, depth);
+            }
+            if p.values
+                .iter()
+                .any(|v| matches!(v, Value::Text(Text { multiline: true, .. })))
             {
-                self.multiline_prop(p, depth)
+                return self.multiline_prop(p, depth);
             }
-            _ => match block_of(s) {
-                Some((block, inner_ctx, always)) => self.with_block(s, &head, block, inner_ctx, always, depth),
-                None => vec![format!("{pad}{head};")],
-            },
         }
-    }
 
-    fn with_block(&self, s: &Stmt, head: &str, block: &Block, ctx: Ctx, always: bool, depth: usize) -> Vec<String> {
+        let body = block.filter(|(b, ..)| !b.stmts.is_empty() || self.has_comment(b.span.start..b.span.end));
+        let mut suffix = match (body, block) {
+            (Some(_), _) => " {",
+            (_, Some((_, _, always))) if always || matches!(s, Stmt::Prop(_)) => " {}",
+            _ => ";",
+        };
+        let mut lines = Vec::new();
         let pad = indent(depth);
-        if block.stmts.is_empty() && !self.has_comment(block.span.start..block.span.end) {
-            return vec![if always || matches!(s, Stmt::Prop(_)) {
-                format!("{pad}{head} {{}}")
+        let head = if commented {
+            let raw = &self.src[s.span().start..head_end];
+            let trimmed = raw.trim_end();
+            if raw[trimmed.len()..].contains('\n') {
+                suffix = suffix.trim_start();
+                format!("{trimmed}\n{pad}")
             } else {
-                format!("{pad}{head};")
-            }];
-        }
-        if let Some(line) = self.inline(head, block, ctx, depth) {
-            return vec![line];
-        }
-        let mut out = vec![format!("{pad}{head} {{")];
-        out.extend(self.list(&block.stmts, ctx, block.span.start + 1, block.span.end - 1, depth + 1));
-        out.push(format!("{pad}}}"));
-        out
-    }
-
-    /// Blok satu baris (SPEC §17.1 aturan 5), kalau semua syaratnya terpenuhi.
-    fn inline(&self, head: &str, block: &Block, ctx: Ctx, depth: usize) -> Option<String> {
-        if block.stmts.len() > 3 || self.has_comment(block.span.start..block.span.end) {
-            return None;
-        }
-        let mut ordered: Vec<(&Stmt, (u32, u32, String))> =
-            block.stmts.iter().map(|s| (s, sort_key(s, ctx).0)).collect();
-        if ctx != Ctx::Sequence {
-            ordered.sort_by(|a, b| a.1.cmp(&b.1));
-        }
-        let mut parts = Vec::new();
-        for (s, _) in ordered {
-            match s {
-                Stmt::Prop(p) if p.json.is_some() => return None,
-                Stmt::Prop(p)
-                    if p.values
-                        .iter()
-                        .any(|v| matches!(v, Value::Text(Text { multiline: true, .. }))) =>
-                {
-                    return None;
+                trimmed.to_owned()
+            }
+        } else {
+            self.head(s)
+        };
+        let mut level = depth;
+        if commented || pad.len() + head.chars().count() + suffix.len() <= MAX_LINE {
+            lines.push(format!("{pad}{head}{suffix}"));
+        } else if let Stmt::Relation(r) = s {
+            lines.push(format!("{pad}{}:", r.id.name));
+            level += 1;
+            let continuation = indent(level);
+            lines.push(format!("{continuation}{}", path(&r.from)));
+            let mut target = format!("{continuation}-> {}", path(&r.to));
+            if let Some(label) = &r.label {
+                let text = self.slice(label.span);
+                if target.chars().count() + 1 + text.chars().count() + suffix.len() > MAX_LINE {
+                    lines.push(target);
+                    target = continuation;
+                } else {
+                    target.push(' ');
                 }
-                Stmt::Prop(_) | Stmt::Member(_) | Stmt::Step { .. } => {}
-                _ => return None,
+                target.push_str(text);
             }
-            let lines = self.stmt(s, ctx, 0);
-            if lines.len() != 1 {
-                return None;
-            }
-            parts.push(lines.into_iter().next()?);
+            lines.push(format!("{target}{suffix}"));
+        } else {
+            wrap_head(&mut lines, &head, suffix, depth);
         }
-        let line = format!("{}{head} {{ {} }}", indent(depth), parts.join(" "));
-        (line.chars().count() <= MAX_LINE).then_some(line)
+        if let Some((b, ctx, _)) = body {
+            lines.extend(self.list(&b.stmts, ctx, b.span.start + 1, b.span.end - 1, level + 1));
+            lines.push(format!("{}}}", indent(level)));
+        }
+        lines
     }
 
     fn head(&self, s: &Stmt) -> String {
-        let head_end = match s.block() {
-            Some(b) => b.span.start,
-            None => s.span().end,
-        };
-        if self.has_comment(s.span().start..head_end) {
-            // Komentar di tengah kepala statement tidak dipindah; kepalanya ditulis apa adanya.
-            let raw = self.src[s.span().start..head_end].trim_end();
-            return raw.trim_end_matches(';').trim_end().to_string();
-        }
         match s {
             Stmt::Version(t, _) => format!("dim {}", self.text(t)),
             Stmt::Import(t, _) => format!("import {}", self.text(t)),
@@ -624,10 +651,7 @@ fn multiline_content(raw: &str) -> Vec<String> {
             if l.trim().is_empty() {
                 String::new()
             } else {
-                l.strip_prefix(closing_indent)
-                    .unwrap_or(l.trim_start())
-                    .trim_end()
-                    .to_string()
+                l.strip_prefix(closing_indent).unwrap_or(l.trim_start()).to_string()
             }
         })
         .collect()
@@ -639,6 +663,7 @@ fn block_of(s: &Stmt) -> Option<(&Block, Ctx, bool)> {
     match s {
         Stmt::Element(e) => e.body.as_ref().map(|b| (b, Ctx::Element, e.kind == Kind::Environment)),
         Stmt::Relation(r) => r.body.as_ref().map(|b| (b, Ctx::Relation, false)),
+        Stmt::Member(m) => m.body.as_ref().map(|b| (b, Ctx::Element, true)),
         Stmt::Prop(p) => p.block.as_ref().map(|b| (b, Ctx::Source, false)),
         Stmt::Decl(d) => d.body.as_ref().map(|b| (b, Ctx::Element, false)),
         Stmt::Extend { body, .. } => Some((body, Ctx::Element, true)),
@@ -650,64 +675,39 @@ fn block_of(s: &Stmt) -> Option<(&Block, Ctx, bool)> {
     }
 }
 
-/// Kunci urutan dan grup baris kosong (SPEC §17.2).
-fn sort_key(s: &Stmt, ctx: Ctx) -> ((u32, u32, String), u32) {
-    let none = String::new;
+/// Grup hanya menentukan baris kosong, bukan urutan eksekusi.
+fn blank_group(s: &Stmt, ctx: Ctx) -> u32 {
     match ctx {
-        Ctx::Sequence => ((0, 0, none()), 0),
-        Ctx::Relation => match s {
-            Stmt::Prop(p) => ((0, position(RELATION_ORDER, &p.key.name), none()), 0),
-            _ => ((1, 0, none()), 0),
-        },
-        Ctx::Source => match s {
-            Stmt::Prop(p) => ((0, position(PROP_ORDER, &p.key.name), none()), 0),
-            _ => ((1, 0, none()), 0),
-        },
-        Ctx::Flow => match s {
-            Stmt::Prop(p) => ((0, position(PROP_ORDER, &p.key.name), none()), 0),
-            _ => ((1, 0, none()), 0),
-        },
         Ctx::Element => match s {
-            Stmt::Prop(p) => ((0, position(PROP_ORDER, &p.key.name), none()), 0),
-            Stmt::Unset { .. } => ((0, 1000, none()), 0),
-            Stmt::Member(m) => ((1, position(MEMBER_ORDER, &m.key.name), none()), 0),
-            // `deploy` mengikuti properti tanpa baris kosong, seperti di `apps/docs/examples/shop`.
-            Stmt::Deploy { .. } => ((1, 100, none()), 0),
-            Stmt::Element(_) => ((2, 0, none()), 1),
-            Stmt::Omit { .. } => ((3, 0, none()), 2),
-            Stmt::Extend { .. } => ((4, 0, none()), 3),
-            Stmt::Relation(_) => ((5, 0, none()), 4),
-            _ => ((6, 0, none()), 5),
+            Stmt::Prop(_) | Stmt::Member(_) | Stmt::Unset { .. } | Stmt::Deploy { .. } => 0,
+            Stmt::Element(_) => 1,
+            Stmt::Omit { .. } => 2,
+            Stmt::Extend { .. } => 3,
+            Stmt::Relation(_) => 4,
+            _ => 5,
         },
-        Ctx::Top => {
-            let (g, sub, text) = match s {
-                Stmt::Version(..) => (0, 0, none()),
-                Stmt::Amends(..) => (0, 1, none()),
-                Stmt::Import(t, _) => (1, 0, t.value.clone()),
-                Stmt::Decl(d) => match d.kind {
-                    crate::ast::DeclKind::Tech => (2, 0, none()),
-                    crate::ast::DeclKind::Tag => (3, 0, none()),
-                    crate::ast::DeclKind::Scope => (4, 0, none()),
-                    crate::ast::DeclKind::Root => (5, 0, none()),
-                    crate::ast::DeclKind::Style => {
-                        let sel = d.head.first().and_then(|v| v.word()).unwrap_or("");
-                        (6, position(&["kind", "role", "tag"], sel), none())
-                    }
-                },
-                Stmt::Element(e) => match e.kind {
-                    Kind::Person => (7, 0, none()),
-                    Kind::System => (8, 0, none()),
-                    Kind::Environment => (12, 0, none()),
-                    _ => (8, 1, none()),
-                },
-                Stmt::Extend { .. } => (9, 0, none()),
-                Stmt::Relation(_) => (10, 0, none()),
-                Stmt::Flow { .. } => (11, 0, none()),
-                Stmt::Remove { .. } => (13, 0, none()),
-                _ => (14, 0, none()),
-            };
-            ((g, sub, text), g)
-        }
+        Ctx::Top => match s {
+            Stmt::Version(..) | Stmt::Amends(..) => 0,
+            Stmt::Import(..) => 1,
+            Stmt::Decl(d) => match d.kind {
+                crate::ast::DeclKind::Tech => 2,
+                crate::ast::DeclKind::Tag => 3,
+                crate::ast::DeclKind::Scope => 4,
+                crate::ast::DeclKind::Root => 5,
+                crate::ast::DeclKind::Style => 6,
+            },
+            Stmt::Element(e) => match e.kind {
+                Kind::Person => 7,
+                Kind::Environment => 12,
+                _ => 8,
+            },
+            Stmt::Extend { .. } => 9,
+            Stmt::Relation(_) => 10,
+            Stmt::Flow { .. } => 11,
+            Stmt::Remove { .. } => 13,
+            _ => 14,
+        },
+        _ => 0,
     }
 }
 
@@ -766,7 +766,7 @@ mod tests {
             r#"dim "0.6";
 system shop "Online Shop"{
   container db "Orders DB" { tags pci ; role database; tech postgres;}
-  saveOrder:api.orders->db { data push api.orders.order; op write; }
+  saveOrder:api.orders->db { data push string; op write; }
   container api "API" {
     tech kotlin;
     component orders "Orders" { description "Stores orders."; }
@@ -777,26 +777,36 @@ system shop "Online Shop"{
             r#"dim "0.6";
 
 system shop "Online Shop" {
-  container db "Orders DB" { role database; tech postgres; tags pci; }
-
-  container api "API" {
-    role service;
-    tech kotlin;
-
-    component orders "Orders" { description "Stores orders."; }
+  container db "Orders DB" {
+    role database;
+    tech postgres;
+    tags pci;
   }
 
-  saveOrder: api.orders -> db { op write; data push api.orders.order; }
+  saveOrder: api.orders -> db {
+    op write;
+    data push string;
+  }
+
+  container api "API" {
+    tech kotlin;
+
+    component orders "Orders" {
+      description "Stores orders.";
+    }
+
+    role service;
+  }
 }
 "#,
         );
     }
 
     #[test]
-    fn comments_move_with_their_statement() {
+    fn comments_stay_with_their_statement() {
         check(
             "dim \"0.6\";\n\nsystem s \"S\" {\n  // relasi\n  r: a -> b { op use; } // ekor\n  // anak\n  container a \"A\" { role app; }\n  /* akhir */\n}\n",
-            "dim \"0.6\";\n\nsystem s \"S\" {\n  // anak\n  container a \"A\" { role app; }\n\n  // relasi\n  r: a -> b { op use; } // ekor\n  /* akhir */\n}\n",
+            "dim \"0.6\";\n\nsystem s \"S\" {\n  // relasi\n  r: a -> b {\n    op use;\n  } // ekor\n\n  // anak\n  container a \"A\" {\n    role app;\n  }\n  /* akhir */\n}\n",
         );
     }
 
@@ -809,6 +819,22 @@ system shop "Online Shop" {
     }
 
     #[test]
+    fn line_comments_cannot_swallow_statement_delimiters() {
+        check(
+            "system s \"S\" // system\n{ description \"S.\" // text\n  ; }",
+            "system s \"S\" // system\n{\n  description \"S.\" // text\n  ;\n}\n",
+        );
+    }
+
+    #[test]
+    fn multiline_prose_keeps_significant_trailing_spaces() {
+        check(
+            "description \"\"\"\n  Hi.  \n  \"\"\";",
+            "description \"\"\"\n  Hi.  \n  \"\"\";\n",
+        );
+    }
+
+    #[test]
     fn empty_element_blocks_are_dropped() {
         check(
             "dim \"0.6\";\nperson p \"P\" {}\nextend p {}\n",
@@ -817,18 +843,45 @@ system shop "Online Shop" {
     }
 
     #[test]
-    fn imports_are_sorted_and_header_kept_together() {
+    fn imports_and_removals_keep_source_order() {
         check(
             "dim \"0.6\";\namends \"a.dim\";\nimport \"z.dim\";\nimport \"b.dim\";\nremove x;\nperson p \"P\";\n",
-            "dim \"0.6\";\namends \"a.dim\";\n\nimport \"b.dim\";\nimport \"z.dim\";\n\nperson p \"P\";\n\nremove x;\n",
+            "dim \"0.6\";\namends \"a.dim\";\n\nimport \"z.dim\";\nimport \"b.dim\";\n\nremove x;\n\nperson p \"P\";\n",
         );
     }
 
     #[test]
-    fn long_inline_blocks_break() {
+    fn relation_width_counts_the_open_brace_and_unicode_characters() {
+        let label = "é".repeat(80 - r#"r: a -> b "" {"#.len());
+        let same = format!("r: a -> b \"{label}\" {{\n  op use;\n}}\n");
+        check(&same, &same);
+        check(
+            &format!("r: a -> b \"{label}x\" {{ op use; }}"),
+            &format!("r:\n  a\n  -> b \"{label}x\" {{\n    op use;\n  }}\n"),
+        );
+    }
+
+    #[test]
+    fn long_strings_keep_their_escapes_and_internal_spaces() {
+        let value = r#""A long description with  spaces, \"quotes\" and punctuation that must stay intact.""#;
+        check(
+            &format!("person p \"P\" {{ description {value}; }}"),
+            &format!("person p \"P\" {{\n  description\n    {value};\n}}\n"),
+        );
+    }
+
+    #[test]
+    fn long_relation_indents_its_body_relative_to_the_arrow() {
         let src = "dim \"0.6\";\n\nsystem s \"S\" {\n  r: aVeryLongElementName.withAChild -> anotherVeryLongElementName.withAnotherChild { op call; tech https; }\n}\n";
         let got = format(src).unwrap();
-        assert!(got.contains("{\n    op call;\n    tech https;\n  }"), "{got}");
+        assert!(got.contains("  r:\n    aVeryLongElementName.withAChild\n    -> anotherVeryLongElementName.withAnotherChild {\n      op call;\n      tech https;\n    }"), "{got}");
+        assert_eq!(format(&got).unwrap(), got);
+        let edited = got.replace("op call", "op   call");
+        let at = edited.find("op   call").unwrap();
+        assert_eq!(
+            format_touched(&edited, std::slice::from_ref(&(at..at + 2))).unwrap(),
+            got
+        );
     }
 
     #[test]
@@ -839,7 +892,7 @@ system shop "Online Shop" {
         let got = format_touched(src, &[at..at + 5]).unwrap();
         assert_eq!(
             got,
-            "dim \"0.6\";\n\nsystem s \"S\" {\n  container   a  \"A\" { role app; }\n  container b \"B\" { role service; tech x; }\n}\n"
+            "dim \"0.6\";\n\nsystem s \"S\" {\n  container   a  \"A\" { role app; }\n  container b \"B\" {\n    role service;\n    tech x;\n  }\n}\n"
         );
     }
 }

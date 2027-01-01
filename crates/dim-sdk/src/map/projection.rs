@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::i18n::Lang;
 use crate::map::text;
 use crate::map::tree::{LiftedItem, lifted_steps};
-use crate::map::{Geometry, Layout, LiftedEdge, MapBox, Pt, Tree, geometry};
+use crate::map::{Curve, Geometry, Layout, LiftedEdge, MapBox, Pt, Tree, geometry};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectedRoute {
@@ -114,8 +114,17 @@ pub fn project_map_at_zoom(
         if chars == 0 && text.is_empty() {
             continue;
         }
-        let width = (16. + 6. * chars as f32 + badge_width) * unit;
-        let at = label_anchor(g.mid, width, &obstacles, &occupied, unit);
+        // Below 100% the step number takes precedence over a grouped relation count.
+        let width = if zoom < 1. && n > 1 && !text.is_empty() {
+            badge_width + 4.
+        } else if zoom < 1. && n > 1 {
+            12. + 7. * n.to_string().len() as f32
+        } else {
+            16. + 7. * chars as f32 + badge_width
+        }
+        .max(24.)
+            * unit;
+        let at = label_anchor(*g, width, &layout.boxes, &occupied, unit);
         occupied.push((at, width));
         if route.in_flow {
             badges.push(Badge {
@@ -138,45 +147,107 @@ pub fn project_map_at_zoom(
     }
 }
 
-/// Search near the longest segment. Bound displacement so a crowded label
-/// stays associated with its connector even when no position is entirely free.
-fn label_anchor(mid: Pt, width: f32, obstacles: &[&MapBox], occupied: &[(Pt, f32)], unit: f32) -> Pt {
-    let mut best = mid;
-    let mut least = usize::MAX;
-    for (dx, dy) in [
-        (0., 0.),
-        (0., -22.),
-        (0., 22.),
+/// Prefer the midpoint of the longest segment. When a title or another
+/// label covers it, try nearby positions on the same connector first.
+pub(super) fn label_anchor(g: Geometry, width: f32, obstacles: &[MapBox], occupied: &[(Pt, f32)], unit: f32) -> Pt {
+    let mid = g.mid;
+    let points: &[Pt] = match g.curve {
+        Curve::Line(p, q) => &[p, q],
+        Curve::Elbow(p, a, b, q) => &[p, a, b, q],
+        Curve::Detour(p, a, b, c, d, q) => &[p, a, b, c, d, q],
+        Curve::Quad(..) | Curve::Cubic(..) => &[],
+    };
+    let on_route = points.windows(2).flat_map(|pair| {
+        let (a, b) = (pair[0], pair[1]);
+        // Sample long segments densely enough to find a free slot beside a card.
+        let steps = (((b.x - a.x).abs() + (b.y - a.y).abs()) / (12. * unit))
+            .clamp(8., 64.)
+            .ceil();
+        (1..steps as usize).map(move |i| {
+            let t = i as f32 / steps;
+            Pt {
+                x: a.x + (b.x - a.x) * t,
+                y: a.y + (b.y - a.y) * t,
+            }
+        })
+    });
+    let offsets = [
+        (0., -26.),
+        (0., 26.),
         (-24., 0.),
         (24., 0.),
-        (0., -44.),
-        (0., 44.),
+        (0., -52.),
+        (0., 52.),
         (-48., 0.),
         (48., 0.),
-        (0., -66.),
-        (0., 66.),
-    ] {
-        let at = Pt {
-            x: mid.x + dx * unit,
-            y: mid.y + dy * unit,
-        };
+        (0., -78.),
+        (0., 78.),
+    ];
+    let nearby = offsets.into_iter().map(|(dx, dy)| Pt {
+        x: mid.x + dx * unit,
+        y: mid.y + dy * unit,
+    });
+    // Short detours above or beside a root may have less than half a
+    // target of clearance. Slide the label just past the nearest boundary.
+    let boundaries = obstacles
+        .iter()
+        .filter(|b| b.member.is_none())
+        .flat_map(|b| {
+            let pad = 13. * unit;
+            [
+                Pt { x: mid.x, y: b.y - pad },
+                Pt {
+                    x: mid.x,
+                    y: b.y + b.h + pad,
+                },
+                Pt {
+                    x: b.x - width / 2. - unit,
+                    y: mid.y,
+                },
+                Pt {
+                    x: b.x + b.w + width / 2. + unit,
+                    y: mid.y,
+                },
+            ]
+        })
+        .filter(|p| (p.x - mid.x).abs().max((p.y - mid.y).abs()) <= 16. * unit);
+    let mut best = mid;
+    let mut least = f32::INFINITY;
+    let along = std::iter::once(mid).chain(on_route).map(|at| (at, true));
+    for (at, on_line) in along.chain(nearby.chain(boundaries).map(|at| (at, false))) {
+        let distance = (at.x - mid.x).powi(2) + (at.y - mid.y).powi(2);
+        if distance > (if on_line { 240. * unit } else { 128. * unit }).powi(2) {
+            continue;
+        }
+        // A label can travel farther along its own line without losing the
+        // association. Sideways movement should be small in a narrow gap.
+        let penalty = distance / if on_line { 512. } else { 14. };
+        if penalty >= least {
+            continue;
+        }
         let labels = occupied
             .iter()
-            .filter(|(p, w)| (p.x - at.x).abs() < (w + width) / 2. + 2. * unit && (p.y - at.y).abs() < 22. * unit)
+            .filter(|(p, w)| (p.x - at.x).abs() < (w + width) / 2. + 2. * unit && (p.y - at.y).abs() < 26. * unit)
             .count();
-        let boxes = obstacles
+        // An open region can contain connectors, but its title still needs room.
+        // Members are already covered by their card. Prefer grazing a border
+        // over covering the content when there is no completely clear spot.
+        let covered: f32 = obstacles
             .iter()
-            .filter(|b| {
-                at.x + width / 2. > b.x
-                    && at.x - width / 2. < b.x + b.w
-                    && at.y + 10. * unit > b.y
-                    && at.y - 10. * unit < b.y + b.h
+            .filter(|b| b.member.is_none())
+            .map(|b| {
+                let h = if b.region {
+                    crate::map::layout::HEADER.max(26. * unit)
+                } else {
+                    b.h.max(20. * unit)
+                };
+                let dx = (at.x + width / 2.).min(b.x + b.w) - (at.x - width / 2.).max(b.x);
+                let dy = (at.y + 12. * unit).min(b.y + h) - (at.y - 12. * unit).max(b.y);
+                dx.max(0.) * dy.max(0.)
             })
-            .count();
-        // Crossing a box by a few pixels at its edge is preferable to
-        // moving the label onto the content in the center of another box.
-        let cost = 8 * labels + boxes.min(1);
-        if cost == 0 {
+            .sum();
+        let cost = labels as f32 * width * 24. * unit + covered + penalty;
+        if cost == 0. {
             return at;
         }
         if cost < least {
@@ -191,13 +262,69 @@ fn label_anchor(mid: Pt, width: f32, obstacles: &[&MapBox], occupied: &[(Pt, f32
 mod tests {
     use super::*;
 
+    fn point(mid: Pt) -> Geometry {
+        Geometry {
+            mid,
+            curve: Curve::Line(mid, mid),
+        }
+    }
+
+    #[test]
+    fn labels_avoid_region_titles_but_can_use_empty_space_inside() {
+        let region = MapBox {
+            id: "web".into(),
+            x: 0.,
+            y: 0.,
+            w: 400.,
+            h: 300.,
+            region: true,
+            depth: 0,
+            card: false,
+            member: None,
+            field: None,
+            divider: false,
+        };
+        let boxes = [region];
+        let line = Geometry {
+            mid: Pt { x: 24., y: 24. },
+            curve: Curve::Line(Pt { x: -120., y: 24. }, Pt { x: 168., y: 24. }),
+        };
+        let along = label_anchor(line, 20., &boxes, &[], 1.);
+        assert_eq!(along.y, line.mid.y);
+        assert!(along.x + 10. <= 0.);
+
+        let at = label_anchor(point(Pt { x: 100., y: 24. }), 24., &boxes, &[], 1.);
+        assert!(at.y + 12. <= 0. || at.y - 12. >= crate::map::layout::HEADER);
+        let mid = Pt { x: 100., y: 90. };
+        assert_eq!(label_anchor(point(mid), 24., &boxes, &[], 1.), mid);
+    }
+
+    #[test]
+    fn a_small_overlap_in_a_narrow_gap_does_not_detach_a_step_from_its_route() {
+        let card = |x| MapBox {
+            id: String::new(),
+            x,
+            y: 0.,
+            w: 100.,
+            h: 100.,
+            region: false,
+            depth: 0,
+            card: false,
+            member: None,
+            field: None,
+            divider: false,
+        };
+        let mid = Pt { x: 108., y: 50. };
+        assert_eq!(label_anchor(point(mid), 22., &[card(0.), card(116.)], &[], 1.), mid);
+    }
+
     #[test]
     fn label_separation_is_measured_in_screen_pixels() {
         let mid = Pt { x: 80., y: 120. };
         for zoom in [0.25, 0.5, 1., 2.] {
             let width = 80. / zoom;
-            let at = label_anchor(mid, width, &[], &[(mid, width)], 1. / zoom);
-            assert_eq!((mid.y - at.y) * zoom, 22.);
+            let at = label_anchor(point(mid), width, &[], &[(mid, width)], 1. / zoom);
+            assert_eq!((mid.y - at.y) * zoom, 26.);
         }
     }
 
@@ -205,9 +332,9 @@ mod tests {
     fn anchors_spread_on_both_sides_of_a_shared_midpoint() {
         let mid = Pt { x: 20., y: 50. };
         let mut occupied = vec![(mid, 80.)];
-        let above = label_anchor(mid, 80., &[], &occupied, 1.);
+        let above = label_anchor(point(mid), 80., &[], &occupied, 1.);
         occupied.push((above, 80.));
-        let below = label_anchor(mid, 80., &[], &occupied, 1.);
-        assert_eq!((above.y, below.y), (28., 72.));
+        let below = label_anchor(point(mid), 80., &[], &occupied, 1.);
+        assert_eq!((above.y, below.y), (24., 76.));
     }
 }

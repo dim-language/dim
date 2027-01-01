@@ -36,6 +36,8 @@ saveOrder: api.orders -> db "Simpan order" {
 | `tags` | ≥1 rujukan tag | |
 | `meta` | objek JSON | [§6.8](/id/referensi/spesifikasi/model/#68-meta) |
 
+Relasi interaksi software juga mendukung [properti runtime sesuai operasi](/id/referensi/spesifikasi/arsitektur/#perilaku-runtime). Relasi struktural dan infra tidak menerima properti runtime.
+
 ### 9.3 Jenis `op`
 
 **Interaksi** menggambarkan sesuatu yang terjadi saat program berjalan:
@@ -57,11 +59,11 @@ saveOrder: api.orders -> db "Simpan order" {
 
 Aturan ini hanya ada di tempat yang membuat sebuah `op` tidak bermakna. Tanpanya, `op` hanya menjadi label, dan lifting tidak bisa diandalkan.
 
-"Penyimpanan" berarti container dengan peran `database`, `storage`, atau `cache`, atau elemen di dalamnya.
+"Penyimpanan" berarti container dengan peran `database`, `storage`, atau `cache`, atau elemen di dalamnya selain endpoint. Untuk endpoint, protokol lebih diutamakan daripada peran container, termasuk `queue` (§10.8).
 
 | `op` | Ujung `dari` | Ujung `ke` |
 |---|---|---|
-| `use` | apa pun | apa pun kecuali penyimpanan dan antrian |
+| `use` | apa pun | apa pun kecuali penyimpanan, antrian dan endpoint |
 | `call` | bukan `person` | bukan `person`, penyimpanan, atau antrian; endpoint hanya yang protokolnya HTTP, gRPC, atau GraphQL |
 | `read`, `write` | bukan `person` | penyimpanan |
 | `publish`, `subscribe` | bukan `person` | container berperan `queue`, atau endpoint event ([§10.6](/id/referensi/spesifikasi/endpoint/#106-event)) |
@@ -69,7 +71,7 @@ Aturan ini hanya ada di tempat yang membuat sebuah `op` tidak bermakna. Tanpanya
 
 Aturan tambahan untuk `person`:
 
-- Kalau `dari` adalah `person`, `ke` harus `system`, container berperan `app`, atau elemen di dalam container `app`. Manusia memakai aplikasi, bukan memanggil API atau database secara langsung.
+- Kalau `dari` adalah `person`, `ke` harus `system`, container berperan `app`, atau elemen selain endpoint di dalam container `app`. Hanya `use` yang boleh dipakai. Manusia memakai aplikasi, bukan memanggil API atau database secara langsung.
 - `person -> person` tidak boleh.
 
 Aturan umum:

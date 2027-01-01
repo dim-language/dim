@@ -22,10 +22,7 @@ pub const EXAMPLE: [(&str, &str); 5] = [
     ("dim.config", include_str!("../../../docs/examples/shop/dim.config")),
     ("main.dim", include_str!("../../../docs/examples/shop/main.dim")),
     ("shop.dim", include_str!("../../../docs/examples/shop/shop.dim")),
-    (
-        "payment.dim",
-        include_str!("../../../docs/examples/shop/payment.dim"),
-    ),
+    ("payment.dim", include_str!("../../../docs/examples/shop/payment.dim")),
     ("to-be.dim", include_str!("../../../docs/examples/shop/to-be.dim")),
 ];
 

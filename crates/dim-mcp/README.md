@@ -35,3 +35,15 @@ Restart the client and ask “Who writes to shop.db, and which flows could a sch
 Dependencies, callers, writers, impact and flow filters include descendants of the selected element. Graph traversal follows declared architecture relations (including structural ones) and explicit endpoint-to-handler links. Handler edges have `op: "handler"` and a null relation ID. Deployment details are available through environment inspection. Impact includes flows touching the selected subtree or any reachable dependent. This is a conservative estimate based on the model. A sequence of flow steps alone does not establish a graph edge.
 
 The transport uses newline-delimited JSON-RPC on stdin and stdout. Successful calls provide the same JSON in structured content and text. Run `cargo test -p dim-mcp` to exercise the server against the shop project.
+
+## Verify with the MCP TypeScript SDK client
+
+From the repository root run `bun install --frozen-lockfile`,
+`cargo build -p dim-mcp`, then `node crates/dim-mcp/smoke.mjs` with Node 24.
+The client configuration lives in the script's StdioClientTransport options.
+It launches the debug binary with a temporary copy of the shop fixture,
+lists all eight tools, inspects customer, checks the impact of shop.db on
+checkout, then verifies a saved edit and compiler diagnostics in the same session.
+It closes the transport and removes the copy on exit. No persistent client
+settings are changed. For a persistent client using the setup above, remove the
+dim entry from mcpServers and restart to disable it.

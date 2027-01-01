@@ -36,6 +36,8 @@ environment production "Production" {
 }
 ```
 
+Run `dim render main.dim --environment production` or `dim dev main.dim --environment production`. Environment IDs have a separate namespace from named views. The [shop walkthrough](/konsep/deployment/) shows how to read arrows between nodes.
+
 ### 13.1 `environment`
 
 ```dim
@@ -107,3 +109,5 @@ Relations written inside an environment are only for infra elements, which don't
 - `environment` states **where the software runs** for one architecture variant.
 
 An `amends` file can add environments, change them with `extend`, or remove them with `remove`. An `extend` target can be an environment or a node inside one, for example `extend production.jakarta { … }`: the first segment of the path is looked up as an environment id if no top-level element has that id. If both exist, `E607`.
+
+An absolute path always selects software. If a system and an environment are both named `prod`, use `extend ::prod { … }` or `remove ::prod;` to change or remove the system.

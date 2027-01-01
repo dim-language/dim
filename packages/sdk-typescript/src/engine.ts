@@ -1,8 +1,8 @@
 // `@dim/sdk`: wrapper untuk core SDK (`crates/dim-sdk`) lewat WASM (`crates/dim-web`). Tidak ada aturan atau teks
 // di sini; setiap fungsi hanya memindahkan JSON. Tanpa DOM, jadi bisa dipakai di browser, Node, dan Bun.
 
-import init, { WebMap, compileProject as compile, formatFile as format, modelSchema as schema } from '../wasm/dim_web.js';
-import type { DimBackground, DimIcon, DimModel, DimSpan } from './model.js';
+import init, { WebMap, compileProject as compile, formatFile as format, modelSchema as schema, projectDeployment as deploy } from '../wasm/dim_web.js';
+import type { DimBackground, DimIcon, DimModel, DimSpan, DimOp, DimType } from './model.js';
 
 /** Satu error (§15). DIM 0.6 tidak punya peringatan; setiap pelanggaran adalah error. */
 export interface Diagnostic extends DimSpan {
@@ -225,4 +225,45 @@ export function createMap(model: DimModel): DimMap {
 		openingScale: (id) => map.openingScale(id),
 		free: () => map.free(),
 	};
+}
+
+/** Node, placement, infrastructure or outside software element in one environment. */
+export interface DeploymentBox extends Omit<ViewBox, 'label'> {
+	container: string | null;
+	replicas: number | null;
+	omitted: boolean;
+}
+
+export interface DeploymentRoute {
+	edge: {
+		from: string;
+		to: string;
+		/** Original software IDs and infra IDs prefixed with "infra:". */
+		sources: string[];
+		ops: DimOp[];
+		structural: boolean;
+		label?: string;
+		data: { dir: 'push' | 'pull'; types: DimType[] }[];
+	};
+	path: string;
+	meta: string;
+}
+
+export interface DeploymentProjection {
+	width: number;
+	height: number;
+	maxDepth: number;
+	boxes: DeploymentBox[];
+	routes: DeploymentRoute[];
+}
+
+/** Project a named environment. Omit expanded for full detail, or pass [] for closed nodes. */
+export function projectDeployment(
+	model: DimModel,
+	environment: string,
+	expanded: readonly string[] | null = null,
+	language: MapLanguage = 'en',
+): DeploymentProjection {
+	requireDim();
+	return JSON.parse(deploy(JSON.stringify(model), environment, JSON.stringify(expanded), language));
 }

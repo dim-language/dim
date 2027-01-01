@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "bun run prepare:docs && bun --bun astro dev",
-    "build": "bun run prepare:docs && bun --bun astro build",
+    "build": "bun run prepare:docs && bun --bun astro build --force && bun scripts/check-code-blocks.mjs",
     "preview": "astro preview",
     "check": "bun run prepare:docs && bun --bun astro check",
     "astro": "astro",

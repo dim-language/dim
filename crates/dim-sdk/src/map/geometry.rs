@@ -139,6 +139,11 @@ fn crosses(p: Pt, q: Pt, b: &MapBox) -> bool {
 /// Compare horizontal and vertical channels in map units. Prefer a clear route,
 /// then short paths with few turns. Ties retain the first channel.
 pub fn geometry(a: &MapBox, b: &MapBox, obstacles: &[&MapBox]) -> Geometry {
+    with_ports(a, b, obstacles, &[])
+}
+
+/// Prefer unused ports when multiple routes converge on a placement.
+pub(super) fn with_ports(a: &MapBox, b: &MapBox, obstacles: &[&MapBox], occupied: &[Pt]) -> Geometry {
     const GAP: f32 = 12.;
     let ca = center(a);
     let cb = center(b);
@@ -156,6 +161,11 @@ pub fn geometry(a: &MapBox, b: &MapBox, obstacles: &[&MapBox]) -> Geometry {
     let mut score = (usize::MAX, f32::INFINITY);
     let mut consider = |points: &[Pt]| {
         let mut cost = (points.len() - 2) as f32 * 16.;
+        for port in [points[0], points[points.len() - 1]] {
+            if occupied.contains(&port) {
+                cost += 128.;
+            }
+        }
         let mut hits = 0;
         let mut longest = 0.;
         let mut mid = ca;

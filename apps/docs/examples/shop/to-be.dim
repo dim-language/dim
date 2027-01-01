@@ -6,7 +6,8 @@ amends "main.dim";
 
 extend shop {
   container analytics "Analytics" {
-    description "Replaces the nightly report; data arrives through events, not Postgres queries.";
+    description
+      "Replaces the nightly report; data arrives through events, not Postgres queries.";
     role database;
     tech clickhouse;
   }
@@ -22,7 +23,8 @@ extend shop.api {
   tech rust axum08;
 
   component audit "Audit Log" {
-    description "Records every checkout for reconciliation with the payment gateway.";
+    description
+      "Records every checkout for reconciliation with the payment gateway.";
 
     record checkoutEvent "CheckoutEvent" {
       description "One completed checkout.";
@@ -40,12 +42,24 @@ extend shop.api {
 
 extend production.aws {
   node managed "Managed services" {
-    deploy analyticsDb shop.analytics { replicas 1; }
-    deploy eventsQueue shop.events { replicas 1; }
+    deploy analyticsDb shop.analytics {
+      replicas 1;
+    }
+
+    deploy eventsQueue shop.events {
+      replicas 1;
+    }
   }
 }
 
-announceCheckout: shop.api.checkout.service.run -> shop.api.audit.checkoutCompleted { op publish; }
-ingestCheckout: shop.analytics -> shop.api.audit.checkoutCompleted { op subscribe; }
+announceCheckout:
+  shop.api.checkout.service.run
+  -> shop.api.audit.checkoutCompleted {
+    op publish;
+  }
+
+ingestCheckout: shop.analytics -> shop.api.audit.checkoutCompleted {
+  op subscribe;
+}
 
 remove shop.reports;

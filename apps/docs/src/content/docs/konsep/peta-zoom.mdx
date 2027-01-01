@@ -11,14 +11,14 @@ In plain C4, each level is a separate diagram drawn on its own. In dim, there's 
 
 Every visible element is in one of two states:
 
-- **A place** (a solid box): an element that's closed, or that has no content. Arrows always attach to places.
-- **A region** (a dashed boundary): an element that's open. A region only wraps its content; arrows never attach to it.
+- **A place** is a solid box representing a closed element or one with no children.
+- **A region** surrounds the children of an open element. If a relation names that element directly, its arrow stays on the region boundary. Opening `API` keeps an arrow declared from `API` on its boundary.
 
 The set of places currently visible is called the **frontier**. When every system is closed, the frontier is `Customer`, `Online Shop`, and `Payment Gateway`.
 
 ## Lifting
 
-A relation is always stored with its original ends, such as `selectOrder` from `find_by_id()` to `Postgres`. To draw it, each end rises to its nearest ancestor on the frontier:
+A relation keeps its original ends. Each visible end stays where it was declared. A hidden end moves up to its nearest visible ancestor. Follow `selectOrder` from `find_by_id()` to `Postgres` as you open each level.
 
 | Open | `find_by_id()` rises to | `Postgres` rises to | Result |
 |---|---|---|---|
@@ -29,7 +29,7 @@ A relation is always stored with its original ends, such as `selectOrder` from `
 
 The first row matters: if both ends rise to the same place, the relation is **internal** and isn't drawn. That's why, when `Online Shop` is closed, the relations inside it don't become an arrow from `Online Shop` to itself.
 
-It's also why dim forbids a relation between an element and its own ancestor (error `E404`): such a relation would disappear at every zoom level.
+Dim rejects a relation between an element and its ancestor (`E404`). A recursive call can appear as a loop on the visible function or method.
 
 ## Aggregation
 
@@ -49,4 +49,4 @@ The normative rules are in [specification §14](/referensi/spesifikasi/semantik-
 
 ## Check the result
 
-Read the lifting table from top to bottom. With API closed, `selectOrder` starts at API. With everything open, its source is `find_by_id()`. The label stays `SELECT orders`.
+With `API` closed, the arrow from `API` to `Postgres` summarizes the source relations. Even a single lifted relation gets a summary. Open all levels to see `find_by_id() → Postgres`. This arrow represents one relation at its original ends, so it shows the label `SELECT orders`.

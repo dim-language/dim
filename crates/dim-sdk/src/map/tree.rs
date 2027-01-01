@@ -4,14 +4,14 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::model::{Branch, Category, CodeForm, Dir, Element, Flow, FlowItem, Model, Op, Relation, TypeRef};
+use crate::model::{
+    Branch, Category, CodeForm, Dir, Element, Flow, FlowItem, Model, ModelIndex, Op, Relation, TypeRef, View,
+};
 
 pub struct Tree<'a> {
     pub model: &'a Model,
-    nodes: HashMap<&'a str, &'a Element>,
-    top: Vec<&'a str>,
-    children: HashMap<&'a str, Vec<&'a str>>,
-    relations: HashMap<&'a str, &'a Relation>,
+    index: ModelIndex<'a>,
+    depth: Option<&'a View>,
 }
 
 /// Level zoom Z1–Z4. Z1 hanya top-level; tiap level membuka jenis elemen berikutnya.
@@ -63,6 +63,58 @@ pub struct LiftedEdge {
     pub label: Option<String>,
     /// Paling banyak satu entri `push` dan satu `pull`.
     pub data: Vec<LiftedData>,
+}
+
+/// Group already lifted endpoints in first-seen order, retaining original provenance.
+#[derive(Default)]
+pub(super) struct EdgeGroups<'a> {
+    index: HashMap<(&'a str, &'a str), usize>,
+    pub edges: Vec<LiftedEdge>,
+}
+
+impl<'a> EdgeGroups<'a> {
+    pub fn add(&mut self, from: &'a str, to: &'a str, source: &str, r: &Relation) {
+        let i = *self.index.entry((from, to)).or_insert_with(|| {
+            self.edges.push(LiftedEdge {
+                from: from.to_string(),
+                to: to.to_string(),
+                sources: Vec::new(),
+                ops: Vec::new(),
+                structural: true,
+                label: None,
+                data: Vec::new(),
+            });
+            self.edges.len() - 1
+        });
+        let g = &mut self.edges[i];
+        g.label = if g.sources.is_empty() && r.from == from && r.to == to {
+            r.label.clone()
+        } else {
+            None
+        };
+        g.sources.push(source.to_owned());
+        if r.category != Category::Structure {
+            g.structural = false;
+        }
+        if !g.ops.contains(&r.op) {
+            g.ops.push(r.op);
+        }
+        for d in &r.data {
+            let entry = match g.data.iter().position(|x| x.dir == d.dir) {
+                Some(p) => &mut g.data[p],
+                None => {
+                    g.data.push(LiftedData {
+                        dir: d.dir,
+                        types: Vec::new(),
+                    });
+                    g.data.last_mut().expect("baru saja diisi")
+                }
+            };
+            if !entry.types.contains(&d.ty) {
+                entry.types.push(d.ty.clone());
+            }
+        }
+    }
 }
 
 /// Data satu arah di sebuah panah, gabungan dari semua relasi asalnya.
@@ -131,40 +183,36 @@ pub struct Member<'a> {
 
 impl<'a> Tree<'a> {
     pub fn new(model: &'a Model) -> Self {
-        let mut nodes = HashMap::new();
-        let mut top = Vec::new();
-        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
-        for e in &model.elements {
-            nodes.insert(e.id(), e);
-            match e.parent() {
-                Some(parent) => children.entry(parent).or_default().push(e.id()),
-                None => top.push(e.id()),
-            }
-        }
-        let relations = model.relations.iter().map(|r| (r.id.as_str(), r)).collect();
-        Tree {
+        Self {
             model,
-            nodes,
-            top,
-            children,
-            relations,
+            index: ModelIndex::new(model),
+            depth: None,
+        }
+    }
+
+    /// Apply the depth of a named view to its selected members (including deeper relation endpoints).
+    pub fn with_depth(model: &'a Model, view: &'a View) -> Self {
+        Self {
+            model,
+            index: ModelIndex::with_visibility(model, |e| view.shows(e)),
+            depth: Some(view),
         }
     }
 
     pub fn node(&self, id: &str) -> Option<&'a Element> {
-        self.nodes.get(id).copied()
+        self.index.node(id)
     }
 
-    /// Anak langsung, dalam urutan deklarasi. `None` untuk elemen top-level.
     pub fn children(&self, id: Option<&str>) -> &[&'a str] {
-        match id {
-            Some(id) => self.children.get(id).map_or(&[], Vec::as_slice),
-            None => &self.top,
-        }
+        self.index.children(id)
+    }
+
+    pub(super) fn container_of(&self, id: &str) -> Option<&'a crate::model::Container> {
+        self.index.container_of(id)
     }
 
     pub fn has_children(&self, id: &str) -> bool {
-        !self.children(Some(id)).is_empty()
+        self.index.has_children(id)
     }
 
     /// Field atau varian elemen tipe, dalam urutan tulis.
@@ -198,20 +246,12 @@ impl<'a> Tree<'a> {
         self.has_children(id) || !self.members(id).is_empty()
     }
 
-    /// Elemen ini atau salah satu leluhurnya `external`.
     pub fn external(&self, id: &str) -> bool {
-        let mut at = self.node(id);
-        while let Some(e) = at {
-            if e.external() {
-                return true;
-            }
-            at = e.parent().and_then(|p| self.node(p));
-        }
-        false
+        self.index.external(id)
     }
 
     pub fn relation(&self, id: &str) -> Option<&'a Relation> {
-        self.relations.get(id).copied()
+        self.index.relation(id)
     }
 
     pub fn flow(&self, id: &str) -> Option<&'a Flow> {
@@ -220,6 +260,19 @@ impl<'a> Tree<'a> {
 
     /// Elemen yang terbuka di level `level` (1–4).
     pub fn expanded_for_level(&self, level: u8) -> HashSet<String> {
+        if let Some(view) = self.depth
+            && level >= view.level()
+            && view.level() < 4
+        {
+            return self
+                .model
+                .elements
+                .iter()
+                .filter(|e| view.shows(e))
+                .filter_map(Element::parent)
+                .map(str::to_owned)
+                .collect();
+        }
         let opens = LEVELS.iter().find(|l| l.level == level).map_or(&[][..], |l| l.opens);
         self.model
             .elements
@@ -260,24 +313,28 @@ impl<'a> Tree<'a> {
         chain
     }
 
-    /// vis(x): leluhur-atau-diri-sendiri x yang berada di frontier (SPEC §14.2).
+    /// Stop at the first closed ancestor. A direct relation to an open parent
+    /// stays on its boundary, even when no descendant is on the path (§14.2).
     pub fn visible<'id>(&self, expanded: &HashSet<String>, id: &'id str) -> &'id str
     where
         'a: 'id,
     {
+        let mut visible = id;
         for step in self.ancestry(id) {
+            if self.depth.is_some_and(|v| self.node(step).is_some_and(|e| !v.shows(e))) {
+                break;
+            }
+            visible = step;
             if !expanded.contains(step) || !self.has_children(step) {
-                return step;
+                break;
             }
         }
-        id
+        visible
     }
 
     /// Lifting + aggregasi per pasangan berarah (SPEC §14.2, §14.3), dalam urutan kemunculan pertama.
     pub fn lift_edges(&self, expanded: &HashSet<String>) -> Vec<LiftedEdge> {
-        let mut out: Vec<LiftedEdge> = Vec::new();
-        let mut count: Vec<usize> = Vec::new();
-        let mut index: HashMap<(&str, &str), usize> = HashMap::new();
+        let mut edges = EdgeGroups::default();
         for r in &self.model.relations {
             let from = self.visible(expanded, &r.from);
             let to = self.visible(expanded, &r.to);
@@ -286,53 +343,9 @@ impl<'a> Tree<'a> {
             if from == to && !recursion {
                 continue;
             }
-            let i = *index.entry((from, to)).or_insert_with(|| {
-                out.push(LiftedEdge {
-                    from: from.to_string(),
-                    to: to.to_string(),
-                    sources: Vec::new(),
-                    ops: Vec::new(),
-                    structural: true,
-                    label: None,
-                    data: Vec::new(),
-                });
-                count.push(0);
-                out.len() - 1
-            });
-            let g = &mut out[i];
-            g.sources.push(r.id.clone());
-            if r.category != Category::Structure {
-                g.structural = false;
-            }
-            if !g.ops.contains(&r.op) {
-                g.ops.push(r.op);
-            }
-            for d in &r.data {
-                let entry = match g.data.iter().position(|x| x.dir == d.dir) {
-                    Some(p) => &mut g.data[p],
-                    None => {
-                        g.data.push(LiftedData {
-                            dir: d.dir,
-                            types: Vec::new(),
-                        });
-                        g.data.last_mut().expect("baru saja diisi")
-                    }
-                };
-                if !entry.types.contains(&d.ty) {
-                    entry.types.push(d.ty.clone());
-                }
-            }
+            edges.add(from, to, &r.id, r);
         }
-        for g in &mut out {
-            if let [only] = g.sources.as_slice()
-                && let Some(r) = self.relation(only)
-                && r.from == g.from
-                && r.to == g.to
-            {
-                g.label = r.label.clone();
-            }
-        }
-        out
+        edges.edges
     }
 
     /// Lifting flow (SPEC §12.4), per sequence: step yang relasinya menjadi internal disembunyikan, step
@@ -465,8 +478,15 @@ pub fn lifted_steps(items: &[LiftedItem]) -> Vec<&LiftedStep> {
     out
 }
 
-/// `id` adalah `root` atau berada di dalamnya.
-pub fn within(id: &str, root: &str) -> bool {
-    id.strip_prefix(root)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+pub use crate::model::within;
+
+/// Selecting either endpoint or any enclosing group focuses this route.
+/// Keep the path convention out of host UI expressions.
+pub fn focus_ids(from: &str, to: &str) -> Vec<String> {
+    use crate::model::ElementId;
+    [from, to]
+        .into_iter()
+        .flat_map(|id| std::iter::successors(Some(ElementId(id)), |p| p.parent()))
+        .map(|id| id.0.to_owned())
+        .collect()
 }

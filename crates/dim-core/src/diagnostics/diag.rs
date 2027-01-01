@@ -17,6 +17,16 @@ pub struct Diagnostic {
     /// Pesan yang sama dalam bahasa Indonesia.
     pub message_id: String,
     pub span: Span,
+    /// For E802 the primary span is the rule and this identifies the offending edge.
+    pub violation: Option<Box<RuleViolation>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RuleViolation {
+    pub rule: String,
+    pub relation: String,
+    pub location: crate::model::SourceSpan,
+    pub cycle: Vec<String>,
 }
 
 impl Diagnostic {
@@ -27,6 +37,7 @@ impl Diagnostic {
             message: message.en,
             message_id: message.id,
             span,
+            violation: None,
         }
     }
 

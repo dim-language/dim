@@ -151,3 +151,13 @@ Relasi **struktural** menggambarkan bentuk kode, bukan kejadian saat berjalan:
 | `refers` | `class`, `record` | `class`, `interface`, `record`, `enum`, `union`, `alias` | semua |
 
 `owns` adalah komposisi: target hidup dan mati bersama pemiliknya. `refers` adalah asosiasi: pemilik menyimpan rujukan tanpa memiliki. Pasangan di luar tabel ini, atau paradigma yang tidak cocok di salah satu ujung, adalah `E407`.
+
+## Metadata field record
+
+Field record bisa mengganti titik koma terakhir dengan blok berisi satu objek JSON `meta`. Gunakan key camelCase sebagai namespace alat. Dim menyimpan nilainya di field hasil kompilasi dan menyerahkan interpretasinya ke konsumen.
+
+```dim
+field total: decimal "Total" {
+  meta { "acmeGenerator": { "scale": 2 } }
+}
+```

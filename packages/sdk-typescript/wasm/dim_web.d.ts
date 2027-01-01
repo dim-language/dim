@@ -40,6 +40,11 @@ export function formatFile(name: string, text: string): string;
  */
 export function modelSchema(): string;
 
+/**
+ * A null set of open nodes selects the most detailed environment view.
+ */
+export function projectDeployment(model: string, environment: string, expanded: string, language: string): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -48,6 +53,7 @@ export interface InitOutput {
     readonly compileProject: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly formatFile: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly modelSchema: () => [number, number];
+    readonly projectDeployment: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly webmap_atZoom: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly webmap_boxOf: (a: number, b: number, c: number) => [number, number, number, number];
     readonly webmap_carry: (a: number, b: number, c: number) => [number, number, number, number];

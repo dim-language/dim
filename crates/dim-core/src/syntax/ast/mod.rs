@@ -1,9 +1,7 @@
 //! Pohon sintaks bahasa dim v0.6 (SPEC §4). Parser hanya memeriksa bentuk; arti setiap properti dan aturan
 //! nesting diperiksa analyzer.
 
-mod kind;
-
-pub use kind::Kind;
+pub use crate::domain::kind::Kind;
 
 use crate::diag::Span;
 
@@ -170,6 +168,7 @@ pub struct Member {
     pub ty: Option<TypeExpr>,
     /// Keterangan setelah tipe.
     pub note: Option<Text>,
+    pub body: Option<Block>,
     pub span: Span,
 }
 
@@ -347,6 +346,7 @@ pub const OPTIONS: &[&str] = &[
     "retention",
     "deadLetter",
     "consumerGroup",
+    "verify",
 ];
 
 pub const PROPERTY_KEYWORDS: &[&str] = &[

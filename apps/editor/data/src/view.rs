@@ -13,7 +13,7 @@ use dim::diag::Severity;
 use dim::i18n::Lang;
 use dim::load::MemLoader;
 use dim::map::text::{self, child_summary, kind_name};
-use dim::map::{BoxKind, Tree, ZoomLayout, project_map_at_zoom, scene_boxes};
+use dim::map::{project_map_at_zoom, scene_boxes, BoxKind, Tree, ZoomLayout};
 use dim::vocab;
 
 pub struct ViewBox {
@@ -33,6 +33,8 @@ pub struct ViewBox {
     pub mark: &'static str,
     /// The background its `style` gives it (SPEC §5.8): "neutral", "accent", "blue", …
     pub tone: &'static str,
+    /// Palette key shared by a region and its unstyled leaves.
+    pub stripe: &'static str,
     /// External: drawn dashed, whatever its style.
     pub external: bool,
     /// Its keyword in the language: "person", "system", "container", "endpoint", "class", …
@@ -104,6 +106,7 @@ pub struct ViewFlow {
 }
 
 pub struct Compiled {
+    pub environment: String,
     pub width: f64,
     pub height: f64,
     pub boxes: Vec<ViewBox>,
@@ -120,6 +123,7 @@ impl Compiled {
     /// A project with no files: no map and nothing to say.
     pub fn empty() -> Compiled {
         Compiled {
+            environment: String::new(),
             width: 0.0,
             height: 0.0,
             boxes: vec![],
@@ -199,6 +203,9 @@ fn rank(keyword: &str) -> u8 {
 /// The editor's icon for an element's kind, in the tree, Rincian and a box with no style icon.
 pub fn kind_icon(keyword: &str) -> &'static str {
     match keyword {
+        "node" => "system",
+        "deploy" => "container",
+        "infra" => "component",
         "person" => "person",
         "system" => "system",
         "container" => "container",
@@ -227,7 +234,7 @@ pub fn parse(entry: &str, files: &HashMap<String, String>) -> dim::Output {
 }
 
 pub fn full_layout(model: &dim::model::Model) -> ZoomLayout {
-    ZoomLayout::new(&Tree::new(model))
+    ZoomLayout::with_label_targets(&Tree::new(model), 0.45)
 }
 
 /// Compile the project's `files` from `entry`, and lay the map out for `zoom` (screen pixels per map unit)
@@ -292,6 +299,9 @@ pub fn render(
         .iter()
         .map(|file| (file.name.as_str(), SourceLines::new(&file.text)))
         .collect();
+    // Scene boxes put parents first. Pick a stable colour from the full group id,
+    // independent of which siblings are visible or where the camera is.
+    let mut groups = HashMap::new();
     for scene in scene_boxes(&tree, projection.layout.boxes, lang) {
         // A field or variant row is not an element: it is written where its card is.
         let owner = scene
@@ -327,6 +337,19 @@ pub fn render(
             }
             None => (String::new(), 0.0, 0.0, 0.0),
         };
+        let tone = scene.appearance.background.as_str();
+        let stripe = if tone != "neutral" {
+            tone
+        } else if !tree.children(Some(owner)).is_empty() {
+            const PALETTE: [&str; 7] = ["blue", "teal", "green", "purple", "pink", "orange", "info"];
+            let index = owner.bytes().fold(0usize, |n, b| (n * 31 + b as usize) % PALETTE.len());
+            PALETTE[index]
+        } else {
+            node.parent().and_then(|p| groups.get(p).copied()).unwrap_or("neutral")
+        };
+        if kind == "region" || kind == "card" {
+            groups.insert(node.id(), stripe);
+        }
         boxes.push(ViewBox {
             id: scene.rect.id.clone(),
             x: scene.rect.x as f64,
@@ -339,7 +362,8 @@ pub fn render(
             detail: scene.detail.unwrap_or_default(),
             icon: kind_icon(node.keyword()),
             mark: scene.appearance.icon.map_or("", |i| i.as_str()),
-            tone: scene.appearance.background.as_str(),
+            tone,
+            stripe,
             external: scene.external,
             node: node.keyword(),
             depth: scene.rect.depth as f64,
@@ -422,6 +446,7 @@ pub fn render(
         .collect();
 
     Compiled {
+        environment: String::new(),
         width: full.width as f64,
         height: full.height as f64,
         boxes,
@@ -433,6 +458,108 @@ pub fn render(
             false,
             lang,
         ),
+        open,
+    }
+}
+
+/// Use the same canvas and source ranges for projected environment boxes.
+pub fn deployment(
+    out: &dim::Output,
+    map: &dim::map::DeploymentMap<'_>,
+    camera: &ZoomLayout,
+    zoom: f32,
+    prev: &HashSet<String>,
+    language: &str,
+) -> Compiled {
+    let lang = Lang::parse(language);
+    let zoom = zoom.clamp(0.02, 16.);
+    let open = map.expanded_at_zoom(camera, zoom, prev);
+    let projection = map.project_at_zoom(camera, &open, zoom, lang);
+    let boxes: Vec<_> = projection
+        .boxes
+        .into_iter()
+        .map(|b| {
+            let scene = b.scene;
+            let r = scene.rect;
+            let node = map.keyword(&r.id).unwrap_or_default();
+            let place = super::presentation::place(out, map.place(&r.id));
+            let tone = scene.appearance.background.as_str();
+            let detail = scene.detail.unwrap_or_default();
+            let summary = scene.description.clone().unwrap_or_else(|| detail.clone());
+            ViewBox {
+                id: r.id,
+                x: r.x as f64,
+                y: r.y as f64,
+                w: r.w as f64,
+                h: r.h as f64,
+                kind: if r.region { "region" } else { "place" },
+                name: scene.text,
+                kind_label: scene.kind_label,
+                detail,
+                icon: kind_icon(node),
+                mark: scene.appearance.icon.map_or("", |i| i.as_str()),
+                tone,
+                stripe: if tone == "neutral" { "blue" } else { tone },
+                external: scene.external,
+                node,
+                depth: r.depth as f64,
+                file: place.file,
+                start: place.start,
+                end: place.end,
+                line: place.line,
+                description: scene.description.unwrap_or_default(),
+                summary,
+                contents: vec![],
+            }
+        })
+        .collect();
+    let names: HashMap<_, _> = boxes.iter().map(|b| (b.id.as_str(), b.name.as_str())).collect();
+    let edges = projection
+        .routes
+        .into_iter()
+        .map(|route| {
+            let e = route.edge;
+            let g = route.geometry;
+            ViewEdge {
+                id: format!("{}>{}", e.from, e.to),
+                from_name: names[e.from.as_str()].into(),
+                to_name: names[e.to.as_str()].into(),
+                from: e.from,
+                to: e.to,
+                sources: e.sources.join("\n"),
+                d: route.path,
+                head: g.curve.svg_head(zoom),
+                in_flow: false,
+                structural: e.structural,
+                label: route.label,
+                step: String::new(),
+                lx: g.mid.x as f64,
+                ly: g.mid.y as f64,
+            }
+        })
+        .collect();
+    let rects = camera
+        .full()
+        .boxes
+        .iter()
+        .map(|r| ViewRect {
+            reveal_scale: map.reveal_scale(camera, &r.id) as f64,
+            id: r.id.clone(),
+            x: r.x as f64,
+            y: r.y as f64,
+            w: r.w as f64,
+            h: r.h as f64,
+        })
+        .collect();
+    Compiled {
+        environment: map.environment.id.clone(),
+        width: projection.width as f64,
+        height: projection.height as f64,
+        boxes,
+        edges,
+        flows: vec![],
+        rects,
+        level_label: kind_name("environment", false, lang),
         open,
     }
 }
@@ -719,6 +846,38 @@ pub fn caret(text: &str, pos: f64) -> CaretInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_colour_survives_zoom_and_respects_style() {
+        let files = HashMap::from([
+            (
+                "main.dim".into(),
+                r#"dim "0.6";
+                system shop "Shop" {
+                    container db "DB" { role database; }
+                    container web "Web" { role app; }
+                }"#
+                .into(),
+            ),
+            (
+                "dim.config".into(),
+                r#"dim "0.6"; style role app { background pink; }"#.into(),
+            ),
+        ]);
+        let stripe = |zoom, id| {
+            compile("main.dim", &files, zoom, "", &HashSet::new())
+                .boxes
+                .into_iter()
+                .find(|b| b.id == id)
+                .unwrap()
+                .stripe
+        };
+        let group = stripe(0.1, "shop");
+        assert_ne!(group, "neutral");
+        assert_eq!(stripe(3., "shop"), group);
+        assert_eq!(stripe(3., "shop.db"), group);
+        assert_eq!(stripe(3., "shop.web"), "pink");
+    }
 
     #[test]
     fn indexed_source_ranges_match_host_offsets() {

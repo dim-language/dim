@@ -151,3 +151,13 @@ Interaction relations (`call`, `use`, and so on) can connect code units with ele
 | `refers` | `class`, `record` | `class`, `interface`, `record`, `enum`, `union`, `alias` | all |
 
 `owns` is composition: the target lives and dies with its owner. `refers` is association: the owner keeps a reference without owning it. Any pair outside this table, or a paradigm mismatch at either end, is `E407`.
+
+## Record field metadata
+
+A record field can replace the final semicolon with a block containing one JSON `meta` object. Use a camelCase key as your tool namespace. Dim preserves the values in the compiled field and leaves their meaning to the consumer.
+
+```dim
+field total: decimal "Total" {
+  meta { "acmeGenerator": { "scale": 2 } }
+}
+```

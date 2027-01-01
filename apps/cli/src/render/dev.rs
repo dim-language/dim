@@ -22,7 +22,7 @@ impl Loader for Inputs {
     }
 }
 
-pub(super) fn serve(file: &Path, named: Option<&str>, port: u16) -> Result<(), String> {
+pub(super) fn serve(file: &Path, selection: super::Selection<'_>, port: u16) -> Result<(), String> {
     let server = TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("can't listen on port {port}: {e}"))?;
     let address = server.local_addr().map_err(|e| e.to_string())?.to_string();
     eprintln!("Preview: http://{address}/");
@@ -49,7 +49,7 @@ pub(super) fn serve(file: &Path, named: Option<&str>, port: u16) -> Result<(), S
                 .any(|(name, old)| inputs.disk.load(name) != *old)
         {
             inputs.files.get_mut().clear();
-            let data = super::compile(file, named, &inputs).unwrap_or_else(|error| {
+            let data = super::compile(file, selection, &inputs).unwrap_or_else(|error| {
                 eprintln!("{error}");
                 serde_json::json!({"error": error})
             });

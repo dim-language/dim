@@ -2,7 +2,7 @@
 
 use dim_sdk::i18n::Lang;
 use dim_sdk::load::MemLoader;
-use dim_sdk::map::{MapView, Tree, ZoomLayout, view};
+use dim_sdk::map::{DeploymentMap, MapView, Tree, ZoomLayout, view};
 use dim_sdk::model::Model;
 use serde::Serialize;
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
@@ -32,6 +32,16 @@ pub fn model_schema() -> String {
 #[wasm_bindgen(js_name = formatFile)]
 pub fn format_file(name: &str, text: &str) -> Result<String, JsError> {
     json(dim_sdk::format_file(name, text))
+}
+
+/// A null set of open nodes selects the most detailed environment view.
+#[wasm_bindgen(js_name = projectDeployment)]
+pub fn project_deployment(model: &str, environment: &str, expanded: &str, language: &str) -> Result<String, JsError> {
+    let model = Model::from_json(model).map_err(|e| JsError::new(&e))?;
+    let map = DeploymentMap::new(&model, environment)
+        .ok_or_else(|| JsError::new(&format!("unknown environment `{environment}`")))?;
+    let expanded = from_json::<Option<_>>(expanded)?.unwrap_or_else(|| map.expanded_for_depth(map.max_depth()));
+    json(map.project(&expanded, Lang::parse(language)))
 }
 
 #[derive(Serialize)]

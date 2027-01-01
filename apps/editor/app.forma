@@ -4,24 +4,36 @@ forma dim
 // `-exact-separator`, `-exact-tertiary-fill`); what is here has no role: the map's ground and cards, the
 // vermilion that marks what is chosen or lit, and the logo.
 theme
-  canvas.ground = light-dark(#fafafb, #171719)
-  canvas.dot = light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.08))
+  chrome.fill = light-dark(#f6f7f9, #1b1d22)
+  editor.fill = light-dark(#ffffff, #14161a)
+  syntax.kind = light-dark(#78369c, #cfabff)
+  syntax.keyword = light-dark(#78369c, #cfabff)
+  syntax.def = light-dark(#19579c, #96c5ff)
+  syntax.string = light-dark(#176348, #90d6b6)
+  syntax.comment = light-dark(#5a6673, #8f9ba6)
+  syntax.attr = light-dark(#326d74, #67b7a4)
+  syntax.constant = light-dark(#1c6b8a, #5dd8ff)
+  syntax.route = light-dark(#a8380a, #ff9f6b)
+  syntax.label = light-dark(#a8380a, #ff9f6b)
+  code.gutter = light-dark(#707783, #858e9d)
+  canvas.ground = light-dark(#fafbfc, #101216)
+  canvas.dot = light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.06))
   card.strip = light-dark(#ededf0, #2c2c2e)
-  card.body = light-dark(#ffffff, #1c1c1e)
+  card.body = light-dark(#ffffff, #20232a)
   card.line = light-dark(rgb(0 0 0 / 0.23), rgb(255 255 255 / 0.25))
   card.shade = light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.4))
-  region.fill = light-dark(rgb(0 0 0 / 0.02), rgb(255 255 255 / 0.03))
+  edge.muted = light-dark(#cdd2da, #464e5c)
   region.line = light-dark(rgb(0 0 0 / 0.2), rgb(255 255 255 / 0.24))
-  edge.line = light-dark(#85858c, #96969e)
+  edge.line = light-dark(#737d8e, #a4adbd)
   code.line = light-dark(rgb(0 0 0 / 0.045), rgb(255 255 255 / 0.06))
-  float.fill = light-dark(#ffffff, #2c2c2e)
+  float.fill = light-dark(#ffffff, #343842)
   mark = light-dark(#a8380a, #ff7a45)
   mark.soft = light-dark(rgb(168 56 10 / 0.4), rgb(255 122 69 / 0.5))
   ink.on-mark = light-dark(#ffffff, #000000)  pair=mark
   strong.fill = light-dark(#1d1d1f, #f5f5f7)
   ink.on-strong = light-dark(#ffffff, #1d1d1f)  pair=strong.fill
   // The backgrounds a `style` may give a box (SPEC §5.8), soft enough for the secondary label on top.
-  tone.neutral = light-dark(#ffffff, #242426)
+  tone.neutral = light-dark(#ffffff, #20232a)
   tone.accent = light-dark(#f6e1d6, #3d2519)
   tone.info = light-dark(#dce9f6, #1d2e3f)
   tone.success = light-dark(#dcefe0, #1c3323)
@@ -33,7 +45,35 @@ theme
   tone.orange = light-dark(#f8e3cf, #3d2a18)
   tone.pink = light-dark(#f6dde9, #3d1f2d)
   tone.teal = light-dark(#d8eeec, #193432)
-  logo.gold = #b18841  scheme=fixed
+  stripe.neutral = light-dark(#778397, #a0aec0)
+  wash.neutral = light-dark(#f2f4f7, #1b1e24)
+  stripe.accent = light-dark(#d46b39, #ff996a)
+  wash.accent = light-dark(#fff4ec, #30231e)
+  stripe.info = light-dark(#3684b9, #77c0ef)
+  wash.info = light-dark(#eff8ff, #172736)
+  stripe.success = light-dark(#39845a, #75cb96)
+  wash.success = light-dark(#eff9ef, #192c21)
+  stripe.warning = light-dark(#b28322, #eabd58)
+  wash.warning = light-dark(#fff9e9, #302919)
+  stripe.danger = light-dark(#c95356, #ff868c)
+  wash.danger = light-dark(#fff1f1, #321f24)
+  stripe.blue = light-dark(#487ad4, #87adff)
+  wash.blue = light-dark(#f0f5ff, #192439)
+  stripe.green = light-dark(#62953e, #9acc77)
+  wash.green = light-dark(#f3f9ec, #222d1c)
+  stripe.purple = light-dark(#8963cc, #bca0fa)
+  wash.purple = light-dark(#f7f3ff, #282137)
+  stripe.orange = light-dark(#de8138, #ffa761)
+  wash.orange = light-dark(#fff5eb, #31251b)
+  stripe.pink = light-dark(#cc598d, #f08fb9)
+  wash.pink = light-dark(#fff3f8, #321f2b)
+  stripe.teal = light-dark(#229b8b, #57d3bf)
+  wash.teal = light-dark(#edfaf7, #152d2b)
+  header.gold = #b18841  scheme=fixed
+  header.ink = #fffdf7  scheme=fixed
+  header.frost = rgb(65 40 6 / 0.28)  scheme=fixed
+  header.selected = rgb(255 255 255 / 0.86)  scheme=fixed
+  header.active = #483312  scheme=fixed
 
 icons
   icon.person = icon(sf "person", svg "icons/person.svg")
@@ -76,6 +116,7 @@ icons
   icon.error = icon(sf "xmark.circle", svg "icons/error.svg")
   icon.incoming = icon(sf "arrow.left", svg "icons/incoming.svg")
   icon.outgoing = icon(sf "arrow.right", svg "icons/outgoing.svg")
+  icon.wrap = icon(sf "text.line.first.and.arrowtriangle.forward", svg "icons/wrap.svg")
   icon.undo = icon(sf "arrow.uturn.backward", svg "icons/undo.svg")
   icon.redo = icon(sf "arrow.uturn.forward", svg "icons/redo.svg")
   icon.fit = icon(sf "arrow.up.left.and.arrow.down.right", svg "icons/fit.svg")

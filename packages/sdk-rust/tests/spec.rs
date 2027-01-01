@@ -10,7 +10,18 @@ use serde_json::json;
 
 /// Semua blok kode ```dim di satu halaman spesifikasi.
 fn blocks(page: &str) -> Vec<String> {
-    let text = std::fs::read_to_string(docs().join("src/content/docs/referensi").join(page)).unwrap();
+    localized_blocks("", page)
+}
+
+fn localized_blocks(locale: &str, page: &str) -> Vec<String> {
+    let text = std::fs::read_to_string(
+        docs()
+            .join("src/content/docs")
+            .join(locale)
+            .join("referensi")
+            .join(page),
+    )
+    .unwrap();
     let mut out = Vec::new();
     let mut cur: Option<String> = None;
     for line in text.lines() {
@@ -417,10 +428,15 @@ fn meta_is_passed_through_section_6_8() {
 
 #[test]
 fn canonical_form_example_section_17_3() {
-    let b = blocks("spesifikasi/bentuk-kanonik.md");
-    let (before, after) = (&b[0], &b[1]);
-    assert_eq!(format(before).unwrap(), *after);
-    assert_eq!(format(after).unwrap(), *after);
+    for locale in ["", "id"] {
+        let b = localized_blocks(locale, "spesifikasi/bentuk-kanonik.md");
+        let (before, after) = (&b[0], &b[1]);
+        assert_eq!(format(before).unwrap(), *after);
+        assert_eq!(format(after).unwrap(), *after);
+        let original = ok(compile_files(before, &[]));
+        let formatted = ok(compile_files(after, &[]));
+        assert_eq!(original.to_json(false), formatted.to_json(false));
+    }
 }
 
 #[test]

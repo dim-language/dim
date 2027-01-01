@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { compileProject, createMap, formatFile, initDim, modelSchema, type MapView } from '../src/index.ts';
+import { compileProject, createMap, formatFile, initDim, modelSchema, projectDeployment, type MapView } from '../src/index.ts';
 
 const shop = new URL('./fixtures/shop/', import.meta.url);
 // Fixture dari apps/docs/examples/shop.
@@ -106,4 +106,93 @@ test('the Rust model reader rejects duplicate IDs before laying out a map', asyn
 	const model = compileProject('main.dim', files).model!;
 	expect(() => createMap({ ...model, elements: [...model.elements, model.elements[0]] }))
 		.toThrow('Model contains duplicate element IDs');
+});
+
+test('record field metadata survives formatting and compilation', async () => {
+	await initDim();
+	const compile = (source: string) => compileProject('main.dim', { ...files, 'shop.dim': source });
+	const source = files['shop.dim'].replace('field reason: string;',
+		'field reason: string "Why" { meta { "acmeGenerator": { "scale": 2, "flags": [true, null] } } }');
+	const formatted = formatFile('shop.dim', source).text!;
+	expect(formatFile('shop.dim', formatted).text).toBe(formatted);
+	for (const text of [source, formatted]) {
+		const result = compile(text);
+		expect(result.diagnostics).toEqual([]);
+		const record = result.model!.elements.find(e => e.id.endsWith('.paymentError'));
+		expect(record).toMatchObject({ fields: [
+			{ id: 'reason', description: 'Why', meta: { 'acmeGenerator': { scale: 2, flags: [true, null] } } },
+			{ id: 'retryable' },
+		] });
+	}
+	for (const bad of ['meta { "x": }', 'meta {} meta {}', 'description "oops";']) {
+		expect(compile(files['shop.dim'].replace('field reason: string;', 'field reason: string { ' + bad + ' }'))
+			.diagnostics.some(d => d.code === 'E009')).toBe(true);
+	}
+});
+
+test('Lean bindings compile without loading any proof files', async () => {
+	await initDim();
+	const result = compileProject('verification.dim', {
+		'dim.config': 'dim "0.6";',
+		'main.dim': 'dim "0.6"; system shop "Shop";',
+		'verification.dim': 'dim "0.6"; import "main.dim"; extend shop { verify lean "proofs/Shop.lean"; }',
+	});
+	expect(result.diagnostics).toEqual([]);
+	expect(result.model?.elements[0]?.verify?.lean).toBe('proofs/Shop.lean');
+});
+
+test('formatting amendments preserves replacements and removes old infra edges', async () => {
+	await initDim();
+	const entry = 'next.dim';
+	const project = {
+		'dim.config': 'dim "0.6";',
+		'base.dim': `dim "0.6";
+system shop "Shop" {
+  container web "Web" { role app; }
+  container api "API" { role service; }
+  send: web -> api { op call; }
+}
+environment prod "Prod" {
+  node zone "Zone" {
+    infra proxy "Proxy" { role apiGateway; }
+    route: proxy -> svc { op call; }
+    deploy ui shop.web { replicas 1; }
+    deploy svc shop.api { replicas 1; }
+  }
+}`,
+	};
+	const source = `dim "0.6"; amends "base.dim"; remove shop.api;
+extend shop { container api "Replacement" { role service; } }
+extend prod.zone { deploy replacement shop.api { replicas 1; } }`;
+	const compile = (text: string) => {
+		const result = compileProject(entry, { ...project, [entry]: text });
+		expect(result.diagnostics).toEqual([]);
+		const { spans, ...model } = result.model!;
+		expect(spans?.environments['prod.zone.svc']).toBeUndefined();
+		expect(spans?.relations.route).toBeUndefined();
+		return model;
+	};
+	const before = compile(source);
+	expect(before.relations).toEqual([]);
+	const env = before.environments[0];
+	expect(env.elements?.map((e) => e.id)).toEqual(['zone', 'zone.proxy', 'zone.ui', 'zone.replacement']);
+	expect(env.relations ?? []).toEqual([]);
+	const formatted = formatFile(entry, source);
+	expect(formatted.diagnostics).toEqual([]);
+	expect(compile(formatted.text!)).toEqual(before);
+	expect(formatFile(entry, formatted.text!)).toEqual(formatted);
+});
+
+test('WASM projects shop placements and lifts original relation IDs to closed nodes', async () => {
+	await initDim();
+	const model = compileProject('main.dim', files).model!;
+	const full = projectDeployment(model, 'production');
+	expect(full.maxDepth).toBe(2);
+	expect(full.boxes.find(b => b.rect.id === 'aws.cluster.apiPods')).toMatchObject({container: 'shop.api', replicas: 3});
+	expect(full.routes.find(r => r.edge.from === 'aws.cdn')?.edge.sources).toEqual(['infra:serveWeb']);
+	const grouped = projectDeployment(model, 'production', ['aws']);
+	const db = grouped.routes.find(r => r.edge.from === 'aws.cluster' && r.edge.to === 'aws.rds')!;
+	expect(db.edge.sources).toContain('selectOrder');
+	expect(db.path).toStartWith('M');
+	expect(() => projectDeployment(model, 'unknown')).toThrow('unknown environment');
 });

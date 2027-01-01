@@ -259,7 +259,7 @@ fn spans_are_kept_apart() {
     let m = model("main.dim");
     let spans = m.spans.as_ref().unwrap();
     let api = &spans.elements["shop.api"];
-    assert_eq!((api.file.as_str(), api.line), ("shop.dim", 32));
+    assert_eq!((api.file.as_str(), api.line), ("shop.dim", 34));
     assert!(spans.config.contains_key("tech.postgres"));
     assert!(spans.config.contains_key("style.role.database"));
     assert!(spans.environments.contains_key("production.aws.cluster"));

@@ -1,6 +1,6 @@
 //! Posisi deklarasi pada model keluaran (SPEC §16.7).
+use crate::compiler::lowering::{config::Project, flow::FlowDecl, relation::Rel};
 use crate::diag::SourceFile;
-use crate::domain::{config::Project, flow::FlowDecl, relation::Rel};
 use crate::model::{Spans, span_out};
 use crate::resolution::SymbolTable;
 

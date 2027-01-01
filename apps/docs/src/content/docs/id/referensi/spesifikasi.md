@@ -6,13 +6,13 @@ description: Spesifikasi normatif bahasa dim v0.6, dari struktur leksikal sampai
 **Versi 0.6 (draf)** · Ekstensi file `.dim` · Konfigurasi proyek `dim.config`
 
 :::caution[Draf]
-Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK TypeScript (0.3.2), dan editor sudah memakainya. Model v0.5 tidak bisa dibaca oleh parser v0.6, dan tidak ada migrasi otomatis.
+Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK TypeScript (0.6.0), dan editor sudah memakainya. Model v0.5 tidak bisa dibaca oleh parser v0.6, dan tidak ada migrasi otomatis.
 :::
 
 `dim` adalah bahasa untuk mendeskripsikan arsitektur software sebagai **satu model hierarkis** yang bisa di-zoom. Konsepnya diambil dari [C4 model](https://c4model.com), dengan dua perbedaan utama:
 
 1. Semua level (system, container, component, code) ada di **satu model**, bukan diagram terpisah.
-2. Relasi boleh menghubungkan elemen di **level mana pun**. Relasi di level yang lebih tinggi tidak ditulis, tapi **diturunkan** dari relasi yang lebih detail ([§14](/id/referensi/spesifikasi/semantik-zoom/#14-semantik-zoom-lifting)).
+2. Relasi boleh menghubungkan elemen di **level mana pun**. Tampilan **mengangkat** relasi detail saat ujungnya tersembunyi ([§14](/id/referensi/spesifikasi/semantik-zoom/#14-semantik-zoom-lifting)).
 
 ---
 
@@ -23,7 +23,7 @@ Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK T
 **Model yang bisa di-zoom**
 
 1. **Tulis relasi di level paling detail yang kamu tahu.** Kalau tahu fungsinya, tulis dari fungsi. Kalau cuma tahu container-nya, tulis dari container. Keduanya valid.
-2. **Level tinggi itu turunan, bukan tulisan.** `system → system` muncul otomatis dari relasi di bawahnya, jadi diagram level tinggi tidak bisa basi atau bertentangan dengan detailnya.
+2. **Tulis setiap relasi sekali.** Kamu bisa menulis `system → system` secara langsung. Kalau sudah ada relasi antar-container yang mewakili interaksi itu, tampilan sistem akan mengangkatnya secara otomatis.
 3. **Zoom out meringkas, tidak membuang.** Relasi hasil lifting tetap membawa daftar relasi asalnya.
 4. **Parser tidak tahu soal layout.** Parser hanya menghasilkan model. Zoom, lifting, aggregasi, dan layout dikerjakan konsumen.
 
@@ -37,7 +37,7 @@ Versi 0.6 adalah desain ulang dan masih bisa berubah. Compiler, CLI `dim`, SDK T
    Tidak ada string bebas di luar prosa.
 6. **Dideklarasikan sekali, dirujuk di mana-mana.** Tech, tag, scope, root source, dan tampilan dideklarasikan di [`dim.config`](/id/referensi/spesifikasi/konfigurasi/#5-konfigurasi-proyek). Model hanya merujuknya.
 7. **Satu hal, satu cara menulis.** Setiap konsep punya tepat satu bentuk sintaks, dan setiap kata kunci punya tepat satu arti.
-8. **Tidak ada warning.** Setiap pelanggaran adalah error, dan model dengan error tidak menghasilkan output ([§15](/id/referensi/spesifikasi/validasi/#15-validasi)).
+8. **Compiler hanya melaporkan error.** Pelanggaran aturan bahasa mencegah compiler menghasilkan model ([§15](/id/referensi/spesifikasi/validasi/#15-validasi)). Perintah terpisah `dim lint` dapat memberi saran untuk model yang valid.
 9. **Bebas dari bahasa pemrograman, mengikuti paradigma.** Level kode memakai konsep paradigma (prosedural, fungsional, berorientasi objek) dan sistem tipe milik dim sendiri, bukan sintaks bahasa tertentu ([§7](/id/referensi/spesifikasi/level-kode/#7-level-kode), [§8](/id/referensi/spesifikasi/tipe/#8-tipe)).
 
 ---

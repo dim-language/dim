@@ -2,17 +2,29 @@ mod dev;
 
 use dim::i18n::Lang;
 use dim::load::{FsLoader, Loader};
-use dim::map::{LEVELS, MapView, Tree, ZoomLayout, layout, project_map, scene_boxes, text, view};
+use dim::map::{
+    DeploymentMap, LEVELS, LiftedEdge, MapView, Tree, ZoomLayout, layout, project_map, scene_boxes, text, view,
+};
 use dim::model::Model;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
+#[derive(Clone, Copy, Default)]
+enum Selection<'a> {
+    #[default]
+    Software,
+    View(&'a str),
+    Environment(&'a str),
+}
+
 pub fn run(args: &[String], dev: bool) -> Result<(), String> {
     let mut args = args.iter().map(String::as_str);
-    let (mut file, mut output, mut named, mut port) = (None, None, None, None);
+    let (mut file, mut output, mut port) = (None, None, None);
+    let mut selection = Selection::Software;
     while let Some(arg) = args.next() {
         let mut value = || {
             args.next()
@@ -20,7 +32,16 @@ pub fn run(args: &[String], dev: bool) -> Result<(), String> {
                 .ok_or_else(|| format!("missing value for {arg}"))
         };
         match arg {
-            "--view" if named.is_none() => named = Some(value()?),
+            "--view" | "--environment" => {
+                if !matches!(selection, Selection::Software) {
+                    return Err("choose only one --view or --environment".into());
+                }
+                selection = if arg == "--view" {
+                    Selection::View(value()?)
+                } else {
+                    Selection::Environment(value()?)
+                };
+            }
             "-o" | "--output" if !dev && output.is_none() => output = Some(value()?),
             "--port" if dev && port.is_none() => port = Some(value()?.parse::<u16>().map_err(|_| "invalid port")?),
             _ if arg.starts_with('-') => return Err(format!("unknown or repeated option `{arg}`")),
@@ -32,12 +53,12 @@ pub fn run(args: &[String], dev: bool) -> Result<(), String> {
         .or_else(|| dev.then_some(Path::new("main.dim")))
         .ok_or("missing <file.dim>")?;
     if dev {
-        return dev::serve(file, named, port.unwrap_or(7878));
+        return dev::serve(file, selection, port.unwrap_or(7878));
     }
     let loader = FsLoader {
         root: file.parent().unwrap_or(Path::new("")).into(),
     };
-    let data = compile(file, named, &loader)?;
+    let data = compile(file, selection, &loader)?;
     let html = page(&data, "");
     if output == Some("-") {
         return io::stdout().write_all(html.as_bytes()).map_err(|e| e.to_string());
@@ -54,7 +75,7 @@ pub fn run(args: &[String], dev: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn compile(file: &Path, named: Option<&str>, loader: &impl Loader) -> Result<Value, String> {
+fn compile(file: &Path, selection: Selection<'_>, loader: &impl Loader) -> Result<Value, String> {
     let name = file
         .file_name()
         .and_then(|s| s.to_str())
@@ -70,20 +91,19 @@ fn compile(file: &Path, named: Option<&str>, loader: &impl Loader) -> Result<Val
         eprintln!("{}", out.render_diagnostics());
     }
     let mut model = out.model.unwrap();
-    let mut depth = 4;
-    if let Some(id) = named {
-        // Let the SDK lift deep relations to visible ancestors before applying the depth limit.
-        let limit = model.architecture.views.get_mut(id).and_then(|v| v.depth.take());
-        depth = match limit.as_deref() {
-            Some("system") => 1,
-            Some("container") => 2,
-            Some("component") => 3,
-            _ => 4,
-        };
-        let paths = crate::architecture::view(&model, id)?;
+    let named = match selection {
+        Selection::Environment(id) => return deployment(&model, name, id),
+        Selection::View(id) => Some(id),
+        Selection::Software => None,
+    };
+    let (tree, depth) = if let Some(id) = named {
+        let paths = crate::architecture::view_members(&model, id)?;
         restrict(&mut model, paths);
-    }
-    let tree = Tree::new(&model);
+        let view = &model.architecture.views[id];
+        (Tree::with_depth(&model, view), usize::from(view.level()))
+    } else {
+        (Tree::new(&model), 4)
+    };
     let zoom = ZoomLayout::new(&tree);
     let levels: Vec<_> = LEVELS
         .into_iter()
@@ -98,7 +118,7 @@ fn compile(file: &Path, named: Option<&str>, loader: &impl Loader) -> Result<Val
             let label = |id: &str| tree.node(id).map(|e| e.name()).unwrap_or_default();
             for route in projection.routes {
                 let edge = route.edge;
-                edges.push(json!({"path": route.geometry.map(|g| g.curve.svg_path()), "structural": edge.structural}));
+                edges.push(arrow(&edge,route.geometry.map(|g|g.curve.svg_path())));
                 routes.push(json!({"from":label(&edge.from), "to":label(&edge.to), "meta":text::route_meta(&tree, &edge, Lang::En)}));
             }
             let map = json!({
@@ -129,9 +149,48 @@ fn compile(file: &Path, named: Option<&str>, loader: &impl Loader) -> Result<Val
         .architecture
         .decisions
         .values()
-        .filter(|decision| decision.affects.iter().all(|path| model.element(path).is_some()))
+        .filter(|decision| decision.affects.iter().all(|path| tree.node(path).is_some()))
         .collect();
-    Ok(json!({"title": name, "view": named, "levels": levels, "decisions": decisions}))
+    let proofs: std::collections::BTreeMap<_, _> = model
+        .elements
+        .iter()
+        .filter_map(|e| e.base().verify.as_ref().map(|v| (e.id(), &v.lean)))
+        .collect();
+    Ok(json!({"title": name, "proofs": proofs, "view": named, "levels": levels, "decisions": decisions}))
+}
+
+fn arrow(edge: &LiftedEdge, path: Option<String>) -> Value {
+    json!({"path":path,"structural":edge.structural,"directions":edge.data.iter().map(|d|d.dir).collect::<Vec<_>>()})
+}
+
+fn deployment(model: &Model, name: &str, id: &str) -> Result<Value, String> {
+    let map = DeploymentMap::new(model, id).ok_or_else(|| format!("unknown environment `{id}`"))?;
+    let levels = (0..=map.max_depth())
+        .map(|depth| {
+            let projection = map.project(&map.expanded_for_depth(depth), Lang::En);
+            let labels: HashMap<_, _> = projection
+                .boxes
+                .iter()
+                .map(|b| (b.scene.rect.id.as_str(), b.scene.text.as_str()))
+                .collect();
+            let mut edges = Vec::new();
+            let mut routes = Vec::new();
+            for route in projection.routes {
+                let edge = route.edge;
+                edges.push(arrow(&edge, Some(route.path)));
+                routes.push(json!({
+                    "from":labels[edge.from.as_str()],"to":labels[edge.to.as_str()],
+                    "fromId":edge.from,"toId":edge.to,"sources":edge.sources,"meta":route.meta
+                }));
+            }
+            json!({"map":{"width":projection.width,"height":projection.height,
+            "boxes":projection.boxes,"edges":edges,"routes":routes,"flows":[]},"flows":[]})
+        })
+        .collect::<Vec<_>>();
+    Ok(
+        json!({"title": name,"environment":id,"environmentName":map.environment.name,
+        "levels":levels,"proofs":{},"decisions":[]}),
+    )
 }
 
 fn restrict(model: &mut Model, paths: Vec<String>) {

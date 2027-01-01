@@ -156,3 +156,130 @@ fn compares_lint_severity_across_projects() {
             .contains(r#"~ lint W005.level: "warn" -> "error""#)
     );
 }
+
+fn json(p: &Project, args: &[&str], exit: i32) -> serde_json::Value {
+    let out = Command::new(env!("CARGO_BIN_EXE_dim"))
+        .current_dir(&p.0)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(exit), "{args:?}: {out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schemaVersion"], 1);
+    assert_eq!(report["command"], args[0]);
+    assert!(report["diagnostics"].is_array());
+    report
+}
+
+#[test]
+fn ci_diff_tracks_moves_and_points_to_original_files() {
+    let p = Project::new("locations");
+    p.git(&["init", "-q"]);
+    p.write("main.dim", r#"import "people.dim";"#);
+    p.write("people.dim", r#"person old "Old" { meta {"stableId":"buyer"} }"#);
+    p.git(&["add", "."]);
+    p.git(&["commit", "-qm", "before"]);
+    p.write(
+        "people.dim",
+        "\nperson newBuyer \"New\" { meta {\"stableId\":\"buyer\"} }",
+    );
+    let report = json(&p, &["diff", "--base", "HEAD", "main.dim", "--json"], 0);
+    assert_eq!(report["base"], "HEAD");
+    let moved = &report["changes"][0];
+    assert_eq!(moved["kind"], "moved");
+    assert_eq!(moved["entity"], "element");
+    assert_eq!(moved["previousId"], "old");
+    assert_eq!(moved["id"], "newBuyer");
+    for change in report["changes"].as_array().unwrap() {
+        assert_eq!(change["beforeLocation"]["file"], "people.dim");
+        assert_eq!(change["beforeLocation"]["line"], 2);
+        assert_eq!(change["afterLocation"]["line"], 3);
+    }
+    let field = &report["changes"][1];
+    assert_eq!(field["field"], "name");
+    assert_eq!(field["before"], "Old");
+    assert_eq!(field["after"], "New");
+    p.write("other.dim", "person other \"New\";");
+    let report = json(&p, &["diff", "--json", "main.dim", "other.dim"], 0);
+    assert_eq!(report["changes"][0]["kind"], "removed");
+    assert_eq!(report["changes"][1]["kind"], "added");
+    let report = json(&p, &["diff", "main.dim", "main.dim", "--json"], 0);
+    assert_eq!(report["changes"], serde_json::json!([]));
+}
+
+#[test]
+fn rule_diagnostics_locate_both_files_even_on_matching_lines() {
+    let p = Project::new("rule");
+    p.write("main.dim", r#"import "policy.dim"; import "actions.dim";"#);
+    p.write("policy.dim", "rule noCalls { from role app; to role service; }");
+    p.write(
+        "actions.dim",
+        r#"call: shop.web -> shop.api { op call; }
+system shop "Shop" {
+  container web "Web" { role app; }
+  container api "API" { role service; }
+}"#,
+    );
+    for command in ["lint", "check"] {
+        let report = json(&p, &[command, "--json", "main.dim"], 1);
+        let item = &report["diagnostics"][0];
+        assert_eq!(item["code"], "E802", "{report}");
+        assert_eq!(item["ruleId"], "noCalls");
+        assert_eq!(item["location"]["file"], "policy.dim");
+        assert_eq!(item["relationId"], "call");
+        assert_eq!(item["relationLocation"]["file"], "actions.dim");
+        assert_eq!(item["location"]["line"], 2);
+        assert_eq!(item["relationLocation"]["line"], 2);
+    }
+    p.write("empty.dim", "");
+    let diff = json(&p, &["diff", "empty.dim", "main.dim", "--json"], 2);
+    assert_eq!(diff["failedSide"], "after");
+    assert_eq!(diff["diagnostics"][0]["code"], "E802");
+    let text = p.diff(&["main.dim", "empty.dim"], false);
+    assert!(
+        text.contains("policy.dim:2:") && text.contains("actions.dim:2:"),
+        "{text}"
+    );
+}
+
+#[test]
+fn json_lint_respects_exit_policy_and_shows_a_closed_cycle_once() {
+    let p = Project::new("cycles");
+    p.write("dim.config", r#"lint "W005" off;"#);
+    p.write(
+        "main.dim",
+        r#"system shop "Shop" {
+  container api "API" { role service; }
+  container web "Web" { role app; }
+  send: web -> api { op call; }
+  back: api -> web { op call; }
+}"#,
+    );
+    let lint = json(&p, &["lint", "--json", "main.dim"], 0);
+    let findings = lint["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 2);
+    assert_eq!(findings[0]["code"], "W003");
+    assert_eq!(findings[0]["id"], "shop.api");
+    assert_eq!(findings[0]["location"]["line"], 3);
+    assert_eq!(findings[0]["severity"], "warning");
+    assert_eq!(
+        findings[0]["cycle"],
+        serde_json::json!(["shop.api", "shop.web", "shop.api"])
+    );
+    assert_eq!(findings[1]["cycle"], serde_json::json!([]));
+    assert_eq!(
+        json(&p, &["lint", "main.dim", "--strict", "--json"], 1)["findings"],
+        lint["findings"]
+    );
+    p.write("dim.config", r#"lint "W003" error; lint "W005" off;"#);
+    assert_eq!(
+        json(&p, &["lint", "main.dim", "--json"], 1)["findings"][0]["severity"],
+        "error"
+    );
+    p.write("rule.dim", r#"import "main.dim"; rule noCycles { acyclic container; }"#);
+    let report = json(&p, &["check", "rule.dim", "--json"], 1);
+    assert_eq!(report["diagnostics"][0]["cycle"], findings[0]["cycle"]);
+    assert_eq!(report["diagnostics"][0]["relationId"], "back");
+    assert_eq!(report["diagnostics"][0]["relationLocation"]["line"], 6);
+}

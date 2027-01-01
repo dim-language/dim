@@ -32,7 +32,8 @@ style tag pci { background warning; }
 
 - **One project, one config.** `dim.config` must be in the same folder as the main file. If it isn't there, `E101`.
 - All project files, meaning the main file and every file it `import`s or `amends`, must be in that folder or its subfolders (`E107`). They all use the same `dim.config`.
-- `dim.config` uses dim syntax. It can contain only the version declaration, `tech`, `tag`, `scope`, `root`, and `style`. Any other statement in `dim.config`, or a configuration statement in a `.dim` file, is `E102`.
+- `dim.config` uses dim syntax. It can contain only the version declaration, `tech`, `tag`, `scope`, `root`, `lint`, and `style`. Any other statement in `dim.config`, or a configuration statement in a `.dim` file, is `E102`.
+- Use `lint "W002" off;` to configure one check. Set each code at most once (`E103` for duplicates). Unknown codes or levels raise `E108`. Levels are `off`, `warn`, and `error`. W001–W006 default to `warn` and W007–W008 to `off`. See [checks and defaults](/referensi/spesifikasi/arsitektur/#identity-and-quality-checks).
 - Each kind of declaration has its own namespace. The same id in two declarations of the same kind is `E103`. A reference to a declaration that doesn't exist is `E104`.
 
 ### 5.2 `tech`

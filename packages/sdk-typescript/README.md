@@ -5,7 +5,7 @@ DIM (Diagram In Markup) describes software architecture as a text model you can 
 To build a local package, run `bun install --frozen-lockfile` and `bun run pack:sdk` at the repository root. Install the archive from your application using the path printed by Bun.
 
 ```sh
-npm install /path/to/dim/target/dim-sdk-0.3.2.tgz
+npm install /path/to/dim/target/dim-sdk-0.6.0.tgz
 ```
 
 The SDK has two entries:
@@ -52,6 +52,21 @@ await mountAll(element);
 ```
 
 The map's colours and fonts are `--zm-*` CSS custom properties; set them to match your site. Icons and backgrounds come from the `style` rules in `dim.config`; the `--zm-tone-*` properties set the colour behind each background token.
+
+## Deployment maps
+
+After `await initDim()`, use the compiled shop model to project an environment with selected nodes open.
+
+```ts
+import { projectDeployment } from '@dim/sdk';
+
+const view = projectDeployment(model, 'production', ['aws'], 'en');
+for (const { edge, path } of view.routes) {
+  console.log(edge.from, edge.to, edge.sources, path);
+}
+```
+
+The third argument accepts node paths. Omit it for full detail or use `[]` to close every node. The result contains boxes with coordinates and placement metadata, SVG paths and source IDs. Infrastructure relation IDs use the `infra:` prefix. Unknown environments throw an error.
 
 ## Develop the SDK
 

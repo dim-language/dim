@@ -4,7 +4,8 @@
   "type": "object",
   "properties": {
     "version": {
-      "type": "string"
+      "type": "string",
+      "const": "0.6"
     },
     "config": {
       "$ref": "#/$defs/Config"
@@ -396,6 +397,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "enum": [
+            "system",
+            "container",
+            "component",
+            "code"
           ]
         }
       },
@@ -413,7 +420,14 @@
           "type": "string"
         },
         "status": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "proposed",
+            "accepted",
+            "deprecated",
+            "rejected",
+            "superseded"
+          ]
         },
         "affects": {
           "type": "array",
@@ -686,6 +700,18 @@
         "path"
       ]
     },
+    "Verification": {
+      "type": "object",
+      "properties": {
+        "lean": {
+          "description": "Lean file relative to the entry directory. Never opened by the compiler.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "lean"
+      ]
+    },
     "Person": {
       "description": "Field yang dimiliki setiap elemen.",
       "type": "object",
@@ -719,6 +745,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
             },
             {
               "type": "null"
@@ -771,6 +807,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
             },
             {
               "type": "null"
@@ -907,6 +953,16 @@
             }
           ]
         },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "meta": {
           "type": [
             "object",
@@ -995,6 +1051,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
             },
             {
               "type": "null"
@@ -1556,6 +1622,16 @@
             }
           ]
         },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "meta": {
           "type": [
             "object",
@@ -1716,6 +1792,13 @@
     "Field": {
       "type": "object",
       "properties": {
+        "meta": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
         "id": {
           "type": "string"
         },
@@ -1956,6 +2039,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
             },
             {
               "type": "null"

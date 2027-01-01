@@ -42,6 +42,7 @@ Nesting yang melanggar tabel ini adalah `E201`.
 | `paradigm` | ≥1 paradigma ([§6.6](#66-paradigma)) | `container`, `component` | container yang berisi unit kode selain tipe data |
 | `external` | flag | `system`, `container` | |
 | `source` | blok ([§6.7](#67-lokasi-implementasi-source)) | semua kecuali `person` | |
+| `verify` | `lean "proofs/Shop.lean"` | semua kecuali `person` | [Opsional, tidak diwariskan](/id/referensi/baris-perintah/#dim-verify) |
 | `meta` | objek JSON ([§6.8](#68-meta)) | semua | |
 
 Properti wajib yang tidak ditulis adalah `E205`. Properti yang tidak berlaku untuk kind itu adalah `E204`.

@@ -5,10 +5,7 @@ fn rects() {
         ("dim.config", include_str!("../../../docs/examples/shop/dim.config")),
         ("main.dim", include_str!("../../../docs/examples/shop/main.dim")),
         ("shop.dim", include_str!("../../../docs/examples/shop/shop.dim")),
-        (
-            "payment.dim",
-            include_str!("../../../docs/examples/shop/payment.dim"),
-        ),
+        ("payment.dim", include_str!("../../../docs/examples/shop/payment.dim")),
     ]
     .iter()
     .map(|(n, t)| (n.to_string(), t.to_string()))

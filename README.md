@@ -24,14 +24,30 @@ dim "0.6";
 person customer "Customer";
 
 system shop "Online Shop" {
-  container web "Web App" { role app; }
-  container api "API" { role service; }
-  container db "Postgres" { role database; }
+  container web "Web App" {
+    role app;
+  }
+
+  container api "API" {
+    role service;
+  }
+
+  container db "Postgres" {
+    role database;
+  }
 }
 
-browse: customer -> shop.web { op use; }
-placeOrder: shop.web -> shop.api "POST /orders" { op call; }
-saveOrder: shop.api -> shop.db "INSERT orders" { op write; }
+browse: customer -> shop.web {
+  op use;
+}
+
+placeOrder: shop.web -> shop.api "POST /orders" {
+  op call;
+}
+
+saveOrder: shop.api -> shop.db "INSERT orders" {
+  op write;
+}
 ```
 
 At the system level the customer interacts with Online Shop. Zoom in to see the call from Web App to API and the write to Postgres. Move the write down to a function as the model grows and the container map still shows API → Postgres.
@@ -49,7 +65,9 @@ dim render apps/docs/examples/review/main.dim --view onboarding -o onboarding.ht
 
 The [review example](apps/docs/examples/review/main.dim) groups elements across the hierarchy, limits an onboarding view to direct dependencies, records a design decision, and rejects direct app access to databases. [Read the language guide](apps/docs/src/content/docs/referensi/spesifikasi/arsitektur.md) for the syntax.
 
+- [Optional Lean verification](apps/cli/README.md#dim-verify) links a trusted Lean file to a system, component or code unit. The [example](apps/docs/examples/lean/) keeps bindings and theorems separate from the base architecture.
 - [Semantic diff](apps/cli/DIFF.md) compares compiled models from files or Git. Optional `meta.stableId` tracks elements across moves.
+- [Rust and TypeScript checks](apps/cli/README.md#try-rust-and-typescript-checks) compare the model with local function signatures, methods and fields. The [mixed-language example](apps/docs/examples/symbols/) checks a TypeScript cart and Rust orders module together.
 - [Interactive HTML](apps/cli/RENDER.md) works offline and preserves zoom, inspection and flow highlighting.
 - [Rust language server](crates/dim-lsp/) and [VS Code extension](packages/vscode/) provide diagnostics, completion, rename and navigation.
 - [MCP server](crates/dim-mcp/) answers read-only questions about dependencies, callers, paths and impact.
@@ -87,7 +105,7 @@ The CLI, editor, libraries, documentation, and examples share one checkout. Carg
 | `crates/dim-lsp/` | Rust language server |
 | `crates/dim-mcp/` | Read-only MCP server |
 | `packages/vscode/` | VS Code language client |
-| `crates/dim-sdk/` | Shared project API, map layout and editing operations |
+| `crates/dim-sdk/` | Shared project API, lint, semantic diff, map layout and editing operations |
 | `crates/dim-web/` | WebAssembly bindings for the shared SDK |
 | `packages/sdk-rust/` | [Rust SDK](packages/sdk-rust/), imported as `dim` |
 | `packages/sdk-typescript/` | [TypeScript SDK](packages/sdk-typescript/), imported as `@dim/sdk` |
@@ -103,9 +121,13 @@ dim-core
     └── dim-web (WASM) → @dim/sdk → documentation site
 ```
 
-Language rules belong in `dim-core`. The shared `dim-sdk` layer turns compiler output into project results with bilingual diagnostics and one-based positions. Its optional `map` and `edit` features add layout, view state and source edits. The editor enables both. The CLI enables `map` for HTML export and live preview.
+Language rules belong in `dim-core`. The compiler resolves syntax into facts for the model. The compiler and editor share relation eligibility, and `model::ElementId` owns path ancestry. The SDK exposes `dim::lint::lint` and `dim::diff::compare` independently of the CLI's formatting and exit policy.
+
+The shared `dim-sdk` layer turns compiler output into project results with bilingual diagnostics and one-based positions. Its optional `map` and `edit` features add layout, view state and source edits. The editor enables both. The CLI enables `map` for HTML export and live preview.
 
 The Rust package defines the public `dim::` imports. The WASM adapter uses `dim-sdk` directly with `map` enabled. TypeScript loads the bundled WASM in browsers, Node and Bun. The separate `@dim/sdk/map` entry renders HTML and handles the camera, tabs and controls.
+
+Run `bun scripts/check-architecture.mjs` to check dependency direction. CI also tests the Rust SDK with neither optional feature and with each feature alone. If the output shape changes, regenerate the schema with `UPDATE_SCHEMA=1 cargo test -p dim-core --test schema` before syncing the SDK. Keep public TypeScript aliases in `model.ts`.
 
 ### Local checks
 
@@ -127,7 +149,8 @@ The Rust compiler lives in one crate. Start at [the pipeline](crates/dim-core/sr
 |---|---|
 | `syntax/` | Tokenize, parse and format Dim source. The AST retains source spans. |
 | `compiler/` | Load files, pass each stage its inputs and assemble the model, spans and references. |
-| `domain/` | Group language rules and output types by concept. For example, endpoint contracts, settings and output types live together in `domain/endpoint/`. |
+| `domain/` | Own model types and policies independent of syntax, loading and diagnostics. |
+| `compiler/lowering/` | Resolve declarations and convert syntax into domain values, preserving source locations for diagnostics. |
 | `resolution/` | Maintain declaration order, look up names and paths, and collect references for edits. |
 | `model/` | Export the public model types, source spans and JSON Schema. |
 | `diagnostics/` | Track source positions, localize messages and render terminal output. |
@@ -136,7 +159,7 @@ Composition applies files in order before the compiler indexes live software pat
 
 The pipeline owns the order of validation. Domain modules have no dependency on the compiler module. After composition, `ElementTree` provides a read-only view of symbols and element properties. The type resolver owns the alias cache. Endpoint checks and relation construction share an index that borrows the built endpoints. Flow validation receives active and removed relation IDs so it can distinguish unknown steps from steps dropped by amendments.
 
-For a new rule, start in the corresponding domain and pass its inputs explicitly. For example, [relation validation](crates/dim-core/src/domain/relation/ends.rs) reads the symbol table, element information and one declaration, and writes diagnostics. The [flow tests](crates/dim-core/src/domain/flow/rules.rs) show how to run a rule in isolation. Keep public import paths stable through the re-exports in [lib.rs](crates/dim-core/src/lib.rs) and [model](crates/dim-core/src/model/mod.rs).
+For a new rule, isolate the decision in the domain and pass its inputs explicitly. The [relation policy](crates/dim-core/src/domain/relation/policy.rs) accepts resolved facts. Its [compiler adapter](crates/dim-core/src/compiler/lowering/relation/ends.rs) reads the symbol table and maps violations to diagnostics. Keep public import paths stable through the re-exports in [lib.rs](crates/dim-core/src/lib.rs) and [model](crates/dim-core/src/model/mod.rs).
 
 Run `cargo test --workspace --locked` to check the compiler and schema. Run `cargo bench -p dim-core --bench lookup` to measure in-memory compilation with different numbers of siblings and relations.
 
@@ -151,7 +174,16 @@ dim fmt apps/docs/examples/shop/main.dim --check
 
 ### Editor
 
+Choose **Format file** from the file menu or command palette to apply the same rules as `dim fmt`. By default, switching to another file formats the code you typed. Turn off **Format on file switch** in the file menu to format manually. Files with syntax errors stay unchanged. Undo restores the text before formatting.
+
 Set `EXACT` to a checkout of [Exact](https://github.com/expo/exact) at commit `87e54bef26a99e068ccb04cc82c9d2965fa39651`. Run `moon run editor:build` and then `bun run --cwd apps/editor start --loopback`. For web tests, set `CHROME` to the Chrome or Edge executable. Use `moon run editor:test editor:test-web editor:test-mac` on macOS.
+
+The pinned Exact web build needs a separate nightly toolchain with Rust sources and LLVM tools. It also reads Cargo metadata offline, so fetch the SDK dependencies on first setup and after clearing the Cargo cache.
+
+```sh
+rustup toolchain install nightly-2026-08-21 --profile minimal --component rust-src,llvm-tools-preview
+cargo fetch --locked --manifest-path "$EXACT/Cargo.toml"
+```
 
 Exact also uses `nightly-2026-08-21` with `rust-src` and `llvm-tools` to build the web artifact. The editor deployment workflow uses the `dim-editor` Cloudflare Worker and the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` repository secrets.
 
@@ -165,7 +197,7 @@ bun run check
 bun packages/sdk-typescript/scripts/test-package.mjs
 ```
 
-Run `bun run sync:sdk` after changing the core or bindings. It builds `dim-web` in release mode, refreshes `packages/sdk-typescript/wasm/` from `target/dim-runtime/` and builds the TypeScript SDK. The runtime workflow uploads the same bundle from the target directory.
+Run `bun run sync:sdk` after changing the core or bindings. It generates `packages/sdk-typescript/src/model.generated.ts` from the core JSON Schema, builds `dim-web` in release mode, refreshes `packages/sdk-typescript/wasm/` from `target/dim-runtime/` and builds the TypeScript SDK. The runtime workflow uploads the same bundle from the target directory.
 
 The SDK build verifies the bundled files and checks the manifest against the Rust sources, Cargo manifests, lockfile, toolchain, vocabulary and model schema. Commit the updated runtime with its source changes. Bump the Rust workspace version for a runtime release.
 

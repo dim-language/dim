@@ -15,7 +15,8 @@ system payment "Payment Gateway" {
 
       record chargeRequest "ChargeRequest" {
         description "A request to charge one payment.";
-        field reference: uuid "The caller's order id, used as an idempotency key";
+        field reference: uuid
+          "The caller's order id, used as an idempotency key";
         field amount: decimal;
       }
 

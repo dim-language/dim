@@ -74,6 +74,7 @@ extend payment {
 - An `unset` not directly inside an `extend` block, or one that removes something that doesn't exist, is `E608`. Required properties can't be `unset`; to change their value, write the property again.
 - A one-segment `remove` target without `::` can mean a top-level element, a relation id, a flow id, or an environment id. If more than one matches, `E607`. Write `remove ::name` for an element.
 - A relation or `extend` written **after** a `remove` that refers to a removed element is `E208`.
+- When `remove` deletes a `deploy`, it also deletes infra relations that reference it. A new declaration at the same path inherits none of the removed relations, `deploy`s, or `omit`s. For a replacement internal container, write a new `deploy` or `omit` in each environment.
 - Steps whose relation disappears because of `remove` disappear from their flow too. If a branch or flow becomes empty as a result, `E612`. Remove that branch or flow explicitly as well.
 
 Because element paths and relation ids are stable, consumers can show a **diff** between a base model and its derivative: added, changed, and removed elements and relations.
@@ -125,7 +126,8 @@ par { lane <id> "<label>" { ... } ... }
 
 - `flow` is only allowed at the top level (`E603`). Flow ids are unique across the model and have their own namespace (`E611`).
 - A flow block contains `description`, `tags`, `meta`, and then a sequence of steps. A sequence contains `step`, `opt`, `alt`, and `par`, which can nest.
-- `step` refers to a relation by its id ([§9.1](/referensi/spesifikasi/relasi/#91-syntax)), including relations in other files or further down. An id that doesn't exist is `E610`. The step note is optional.
+- Flow properties belong directly inside `flow`. Writing a property inside `opt`, `case`, or `lane` raises `E204`.
+- `step` refers to a relation by its id ([§9.1](/referensi/spesifikasi/relasi/#91-syntax)), including relations in other files or further down. An id that doesn't exist is `E610`. The step note is optional. If a new relation reuses a removed relation’s id, steps with that id refer to the new relation.
 
 ### 12.2 Branches
 

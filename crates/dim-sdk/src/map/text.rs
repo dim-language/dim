@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use crate::ast::Kind;
 use crate::i18n::Lang;
 use crate::map::tree::{LiftedEdge, Tree};
+use crate::model::Kind;
 use crate::model::{Dir, Element, Op, Protocol, Relation, TypeRef};
 
 /// Nama jenis elemen dari keyword-nya: "Sistem", "External System", "class", ...

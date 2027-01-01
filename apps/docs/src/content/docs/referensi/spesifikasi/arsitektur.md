@@ -49,7 +49,9 @@ view onboarding "Checkout overview" {
 }
 ```
 
-Use `focus` with a space-separated list of element paths or a single group. The projection retains ancestors, descendants and, with `dependencies`, one hop of outgoing targets. The optional `hideExternal` excludes external subtrees. Choose `system`, `container`, `component` or `code` as the maximum depth. The [HTML viewer](/referensi/baris-perintah/) lifts relations at each level. Views guide presentation and do not enforce access control.
+Use `focus` with a space-separated list of element paths or a single group. View members include the focus elements, their ancestors and their descendants. With `dependencies`, follow outgoing relations from the focus elements and their descendants for one hop. Include each target, its ancestors and its descendants. The optional `hideExternal` excludes external subtrees.
+
+`depth` limits the kinds of elements shown. Choose `system`, `container`, `component` or `code` (the default). At `depth component`, the viewer opens parents until every selected component is visible, including nested components. Endpoints and code stay hidden. MCP lists the paths visible at this limit. The [HTML viewer](/referensi/baris-perintah/) lifts relations from hidden members to their visible ancestors at each level. Views guide presentation and do not enforce access control.
 
 ## Decisions
 

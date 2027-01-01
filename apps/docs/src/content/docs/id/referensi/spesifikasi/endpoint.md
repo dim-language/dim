@@ -208,6 +208,7 @@ announceOrder: api.orders.checkoutService -> api.orders.orderPlaced { op publish
 reserveStock: warehouse.stock -> ::shop.api.orders.orderPlaced { op subscribe; }
 ```
 
+- Protokol endpoint menentukan operasi yang diizinkan, termasuk dalam container berperan `database`, `storage`, `cache`, atau `queue`. Relasi dari `person` ke endpoint selalu menghasilkan `E405`, termasuk di container `app`.
 - `call` ke endpoint HTTP, gRPC, atau GraphQL. `publish` dan `subscribe` ke endpoint event. `op` lain ke endpoint adalah `E405`.
 - Relasi ke endpoint **tidak menulis `data`** (`E406`). Datanya diambil dari endpoint: `push` dari `body`, `request`, `param`, atau `payload`, dan `pull` dari `returns`.
 - Label turunannya dijelaskan di [§9.6](/id/referensi/spesifikasi/relasi/#96-label).

@@ -16,7 +16,7 @@ Konsumen menyimpan himpunan elemen yang sedang **terbuka**. Elemen top-level sel
 
 ### 14.2 Lifting
 
-Untuk setiap elemen `x`, `vis(x)` adalah leluhur-atau-diri-sendiri dari `x` yang berada di frontier.
+Untuk setiap elemen `x`, telusuri path dari akar ke `x`. `vis(x)` adalah leluhur tertutup pertama yang ditemui. Kalau semua leluhur terbuka dan `x` terlihat, `vis(x) = x`, termasuk saat `x` sendiri terbuka. Jika batas `depth` menyembunyikan `x`, gunakan leluhur terlihat terdekat.
 
 Untuk setiap relasi `a -> b`:
 
@@ -24,7 +24,7 @@ Untuk setiap relasi `a -> b`:
 - Kalau `vis(a) == vis(b)` selain kasus di atas: relasi **internal**, tidak digambar.
 - Selain itu: relasi digambar sebagai `vis(a) -> vis(b)`.
 
-Karena frontier tidak pernah berisi dua elemen yang saling leluhur, dan `E404` melarang relasi antara leluhur dan keturunan, `vis(a)` dan `vis(b)` selalu sama atau saling lepas.
+Misalnya, `web` memanggil `api` lewat relasi `direct` dan `api.orders` lewat `listOrders`. Saat `api` terbuka, panah `direct` berakhir di batas `api` dan `listOrders` di `api.orders`. Saat `api` ditutup, keduanya bergabung menjadi satu panah ke `api` dengan kedua ID di `sources`. Membuka kembali `api` memisahkan kedua panah dengan ID asal masing-masing.
 
 ### 14.3 Aggregasi
 
@@ -50,7 +50,7 @@ Relasi yang sudah di-lift dikelompokkan berdasarkan pasangan berarah `(vis(a), v
 - `a -> b` dan `b -> a` adalah dua kelompok berbeda.
 - Kelompok dengan satu relasi yang tidak di-lift memakai label relasi itu ([§9.6](/id/referensi/spesifikasi/relasi/#96-label)). Kelompok lain diberi label ringkasan, misalnya jumlah relasinya.
 
-Konsumen menggambar arah data sebagai penanda di sepanjang garis, terpisah dari kepala panah: `push` searah panah, `pull` berlawanan, dan keduanya berarti `⇄`.
+Kepala panah menunjukkan arah interaksi. Arah data ditampilkan terpisah, lewat penanda atau teks. `push` searah panah, `pull` berlawanan, dan keduanya berarti `⇄`. Jika ruang cukup, penampil HTML menggambar penanda berbentuk kepala panah dalam kotak di sepanjang garis. Daftar relasi mencantumkan `send` dan `receive`.
 
 ### 14.4 Contoh
 
@@ -68,6 +68,8 @@ Flow di setiap level mengikuti [§12.4](/id/referensi/spesifikasi/komposisi-dan-
 
 ### 14.5 View deployment
 
+Gunakan `--environment <id>` pada `dim render` atau `dim dev`. Menu tingkat detail membuka node per kedalaman. SDK Rust dan TypeScript juga menerima himpunan path node terbuka.
+
 View deployment menggambar satu environment. Hierarkinya adalah environment → node → `deploy` dan `infra`, dengan aturan terbuka dan tertutup yang sama seperti [§14.1](#141-state-tampilan).
 
 Relasi di view ini diturunkan dari model software:
@@ -77,3 +79,7 @@ Relasi di view ini diturunkan dari model software:
 3. Ujung yang tidak di-deploy, seperti `person`, system atau container eksternal, dan container yang di-`omit`, digambar di luar node. Relasi ke container yang di-`omit` tidak digambar.
 4. Relasi infra ([§13.5](/id/referensi/spesifikasi/deployment/#135-relasi-di-environment)) ditambahkan apa adanya.
 5. Lifting dan aggregasi [§14.2](#142-lifting)–[§14.3](#143-aggregasi) diterapkan di hierarki node. Relasi antara dua `deploy` di dalam node yang tertutup menjadi internal.
+
+Satu `deploy` menghasilkan satu kotak, berapa pun jumlah `replicas`. Aturan pasangan juga berlaku saat kedua ujung berada dalam container yang sama. Dua penempatan terpisah dapat menghasilkan dua arah. Panah dengan kedua ujung di kotak yang sama disembunyikan. Ini proyeksi relasi model dan tidak membuktikan adanya lalu lintas antarinstans.
+
+SDK memakai path lokal seperti `aws.cluster.apiPods` untuk penempatan dan path absolut seperti `::customer` untuk elemen software di luar node. Tiap panah mencantumkan setiap ID asal satu kali dalam `sources`, meski beberapa pasangan penempatan bergabung. ID relasi infra memakai awalan `infra:`, misalnya `infra:serveWeb`.

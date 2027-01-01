@@ -36,6 +36,8 @@ saveOrder: api.orders -> db "Save order" {
 | `tags` | ≥1 tag reference | |
 | `meta` | JSON object | [§6.8](/referensi/spesifikasi/model/#68-meta) |
 
+Software interactions also support [runtime properties by operation](/referensi/spesifikasi/arsitektur/#runtime-behavior). Structural and infrastructure relations reject runtime properties.
+
 ### 9.3 `op` kinds
 
 **Interactions** describe something that happens at runtime:
@@ -57,11 +59,11 @@ Any other `op` is `E207`.
 
 These rules exist only where an `op` would otherwise be meaningless. Without them, `op` would be just a label, and lifting couldn't be relied on.
 
-"Storage" means a container with the `database`, `storage`, or `cache` role, or an element inside one.
+"Storage" means a container with the `database`, `storage`, or `cache` role, or an element inside one, except endpoints. For endpoints the protocol takes precedence over the container role, including `queue` (§10.8).
 
 | `op` | `from` end | `to` end |
 |---|---|---|
-| `use` | anything | anything except storage and queues |
+| `use` | anything | anything except storage, queues and endpoints |
 | `call` | not a `person` | not a `person`, storage, or a queue; for endpoints, only HTTP, gRPC, or GraphQL |
 | `read`, `write` | not a `person` | storage |
 | `publish`, `subscribe` | not a `person` | a container with the `queue` role, or an event endpoint ([§10.6](/referensi/spesifikasi/endpoint/#106-events)) |
@@ -69,7 +71,7 @@ These rules exist only where an `op` would otherwise be meaningless. Without the
 
 Additional rules for `person`:
 
-- If `from` is a `person`, `to` must be a `system`, a container with the `app` role, or an element inside an `app` container. People use applications; they don't call APIs or databases directly.
+- If `from` is a `person`, `to` must be a `system`, a container with the `app` role, or an element other than an endpoint inside an `app` container. Only `use` is allowed. People use applications; they don't call APIs or databases directly.
 - `person -> person` isn't allowed.
 
 General rules:

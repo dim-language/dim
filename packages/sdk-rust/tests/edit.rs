@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use dim::edit::{Base, Plan, carry, child_kinds, relation_ops};
 use dim::load::MemLoader;
-use dim::map::within;
+use dim::model::within;
 use dim::model::{Model, Op};
 
 const SHOP: &str = r#"dim "0.6";
@@ -119,6 +119,12 @@ fn nesting_follows_the_language() {
 fn ops_follow_the_end_rules() {
     let valid = files(SHOP);
     let model = compile(&valid);
+    let function = "toko.api.order.simpan";
+    assert_eq!(relation_ops(&model, function, function), [Op::Call]);
+    assert!(relation_ops(&model, "toko.api", function).is_empty());
+    assert!(relation_ops(&model, function, "toko.api").is_empty());
+    assert!(relation_ops(&model, "toko.api", "toko.api").is_empty());
+    assert!(!relation_ops(&model, function, "toko.api.order.pesanan").contains(&Op::Implements));
     assert_eq!(relation_ops(&model, "p", "toko.web"), [Op::Use]);
     assert!(relation_ops(&model, "p", "toko.db").is_empty());
     assert_eq!(relation_ops(&model, "toko.api", "toko.db"), [Op::Write, Op::Read]);
@@ -141,7 +147,7 @@ fn add_rename_and_relate() {
     assert!(
         plan.files[0]
             .1
-            .contains("  container adminPanel \"Admin Panel\" { role service; }\n")
+            .contains("  container adminPanel \"Admin Panel\" {\n    role service;\n  }\n")
     );
     // Container baru di-`omit` di setiap environment supaya tetap valid (E701).
     assert!(
@@ -209,7 +215,7 @@ fn delete_takes_relations_steps_extends_and_deploys_with_it() {
         assert!(!text.contains(gone), "{gone}\n{text}");
     }
     // Cabang `ok` jadi kosong, jadi `alt` tinggal satu `case` dan berubah jadi `opt`.
-    assert!(text.contains("opt batal \"Batal\" { step belanja; }"), "{text}");
+    assert!(text.contains("opt batal \"Batal\" {\n    step belanja;\n  }"), "{text}");
     let m = after(&plan, &valid);
     assert!(!m.elements.iter().any(|e| within(e.id(), "toko.api")));
     assert_eq!(m.flows[0].all_steps().len(), 2);
@@ -310,7 +316,7 @@ fn removing_an_arrow_label_formats_only_the_arrow() {
     let plan = b.relabel_relation("r", "").unwrap();
     assert_eq!(
         plan.files[0].1,
-        "dim \"0.6\";\n\nperson  p \"P\";\nsystem  s \"S\";\nr: p -> s { op use; }\n"
+        "dim \"0.6\";\n\nperson  p \"P\";\nsystem  s \"S\";\nr: p -> s {\n  op use;\n}\n"
     );
     let plan = b.relabel_relation("r", "Pakai").unwrap();
     assert_eq!(
@@ -338,4 +344,26 @@ fn a_plan_carries_over_typing_elsewhere_but_not_over_the_same_lines() {
         SHOP.replace("container db \"DB\"", "container db \"DB"),
     );
     assert!(carry(&plan.what, &valid, &typed, plan.files).is_err());
+}
+
+#[test]
+fn menu_matches_compiler_for_every_pair_of_shop_elements() {
+    let valid = files(SHOP);
+    let model = compile(&valid);
+    let loader = MemLoader::new(valid);
+    for from in model.elements.iter().map(|e| e.id()) {
+        for to in model.elements.iter().map(|e| e.id()) {
+            let menu = relation_ops(&model, from, to);
+            for &op in Op::ALL {
+                let src = format!("{SHOP}\nprobe: {from} -> {to} {{ op {}; }}", op.as_str());
+                let output = dim::compile_with("main.dim", &src, &loader);
+                assert_eq!(
+                    menu.contains(&op),
+                    !output.has_errors(),
+                    "{from} -> {to} {op:?}: {}",
+                    output.render_diagnostics()
+                );
+            }
+        }
+    }
 }

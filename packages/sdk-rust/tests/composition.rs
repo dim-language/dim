@@ -263,3 +263,191 @@ fn every_error_is_an_error_and_no_model_is_produced() {
         "v0.6 tidak punya warning (SPEC §15)"
     );
 }
+
+fn infra_variant(body: &str) -> dim::Output {
+    compile_files(
+        &v(&format!("amends \"infra.dim\";\n{body}")),
+        &[(
+            "infra.dim",
+            r#"dim "0.6";
+system shop "Shop" {
+  send: web -> api { op call; }
+  container web "Web" { role app; }
+  container api "API" { role service; }
+  container db "DB" { role database; }
+  readDb: web -> db { op read; }
+}
+environment prod "Production" {
+  omit shop.db;
+  node zone "Zone" {
+    infra proxy "Proxy" { role apiGateway; }
+    route: proxy -> svc { op call; }
+    serve: proxy -> ui { op call; }
+    deploy ui shop.web { replicas 1; }
+    deploy svc shop.api { replicas 1; }
+  }
+}
+flow checkout "Checkout" { step send; step readDb; }
+"#,
+        )],
+    )
+}
+
+#[test]
+fn removing_container_cascades_to_infra_spans_and_steps() {
+    let out = infra_variant("remove shop.api;");
+    assert!(!out.references.iter().any(|r| r.target == "prod.zone.svc"));
+    let model = ok(out);
+    let spans = model.spans.as_ref().unwrap();
+    assert!(!spans.environments.contains_key("prod.zone.svc"));
+    assert!(!spans.relations.contains_key("route"));
+    assert!(model.relation("send").is_none());
+    let steps = model.flow("checkout").unwrap().all_steps();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].relation, "readDb");
+    assert_eq!(steps[0].number, "1");
+    let decoded: dim::model::Model = serde_json::from_str(&model.to_json(true)).unwrap();
+    assert_eq!(decoded, model);
+    let prod = decoded.environment("prod").unwrap();
+    assert_eq!(prod.relations.len(), 1);
+    assert_eq!(prod.relations[0].id, "serve");
+    for rel in &prod.relations {
+        for id in [&rel.from, &rel.to] {
+            assert!(prod.elements.iter().any(|e| e.id() == id));
+        }
+    }
+}
+
+#[test]
+fn replacements_never_inherit_previous_deploys_omits_or_relations() {
+    let model = ok(infra_variant(
+        r#"
+remove shop.api;
+extend shop {
+  retry: web -> api { op call; }
+  container api "Second" { role service; }
+}
+extend prod.zone {
+  reroute: proxy -> svc { op call; }
+  deploy svc shop.api { replicas 2; }
+}
+remove shop.api;
+remove shop.db;
+extend shop {
+  container api "Third" { role service; }
+  container db "Storage" { role database; }
+  readDb: api -> db { op read; }
+}
+extend prod { omit shop.api; }
+extend prod.zone { deploy storage shop.db { replicas 1; } }
+"#,
+    ));
+    let prod = model.environment("prod").unwrap();
+    assert_eq!(prod.omitted, ["shop.api"]);
+    assert!(!prod.elements.iter().any(|e| e.id() == "zone.svc"));
+    assert_eq!(prod.relations.len(), 1);
+    assert_eq!(prod.relations[0].id, "serve");
+    assert_eq!(model.relations.len(), 1);
+    assert_eq!(model.relation("readDb").unwrap().from, "shop.api");
+    let steps = model.flow("checkout").unwrap().all_steps();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].relation, "readDb");
+}
+
+#[test]
+fn replacement_needs_new_coverage_and_old_steps_cannot_keep_a_flow_alive() {
+    let out = infra_variant(
+        r#"remove shop.api;
+extend shop { container api "New" { role service; } }"#,
+    );
+    assert_eq!(codes(&out), ["E701"], "{}", out.render_diagnostics());
+    let out = infra_variant("remove shop;");
+    assert_eq!(codes(&out), ["E612"], "{}", out.render_diagnostics());
+    let out = infra_variant("remove shop.api; extend prod.zone { late: proxy -> svc { op call; } }");
+    assert_eq!(codes(&out), ["E208"], "{}", out.render_diagnostics());
+}
+
+#[test]
+fn absolute_extend_and_remove_select_software_even_when_an_environment_shares_its_id() {
+    let base = v(r#"system prod "Software"; environment prod "Deployment" {}"#);
+    let extended = ok(compile_files(
+        &v(r#"amends "base.dim"; extend ::prod { description "Changed."; }"#),
+        &[("base.dim", &base)],
+    ));
+    assert_eq!(
+        extended.element("prod").unwrap().base().description.as_deref(),
+        Some("Changed.")
+    );
+    assert!(extended.environment("prod").unwrap().description.is_none());
+    let removed = ok(compile_files(
+        &v(r#"amends "base.dim"; remove ::prod;"#),
+        &[("base.dim", &base)],
+    ));
+    assert!(removed.element("prod").is_none());
+    assert!(removed.environment("prod").is_some());
+}
+
+#[test]
+fn consecutive_removals_observe_cascades_in_source_order() {
+    for target in ["send", "route", "prod.zone.svc"] {
+        let out = infra_variant(&format!("remove shop.api; remove {target};"));
+        assert_eq!(codes(&out), ["E208"], "{}", out.render_diagnostics());
+    }
+    let model = ok(infra_variant(
+        "remove send; remove route; remove shop.api; remove shop.db; remove checkout;",
+    ));
+    assert!(model.relations.is_empty());
+    assert!(model.flows.is_empty());
+    let env = model.environment("prod").unwrap();
+    assert!(env.omitted.is_empty());
+    assert_eq!(env.relations.len(), 1);
+    assert_eq!(env.relations[0].id, "serve");
+}
+
+#[test]
+fn batch_of_removals_tracks_each_omit_and_relation_independently() {
+    let mut system = String::new();
+    let mut env = String::new();
+    let mut amendments = String::from("amends \"base.dim\";\n");
+    for i in 0..100 {
+        system.push_str(&format!(
+            "container svc{i} \"Service\" {{ role service; }} call{i}: web -> svc{i} {{ op call; }}\n"
+        ));
+        env.push_str(&format!("omit shop.svc{i};\n"));
+        if i % 2 == 0 {
+            amendments.push_str(&format!("remove shop.svc{i};\n"));
+        }
+    }
+    let base = v(&format!(
+        "system shop \"Shop\" {{ container web \"Web\" {{ role app; }} {system} }} environment prod \"Prod\" {{ omit shop.web; {env} }}"
+    ));
+    let m = ok(compile_files(&v(&amendments), &[("base.dim", &base)]));
+    let omissions = &m.environment("prod").unwrap().omitted;
+    assert_eq!(omissions.len(), 51);
+    assert_eq!(m.relations.len(), 50);
+    for (i, rel) in m.relations.iter().enumerate() {
+        assert_eq!(rel.to, format!("shop.svc{}", 2 * i + 1));
+        assert_eq!(rel.to, omissions[i + 1]);
+    }
+}
+
+#[test]
+fn deleting_an_outer_name_can_disambiguate_the_next_cascade() {
+    let base = v(r#"
+person api "User";
+system shop "Shop" {
+  container web "Web" { role app; }
+  container api "API" { role service; }
+  send: web -> api { op call; }
+}
+"#);
+    let model = ok(compile_files(
+        &v(r#"amends "base.dim";
+remove ::api;
+remove shop.api;
+extend shop { container api "New" { role service; } }
+"#),
+        &[("base.dim", &base)],
+    ));
+    assert!(model.relations.is_empty());
+}

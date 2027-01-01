@@ -36,6 +36,8 @@ environment production "Production" {
 }
 ```
 
+Jalankan `dim render main.dim --environment production` atau `dim dev main.dim --environment production`. ID environment berada di ruang nama terpisah dari `view`. Lihat [contoh interaktif](/id/konsep/deployment/) untuk membaca panah yang melintasi node.
+
 ### 13.1 `environment`
 
 ```dim
@@ -107,3 +109,5 @@ Relasi yang ditulis di dalam environment hanya untuk elemen infra, yang tidak ad
 - `environment` menyatakan **tempat software berjalan** untuk satu varian arsitektur.
 
 File `amends` boleh menambah environment, mengubahnya lewat `extend`, atau menghapusnya lewat `remove`. Target `extend` boleh berupa environment atau node di dalamnya, misalnya `extend production.jakarta { … }`: segmen pertama path dicari sebagai id environment kalau tidak ada elemen top-level dengan id itu. Kalau keduanya ada, `E607`.
+
+Path absolut selalu memilih elemen software. Jika system dan environment sama-sama bernama `prod`, gunakan `extend ::prod { … }` atau `remove ::prod;` untuk mengubah atau menghapus system.

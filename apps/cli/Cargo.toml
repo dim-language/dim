@@ -12,4 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 dim = { workspace = true, features = ["map"] }
+serde.workspace = true
 serde_json.workspace = true
+serde_norway = "0.9.42"
+syn = { version = "3", features = ["full"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+tree-sitter = "0.25"
+tree-sitter-typescript = "0.23"

@@ -7,7 +7,9 @@ system shop "Online Shop" {
     "owner": "commerce"
   }
 
-  container web "Web" { role app; }
+  container web "Web" {
+    role app;
+  }
 
   container api "API" {
     role service;
@@ -16,12 +18,22 @@ system shop "Online Shop" {
     }
   }
 
-  container db "Orders" { role database; }
-  container events "Events" { role queue; }
-  container failed "Failed deliveries" { role queue; }
+  container db "Orders" {
+    role database;
+  }
+
+  container events "Events" {
+    role queue;
+  }
+
+  container failed "Failed deliveries" {
+    role queue;
+  }
 }
 
-browse: buyer -> shop.web { op use; }
+browse: buyer -> shop.web {
+  op use;
+}
 
 checkout: shop.web -> shop.api {
   op call;
@@ -31,7 +43,9 @@ checkout: shop.web -> shop.api {
   idempotent;
 }
 
-saveOrder: shop.api -> shop.db { op write; }
+saveOrder: shop.api -> shop.db {
+  op write;
+}
 
 notify: shop.api -> shop.events {
   op publish;
@@ -41,9 +55,19 @@ notify: shop.api -> shop.events {
   deadLetter shop.failed;
 }
 
-group frontend "Customer experience" { include buyer shop.web; }
-view onboarding "Checkout overview" { focus group frontend; dependencies; depth container; }
-rule noDirectDatabase { from role app; to role database; message "Use the service API."; }
+group frontend "Customer experience" {
+  include buyer shop.web;
+}
+view onboarding "Checkout overview" {
+  focus group frontend;
+  dependencies;
+  depth container;
+}
+rule noDirectDatabase {
+  from role app;
+  to role database;
+  message "Use the service API.";
+}
 decision durableCheckout "Persist before publishing" {
   status accepted;
   date "2026-12-13";

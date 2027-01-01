@@ -74,6 +74,7 @@ extend payment {
 - `unset` yang tidak langsung di dalam blok `extend`, atau yang menghapus sesuatu yang tidak ada, adalah `E608`. Properti wajib tidak bisa di-`unset`; untuk mengganti nilainya, tulis ulang propertinya.
 - Target `remove` satu segmen tanpa `::` bisa berarti elemen top-level, id relasi, id flow, atau id environment. Kalau lebih dari satu cocok, `E607`. Tulis `remove ::nama` untuk elemen.
 - Relasi atau `extend` yang ditulis **setelah** `remove` dan merujuk elemen yang dihapus adalah `E208`.
+- Saat `remove` menghapus sebuah `deploy`, relasi infra yang merujuknya ikut hilang. Deklarasi baru di path yang sama tidak mewarisi relasi, `deploy`, atau `omit` yang sudah dihapus. Untuk container pengganti yang internal, tulis lagi `deploy` atau `omit` di setiap environment.
 - Step yang relasinya hilang karena `remove` ikut hilang dari flow. Kalau sebuah cabang atau flow menjadi kosong karenanya, `E612`. Hapus cabang atau flow itu juga secara eksplisit.
 
 Karena path elemen dan id relasi stabil, konsumen bisa menampilkan **diff** antara model dasar dan turunannya: elemen dan relasi yang ditambah, diubah, dan dihapus.
@@ -125,7 +126,8 @@ par { lane <id> "<label>" { ... } ... }
 
 - `flow` hanya boleh di top-level (`E603`). Id flow unik di seluruh model dan punya namespace sendiri (`E611`).
 - Isi blok flow: `description`, `tags`, `meta`, lalu urutan langkah. Urutan langkah berisi `step`, `opt`, `alt`, dan `par`, dan boleh bersarang.
-- `step` merujuk relasi lewat id-nya ([§9.1](/id/referensi/spesifikasi/relasi/#91-sintaks)), boleh relasi di file lain atau yang ditulis lebih bawah. Id yang tidak ada adalah `E610`. Keterangan step opsional.
+- Properti flow hanya boleh langsung di dalam `flow`. Menulis properti di dalam `opt`, `case`, atau `lane` menghasilkan `E204`.
+- `step` merujuk relasi lewat id-nya ([§9.1](/id/referensi/spesifikasi/relasi/#91-sintaks)), boleh relasi di file lain atau yang ditulis lebih bawah. Id yang tidak ada adalah `E610`. Keterangan step opsional. Kalau relasi baru memakai kembali id relasi yang dihapus, `step` dengan id itu merujuk relasi baru.
 
 ### 12.2 Cabang
 

@@ -1,4 +1,6 @@
+mod architecture;
 pub mod loader;
+mod lowering;
 mod output;
 mod pipeline;
 mod spans;

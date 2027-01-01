@@ -1,0 +1,27 @@
+dim "0.6";
+
+system shop "Shop" {
+  container api "Orders API" {
+    role service;
+    paradigm procedural;
+    prefix "/v1";
+    auth bearer;
+
+    component orders "Orders" {
+      description "Finds placed orders.";
+
+      record order "Order" {
+        description "An order and its total in cents.";
+        field id: uuid;
+        field total: int;
+      }
+
+      endpoint getOrder "Get order" {
+        description "Looks up an order by its identifier.";
+        http get "/orders/{id}";
+        param id: uuid;
+        returns 200 order;
+      }
+    }
+  }
+}

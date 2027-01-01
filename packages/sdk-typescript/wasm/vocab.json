@@ -107,6 +107,7 @@
     "retention",
     "deadLetter",
     "consumerGroup",
+    "verify",
     "tech",
     "field",
     "variant",

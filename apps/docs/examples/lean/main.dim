@@ -1,0 +1,38 @@
+dim "0.6";
+
+system shop "Shop" {
+  container web "Web" {
+    role app;
+  }
+
+  container api "API" {
+    role service;
+    paradigm procedural;
+
+    component payment "Payment" {
+      description "Handles refunds.";
+
+      module refunds "Refunds" {
+        description "Refund policy.";
+
+        function refund "refund()" {
+          description "Refunds a captured payment.";
+          param amount: int;
+        }
+      }
+    }
+  }
+
+  container db "Orders" {
+    role database;
+  }
+}
+
+sendRequest: shop.web -> shop.api {
+  op call;
+}
+
+persist: shop.api -> shop.db {
+  op write;
+  data push string;
+}

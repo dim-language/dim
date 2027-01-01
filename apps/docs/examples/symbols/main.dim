@@ -1,0 +1,55 @@
+dim "0.6";
+
+system shop "Shop" {
+  source {
+    root shopRepo;
+    path ".";
+  }
+
+  container web "Web" {
+    role app;
+    paradigm functional;
+
+    component cart "Cart" {
+      description "Shows a price preview.";
+
+      function preview "calculateTotal()" {
+        description "Calculates the line total in cents.";
+        pure;
+        source {
+          path "cart.ts";
+        }
+        param quantity: int;
+        param price: int;
+        returns int;
+      }
+    }
+  }
+
+  container api "API" {
+    role service;
+    paradigm procedural;
+
+    component orders "Orders" {
+      description "Calculates the order total on the server.";
+
+      record item "Item" {
+        description "A line item with a unit price in cents.";
+        source {
+          path "orders.rs";
+        }
+        field quantity: int;
+        field price: int;
+      }
+
+      function total "calculate_total()" {
+        description "Adds up the line totals in cents.";
+        source {
+          path "orders.rs";
+        }
+        param items: item[];
+        returns int;
+      }
+    }
+  }
+}

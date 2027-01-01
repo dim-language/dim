@@ -169,3 +169,137 @@ fn lint_settings_change_severity_without_changing_check() {
             .contains("E108")
     );
 }
+
+#[test]
+fn static_implementation_checks_are_opt_in() {
+    let dir = Temp::new("implementation");
+    let main = dir.0.join("main.dim");
+    let api = dir.0.join("openapi.json");
+    let file = dir.0.join("lib.rs");
+    fs::write(
+        dir.0.join("dim.config"),
+        r#"dim "0.6";
+root shopRepo { repo "https://github.com/acme/shop"; branch "main"; }"#,
+    )
+    .unwrap();
+    fs::write(
+        &main,
+        r#"dim "0.6";
+system shop "Shop" {
+  container api "API" {
+    role service;
+    paradigm procedural;
+    component orders "Orders" {
+      description "Orders.";
+      function count "count_orders()" {
+        description "Counts orders.";
+        source { root shopRepo; path "lib.rs"; line 1; }
+        param paid: bool;
+        returns int;
+      }
+      endpoint list "List" {
+        description "List orders.";
+        http get "/orders";
+        query paid: bool;
+        returns 200 int;
+      }
+    }
+  }
+}"#,
+    )
+    .unwrap();
+    let root = format!("shopRepo={}", dir.0.display());
+    let args = [
+        "check",
+        main.to_str().unwrap(),
+        "--sources",
+        "--root",
+        &root,
+        "--symbols",
+        "--openapi",
+        api.to_str().unwrap(),
+    ];
+    let contract = r#"{"openapi":"3.1.0","paths":{"/orders":{"get":{"parameters":[{"in":"query","name":"paid","required":true,"schema":{"type":"boolean"}}],"responses":{"200":{"description":"OK","content":{"application/json":{"schema":{"type":"integer"}}}}}}}}}"#;
+    fs::write(&api, contract).unwrap();
+    let valid = "pub fn count_orders(paid: bool) -> i32 { panic!() }";
+    fs::write(&file, valid).unwrap();
+    dim(&args, 0);
+    for (code, expected) in [
+        (valid.replace("count_orders", "renamed"), "missing top-level"),
+        ("// absent".to_string(), "missing top-level"),
+        (format!("\n{valid}"), "moved from line 1"),
+        (valid.replace("bool", "String"), "incompatible signature"),
+        (valid.replace("i32", "bool"), "incompatible signature"),
+    ] {
+        fs::write(&file, code).unwrap();
+        dim(&args[..5], 0);
+        let stderr = String::from_utf8(dim(&args, 1).stderr).unwrap();
+        assert!(
+            stderr.contains(expected) && stderr.contains("main.dim:8:") && stderr.contains("lib.rs"),
+            "{stderr}"
+        );
+    }
+    fs::write(&file, valid.replace("i32", "Custom")).unwrap();
+    assert!(String::from_utf8(dim(&args, 0).stderr).unwrap().contains("unknown:"));
+    fs::write(&file, valid).unwrap();
+    for (before, after, expected) in [
+        ("200", "201", "missing response"),
+        ("integer", "string", "incompatible response"),
+        ("boolean", "integer", "incompatible query"),
+        ("get", "post", "missing get"),
+    ] {
+        fs::write(&api, contract.replace(before, after)).unwrap();
+        let stderr = String::from_utf8(dim(&args, 1).stderr).unwrap();
+        assert!(
+            stderr.contains(expected) && stderr.contains("openapi.json#/paths/~1orders/get"),
+            "{stderr}"
+        );
+    }
+    fs::write(&api, "{}").unwrap();
+    dim(&args, 2);
+    dim(&["check", main.to_str().unwrap(), "--symbols"], 2);
+}
+
+#[test]
+fn record_metadata_is_optional_and_round_trips() {
+    let dir = Temp::new("field-meta");
+    let main = dir.0.join("main.dim");
+    fs::write(dir.0.join("dim.config"), "dim \"0.6\";").unwrap();
+    fs::write(
+        &main,
+        r#"dim "0.6";
+system erp "ERP" {
+  container purchases "Purchases" {
+    role service;
+    paradigm procedural;
+    component procurement "Procurement" {
+      description "Records supplier orders.";
+      record purchase "Purchase" {
+        description "A purchase.";
+        field supplier: string "Vendor" { meta { "generator": { "ref": "supplier", "scale": 2 } } }
+        field note: string;
+      }
+    }
+  }
+}"#,
+    )
+    .unwrap();
+    let path = main.to_str().unwrap();
+    let parse = || serde_json::from_slice::<serde_json::Value>(&dim(&["parse", path], 0).stdout).unwrap();
+    let original = parse();
+    let fields = &original["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["form"] == "record")
+        .unwrap()["fields"];
+    assert_eq!(
+        fields[0]["meta"]["generator"],
+        serde_json::json!({"ref":"supplier","scale":2})
+    );
+    assert_eq!(fields[0]["description"], "Vendor");
+    assert!(fields[1].get("meta").is_none());
+    dim(&["fmt", "--write", path], 0);
+    dim(&["fmt", "--check", path], 0);
+    assert_eq!(parse(), original);
+}

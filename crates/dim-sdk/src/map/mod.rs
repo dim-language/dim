@@ -6,6 +6,7 @@
 //! dipakai bersama oleh viewer web dan editor. Modul ini tidak menggambar apa pun, jadi bisa dipakai
 //! oleh tampilan mana saja.
 
+pub mod deployment;
 pub mod geometry;
 pub mod inspect;
 pub mod layout;
@@ -17,13 +18,15 @@ pub mod tree;
 pub mod view;
 pub mod zoom;
 
+pub use deployment::{DeploymentBox, DeploymentMap, DeploymentProjection, DeploymentRoute};
 pub use geometry::{Curve, Geometry, Pt, geometry};
 pub use layout::{Layout, MapBox, layout};
 pub use projection::{Badge, MapProjection, ProjectedRoute, project_map, project_map_at_zoom};
 pub use scene::{BoxKind, SceneBox, scene_boxes};
 pub use style::{Appearance, appearance};
 pub use tree::{
-    LEVELS, Level, LiftedBlock, LiftedBranch, LiftedData, LiftedEdge, LiftedItem, LiftedStep, StepPart, Tree, within,
+    LEVELS, Level, LiftedBlock, LiftedBranch, LiftedData, LiftedEdge, LiftedItem, LiftedStep, StepPart, Tree,
+    focus_ids, within,
 };
 pub use view::{MapView, MapViewModel, view};
 pub use zoom::ZoomLayout;

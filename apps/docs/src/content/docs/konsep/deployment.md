@@ -7,6 +7,17 @@ The platform team wants to know which containers run on the same cluster before 
 
 The software model answers **what the software is made of**. Deployment answers **where it runs**. Its hierarchy is different (environment → region → cluster → machine), and one container can run in many places. So deployment is a second hierarchy that refers to the software model, not part of its nesting.
 
+Try the shop example from the repository’s `apps/docs/examples/shop` directory.
+
+```sh
+dim render main.dim --environment production -o production.html
+dim dev main.dim --environment production
+```
+
+Open `production.html` or the local URL printed by `dim dev`. In **Placements**, select `apiPods` to see its path and replica count. Switch to **Node depth 1** and find the **EKS → RDS** arrow. The relation list traces it to `insertOrder`, `selectOrder` and `recordRefund`. Choose **Overview** to close AWS Jakarta. All three relations are now internal, so the arrow disappears.
+
+In the web and macOS editors, open **Software** on the map toolbar and select **Production**. Zoom in to reveal placements or select `apiPods` in the outline. Select a placement to inspect the replica count, container and source location. Select an arrow label to see its original relations. Edit deployments in the code panel. Switch back to **Software** for map editing and flows.
+
 ```dim
 environment production "Production" {
   description "One AWS region, with a managed database.";

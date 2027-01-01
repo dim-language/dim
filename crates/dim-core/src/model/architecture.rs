@@ -1,4 +1,5 @@
-use super::{ContainerRole, Element, Model, Op};
+use super::{ContainerRole, Element, Model, ModelIndex, Op};
+use super::{ElementId, within};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -25,12 +26,14 @@ pub struct View {
     pub dependencies: bool,
     pub hide_external: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("enum" = crate::domain::architecture::DEPTHS))]
     pub depth: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Decision {
     pub name: String,
+    #[schemars(extend("enum" = crate::domain::architecture::STATUSES))]
     pub status: String,
     pub affects: Vec<String>,
     pub context: String,
@@ -65,24 +68,27 @@ pub enum Rule {
     },
 }
 
-fn within(id: &str, root: &str) -> bool {
-    id == root || id.strip_prefix(root).is_some_and(|s| s.starts_with('.'))
-}
-
 impl Architecture {
     pub fn is_empty(&self) -> bool {
         self.groups.is_empty() && self.views.is_empty() && self.rules.is_empty() && self.decisions.is_empty()
     }
 }
 
+/// An outgoing interaction in a cyclic component. One member per component
+/// carries a concrete example so a large cycle is only printed once.
+pub struct Cycle<'a> {
+    pub relation: &'a str,
+    pub example: Vec<&'a str>,
+}
+
 impl Model {
-    fn container_of(&self, id: &str) -> Option<&super::Container> {
+    pub(crate) fn container_of(&self, id: &str) -> Option<&super::Container> {
         let mut current = id;
         loop {
             if let Some(Element::Container(c)) = self.element(current) {
                 return Some(c);
             }
-            current = current.rsplit_once('.')?.0;
+            current = ElementId(current).parent()?.0;
         }
     }
 
@@ -99,42 +105,54 @@ impl Model {
         }
     }
 
-    /// Project a view without orphaning descendants. Dependencies are one hop from the original focus.
-    pub fn view_paths(&self, id: &str) -> Option<Vec<String>> {
+    /// Include ancestors and descendants of the focus and its one-hop dependencies.
+    /// Deeper members remain available for edge lifting even when hidden by depth.
+    pub fn view_members(&self, id: &str) -> Option<Vec<String>> {
+        self.select_view(id, false)
+    }
+
+    fn select_view(&self, id: &str, limit_depth: bool) -> Option<Vec<String>> {
         let view = self.architecture.views.get(id)?;
-        let selected = |id: &str| view.focus.iter().any(|p| within(id, p));
-        let mut roots = view.focus.clone();
+        let focus: HashSet<_> = view.focus.iter().map(String::as_str).collect();
+        let mut roots = focus.clone();
         if view.dependencies {
             for r in &self.relations {
-                if selected(&r.from) && !selected(&r.to) {
-                    roots.push(r.to.clone());
+                if in_subtree(&focus, &r.from) {
+                    roots.insert(&r.to);
                 }
             }
         }
-        let level = |kind: &str| match kind {
-            "person" | "system" => 0,
-            "container" => 1,
-            "component" => 2,
-            _ => 3,
-        };
-        let mut paths = Vec::new();
-        for e in &self.elements {
-            if !roots.iter().any(|p| within(e.id(), p) || within(p, e.id())) {
-                continue;
-            }
-            if view.depth.as_deref().is_some_and(|d| level(e.kind()) > level(d)) {
-                continue;
-            }
-            if view.hide_external && self.elements.iter().any(|a| a.external() && within(e.id(), a.id())) {
-                continue;
-            }
-            paths.push(e.id().to_owned());
-        }
-        Some(paths)
+        let ancestors: HashSet<_> = roots.iter().flat_map(|id| ElementId(id).lineage()).collect();
+        let external: HashSet<_> = self
+            .elements
+            .iter()
+            .filter(|e| view.hide_external && e.external())
+            .map(Element::id)
+            .collect();
+        Some(
+            self.elements
+                .iter()
+                .filter(|e| !limit_depth || view.shows(e))
+                .map(Element::id)
+                .filter(|id| ancestors.contains(id) || in_subtree(&roots, id))
+                .filter(|id| !view.hide_external || !in_subtree(&external, id))
+                .map(str::to_owned)
+                .collect(),
+        )
+    }
+
+    /// Paths displayed at the view's maximum depth, in declaration order.
+    pub fn view_paths(&self, id: &str) -> Option<Vec<String>> {
+        self.select_view(id, true)
     }
 
     /// Compute strongly connected components of the lifted interaction graph, iteratively.
     pub fn cyclic_containers(&self) -> BTreeSet<&str> {
+        self.container_cycles().into_keys().collect()
+    }
+
+    /// Each example follows real interactions and repeats its first container at the end.
+    pub fn container_cycles(&self) -> BTreeMap<&str, Cycle<'_>> {
         let containers: HashSet<_> = self
             .elements
             .iter()
@@ -157,7 +175,7 @@ impl Model {
                 && let (Some(a), Some(b)) = (owner(&r.from), owner(&r.to))
                 && a != b
             {
-                edges.entry(a).or_default().push(b);
+                edges.entry(a).or_default().push((b, r.id.as_str()));
                 reverse.entry(b).or_default().push(a);
             }
         }
@@ -170,11 +188,11 @@ impl Model {
                     order.push(id);
                 } else if seen.insert(id) {
                     stack.push((id, true));
-                    stack.extend(edges.get(id).into_iter().flatten().map(|&n| (n, false)));
+                    stack.extend(edges.get(id).into_iter().flatten().map(|&(n, _)| (n, false)));
                 }
             }
         }
-        let mut cyclic = BTreeSet::new();
+        let mut cyclic = BTreeMap::new();
         seen.clear();
         for start in order.into_iter().rev() {
             let mut stack = vec![start];
@@ -186,9 +204,82 @@ impl Model {
                 }
             }
             if component.len() > 1 {
-                cyclic.extend(component);
+                // Pick one outgoing edge per member in declaration order. Starting
+                // from the smallest id keeps the witness independent of hash order.
+                let members: HashSet<_> = component.iter().copied().collect();
+                let mut next = HashMap::new();
+                for &id in &component {
+                    let &(to, relation) = edges[id].iter().find(|(to, _)| members.contains(to)).unwrap();
+                    next.insert(id, to);
+                    cyclic.insert(
+                        id,
+                        Cycle {
+                            relation,
+                            example: Vec::new(),
+                        },
+                    );
+                }
+                let mut current = *component.iter().min().unwrap();
+                let mut path = Vec::new();
+                let mut positions = HashMap::new();
+                loop {
+                    if let Some(first) = positions.insert(current, path.len()) {
+                        path.push(current);
+                        cyclic.get_mut(current).unwrap().example = path.split_off(first);
+                        break;
+                    }
+                    path.push(current);
+                    current = next[current];
+                }
             }
         }
         cyclic
+    }
+}
+
+fn in_subtree(roots: &HashSet<&str>, id: &str) -> bool {
+    ElementId(id).lineage().any(|p| roots.contains(p))
+}
+
+impl View {
+    pub fn level(&self) -> u8 {
+        match self.depth.as_deref() {
+            Some("system") => 1,
+            Some("container") => 2,
+            Some("component") => 3,
+            _ => 4,
+        }
+    }
+
+    /// Depth limits element kinds, so nested components share a level.
+    pub fn shows(&self, element: &Element) -> bool {
+        let level = match element {
+            Element::Person(_) | Element::System(_) => 1,
+            Element::Container(_) => 2,
+            Element::Component(_) => 3,
+            Element::Endpoint(_) | Element::Code(_) => 4,
+        };
+        level <= self.level()
+    }
+}
+
+impl Selector {
+    pub(crate) fn matcher<'a>(&'a self, model: &'a Model, index: &'a ModelIndex<'_>) -> impl Fn(&str) -> bool + 'a {
+        let group: HashSet<_> = match self {
+            Self::Group(id) => model
+                .architecture
+                .groups
+                .get(id)
+                .into_iter()
+                .flat_map(|g| g.members.iter().map(String::as_str))
+                .collect(),
+            _ => HashSet::new(),
+        };
+        move |id| match self {
+            Self::Any => true,
+            Self::Path(path) => within(id, path),
+            Self::Group(_) => in_subtree(&group, id),
+            Self::Role(role) => index.container_of(id).is_some_and(|c| c.role == *role),
+        }
     }
 }

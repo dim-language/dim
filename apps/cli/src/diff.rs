@@ -1,24 +1,64 @@
+use dim::diff::{Change, compare};
 use dim::load::{FsLoader, Loader};
-use dim::model::Model;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::json;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Command;
 
-pub fn run(args: &[String]) -> Result<(), String> {
-    let (base, old, new) = match args {
-        [old, new] if !old.starts_with('-') && !new.starts_with('-') => (None, old, new),
-        [flag, revision, file] if flag == "--base" && !file.starts_with('-') => (Some(revision.as_str()), file, file),
-        _ => return Err("usage: dim diff <old> <new> or dim diff --base <git-ref> <file>".into()),
+pub fn run(args: &[String], out: &mut impl Write) -> io::Result<std::process::ExitCode> {
+    let mut args = args.to_vec();
+    let json = args.iter().position(|a| a == "--json").is_some_and(|i| {
+        args.remove(i);
+        true
+    });
+    let invalid = |msg: &str| {
+        eprintln!("error: {msg}");
+        Ok(std::process::ExitCode::from(2))
     };
-    let before = compile(old, base)?;
-    let after = compile(new, None)?;
-    let report = compare(before, after)?;
-    match writeln!(io::stdout().lock(), "{report}") {
-        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(format!("can't write stdout: {e}")),
-        _ => Ok(()),
+    let (base, old, new) = match args.as_slice() {
+        [old, new] if !old.starts_with('-') && !new.starts_with('-') => (None, old, new),
+        [flag, revision, file] if flag == "--base" && !revision.starts_with('-') && !file.starts_with('-') => {
+            (Some(revision.as_str()), file, file)
+        }
+        _ => return invalid("usage: dim diff <old> <new> [--json] or dim diff --base <git-ref> <file> [--json]"),
+    };
+    let mut fields = json!({"base":base, "before":old, "after":new, "changes":[], "diagnostics":[]});
+    let mut models = Vec::new();
+    for (side, path, revision) in [("before", old, base), ("after", new, None)] {
+        let result = match compile(path, revision) {
+            Ok(output) => output,
+            Err(message) => return invalid(&message),
+        };
+        let Some(model) = result.model else {
+            if json {
+                fields["failedSide"] = json!(side);
+                fields["diagnostics"] = json!(crate::report::diagnostics(&result));
+                crate::report::write(out, "diff", fields)?;
+            } else {
+                let label = revision.map_or_else(|| path.to_owned(), |r| format!("{r}:{path}"));
+                eprintln!("{label}:\n{}", result.render_diagnostics());
+                return invalid(&format!("can't compile `{label}`"));
+            }
+            return Ok(std::process::ExitCode::from(2));
+        };
+        models.push(model);
     }
+    let after = models.pop().unwrap();
+    let before = models.pop().unwrap();
+    if json {
+        match dim::diff::compare_located(before, after) {
+            Ok(changes) => fields["changes"] = Value::Array(changes),
+            Err(message) => return invalid(&message),
+        }
+        crate::report::write(out, "diff", fields)?;
+    } else {
+        match compare(before, after) {
+            Ok(changes) => writeln!(out, "{}", render(changes))?,
+            Err(message) => return invalid(&message),
+        }
+    }
+    Ok(std::process::ExitCode::SUCCESS)
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -45,7 +85,7 @@ impl Loader for Revision<'_> {
     }
 }
 
-fn compile(path: &str, base: Option<&str>) -> Result<Model, String> {
+fn compile(path: &str, base: Option<&str>) -> Result<dim::Output, String> {
     let entry = Path::new(path);
     let name = entry
         .file_name()
@@ -76,124 +116,27 @@ fn compile(path: &str, base: Option<&str>) -> Result<Model, String> {
         Box::new(FsLoader { root: root.to_owned() })
     };
     let text = loader.load(name).map_err(|e| format!("can't read `{label}`: {e}"))?;
-    let output = dim::compile_with(name, &text, loader.as_ref());
-    if !output.diagnostics.is_empty() {
-        eprintln!("{label}:\n{}", output.render_diagnostics());
-    }
-    output.model.ok_or_else(|| format!("can't compile `{label}`"))
+    Ok(dim::compile_with(name, &text, loader.as_ref()))
 }
 
-type Records = BTreeMap<String, Value>;
-
-fn records(model: Model) -> Result<(Records, BTreeMap<String, String>), String> {
-    let mut rows = Records::new();
-    let mut stable = BTreeMap::new();
-    for element in model.elements {
-        let key = format!("element {}", element.id());
-        if let Some(id) = element
-            .base()
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.get("stableId"))
-            .and_then(Value::as_str)
-            .filter(|id| !id.is_empty())
-            && let Some(other) = stable.insert(id.to_owned(), key.clone())
-        {
-            return Err(format!("duplicate meta.stableId {id:?} on {other} and {key}"));
-        }
-        rows.insert(key, serde_json::json!(element));
+fn render(changes: Vec<Change>) -> String {
+    if changes.is_empty() {
+        return "No semantic changes.".into();
     }
-    for (id, group) in model.architecture.groups {
-        rows.insert(format!("group {id}"), serde_json::json!(group));
-    }
-    for (id, view) in model.architecture.views {
-        rows.insert(format!("view {id}"), serde_json::json!(view));
-    }
-    for (id, decision) in model.architecture.decisions {
-        rows.insert(format!("decision {id}"), serde_json::json!(decision));
-    }
-    for (id, rule) in model.architecture.rules {
-        rows.insert(format!("rule {id}"), serde_json::json!(rule));
-    }
-    for relation in model.relations {
-        rows.insert(format!("relation {}", relation.id), serde_json::json!(relation));
-    }
-    for flow in model.flows {
-        rows.insert(format!("flow {}", flow.id), serde_json::json!(flow));
-    }
-    for mut env in model.environments {
-        for item in env.elements.drain(..) {
-            rows.insert(format!("deployment {}/{}", env.id, item.id()), serde_json::json!(item));
-        }
-        for relation in env.relations.drain(..) {
-            rows.insert(
-                format!("infra relation {}/{}", env.id, relation.id),
-                serde_json::json!(relation),
-            );
-        }
-        rows.insert(format!("environment {}", env.id), serde_json::json!(env));
-    }
-    let config = model.config;
-    for (code, level) in config.lint {
-        rows.insert(format!("lint {code}"), serde_json::json!({"level":level}));
-    }
-    for tech in config.techs {
-        rows.insert(format!("tech {}", tech.id), serde_json::json!(tech));
-    }
-    for tag in config.tags {
-        rows.insert(format!("tag {}", tag.id), serde_json::json!(tag));
-    }
-    for root in config.roots {
-        rows.insert(format!("root {}", root.id), serde_json::json!(root));
-    }
-    for scope in config.scopes {
-        rows.insert(format!("scope {}", scope.id), serde_json::json!(scope));
-    }
-    for style in config.styles {
-        rows.insert(
-            format!("style {}", serde_json::json!(style.selector)),
-            serde_json::json!(style),
-        );
-    }
-    Ok((rows, stable))
-}
-
-fn compare(before: Model, after: Model) -> Result<String, String> {
-    let (mut old, old_ids) = records(before)?;
-    let (mut new, new_ids) = records(after)?;
-    let mut lines = Vec::new();
-    // Pair moves first, including swaps and moves where the old path is reused.
-    for (id, from) in old_ids {
-        if let Some(to) = new_ids.get(&id)
-            && from != *to
-        {
-            let a = old.remove(&from).unwrap();
-            let b = new.remove(to).unwrap();
-            lines.push(format!("> {from} -> {}", b["id"].as_str().unwrap()));
-            changes(&mut lines, to, &a, &b);
-        }
-    }
-    for key in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
-        match (old.get(key), new.get(key)) {
-            (Some(a), Some(b)) => changes(&mut lines, key, a, b),
-            (Some(_), None) => lines.push(format!("- {key}")),
-            (None, Some(_)) => lines.push(format!("+ {key}")),
-            _ => unreachable!(),
-        }
-    }
-    Ok(if lines.is_empty() {
-        "No semantic changes.".into()
-    } else {
-        lines.join("\n")
-    })
-}
-
-fn changes(lines: &mut Vec<String>, key: &str, a: &Value, b: &Value) {
-    let fields = a.as_object().unwrap().keys().chain(b.as_object().unwrap().keys());
-    for field in fields.collect::<BTreeSet<_>>() {
-        if field != "id" && a.get(field) != b.get(field) {
-            let display = |row: &Value| row.get(field).map_or_else(|| "(absent)".into(), Value::to_string);
-            lines.push(format!("~ {key}.{field}: {} -> {}", display(a), display(b)));
-        }
-    }
+    let display = |value: Option<Value>| value.map_or_else(|| "(absent)".into(), |v| v.to_string());
+    changes
+        .into_iter()
+        .map(|change| match change {
+            Change::Added(key) => format!("+ {key}"),
+            Change::Removed(key) => format!("- {key}"),
+            Change::Moved { from, to } => format!("> {from} -> {to}"),
+            Change::Field {
+                key,
+                field,
+                before,
+                after,
+            } => format!("~ {key}.{field}: {} -> {}", display(before), display(after)),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }

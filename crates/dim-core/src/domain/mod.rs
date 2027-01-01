@@ -24,33 +24,12 @@ macro_rules! word_enum {
 
 pub(crate) mod architecture;
 pub(crate) mod code;
-pub(crate) mod composition;
 pub(crate) mod config;
 pub(crate) mod deployment;
 pub(crate) mod element;
 pub(crate) mod endpoint;
 pub(crate) mod flow;
+pub(crate) mod identity;
+pub(crate) mod kind;
 pub(crate) mod relation;
 pub(crate) mod types;
-pub(crate) mod values;
-
-/// Properti yang boleh ditulis berkali-kali.
-pub(crate) fn repeatable(key: &str) -> bool {
-    matches!(key, "rate" | "data")
-}
-
-/// `a` atau `an` di depan sebuah kata kunci dalam pesan bahasa Inggris: "an `endpoint`", "a `container`".
-pub(crate) fn article(word: &str) -> &'static str {
-    match word.chars().next() {
-        Some('a' | 'e' | 'i' | 'o' | 'u') => "an",
-        _ => "a",
-    }
-}
-
-pub(crate) fn kind_list(kinds: &[crate::ast::Kind]) -> String {
-    kinds
-        .iter()
-        .map(|k| format!("`{}`", k.as_str()))
-        .collect::<Vec<_>>()
-        .join(", ")
-}

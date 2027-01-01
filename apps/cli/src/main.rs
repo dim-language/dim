@@ -2,10 +2,13 @@ mod architecture;
 mod args;
 mod checkout;
 mod diff;
+mod drift;
 mod formatting;
 mod project;
 mod render;
+mod report;
 mod sources;
+mod verify;
 
 use args::Command;
 use std::io::{self, BufWriter, Write};
@@ -41,14 +44,15 @@ fn run(command: Command, out: &mut impl Write) -> io::Result<ExitCode> {
             env!("CARGO_PKG_VERSION"),
             dim::model::VERSION
         )?,
-        Command::Diff(args) => return Ok(tool(diff::run(&args))),
+        Command::Verify(args) => return verify::run(&args, out),
+        Command::Diff(args) => return diff::run(&args, out),
         Command::Render(args, dev) => return Ok(tool(render::run(&args, dev))),
-        Command::Lint { path, strict } => {
-            let (model, _, refs) = match project::compile(&path) {
+        Command::Lint { path, strict, json } => {
+            let (model, _, refs) = match report::compile(&path, "lint", json, out)? {
                 Ok(result) => result,
                 Err(code) => return Ok(code),
             };
-            return Ok(architecture::lint(&model, &refs, strict));
+            return architecture::lint(&model, &refs, strict, json, out);
         }
         Command::Init(folder) => return Ok(project::init(&folder)),
         Command::Format { paths, mode } => return formatting::run(&paths, mode, out),
@@ -68,19 +72,55 @@ fn run(command: Command, out: &mut impl Write) -> io::Result<ExitCode> {
             write(&mut *out, &model)?;
             writeln!(out)?;
         }
-        Command::Check { path, sources, verbose } => {
+        Command::Check {
+            path,
+            sources,
+            verbose,
+            symbols,
+            deny_unknown,
+            openapi,
+            json,
+        } => {
             let started = Instant::now();
-            let (model, folder, _) = match project::compile(&path) {
+            let (model, folder, _) = match report::compile(&path, "check", json, out)? {
                 Ok(result) => result,
                 Err(code) => return Ok(code),
             };
-            if let Some(roots) = sources {
-                let errors = sources::check(&model, &roots, &mut checkout::Local::new(&folder));
-                if !errors.is_empty() {
-                    for error in &errors {
-                        eprintln!("{error}");
+            let mut drift =
+                sources.map(|roots| sources::check(&model, &roots, &mut checkout::Local::new(&folder), symbols));
+            if let Some(report) = &mut drift {
+                if let Some(path) = openapi
+                    && let Err(error) = drift::openapi(&model, &path, report)
+                {
+                    eprintln!("error: {}: {error}", path.display());
+                    return Ok(ExitCode::from(2));
+                }
+                if verbose {
+                    eprint!("{}", report.summary());
+                }
+                if !json {
+                    for issue in report.warnings.iter().chain(&report.errors) {
+                        eprintln!("{issue}");
                     }
-                    return Ok(failed(errors.len()));
+                }
+            }
+            if json {
+                report::write(out, "check", serde_json::json!({"diagnostics": [], "drift": drift}))?;
+            }
+            if let Some(report) = drift {
+                let unknown = report.paths.unknown + report.symbols.unknown + report.openapi.unknown;
+                if deny_unknown && unknown > 0 {
+                    if !json {
+                        eprintln!("failed: inconclusive checks = {unknown} (--deny-unknown)");
+                    }
+                    return Ok(ExitCode::FAILURE);
+                }
+                if !report.errors.is_empty() {
+                    return Ok(if json {
+                        ExitCode::FAILURE
+                    } else {
+                        failed(report.errors.len())
+                    });
                 }
             }
             if verbose {

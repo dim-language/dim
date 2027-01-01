@@ -9,7 +9,8 @@ license.workspace = true
 [dependencies]
 dim-core.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 
 [features]
 map = []
-edit = ["map"]
+edit = []

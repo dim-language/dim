@@ -5,7 +5,7 @@ description: Struktur model JSON yang dihasilkan parser dim.
 
 ## 16. Format output (JSON)
 
-Parser menghasilkan satu dokumen JSON. Bentuknya didefinisikan oleh JSON Schema yang dibuat dari meta-skema bahasa, dan tipe TypeScript di `@dim/sdk` dibuat dari JSON Schema yang sama. Bagian ini menjelaskan isinya. Kalau ada perbedaan, JSON Schema yang berlaku.
+Compiler menghasilkan satu dokumen JSON. Tipe Rust `Model` menentukan JSON Schema di `@dim/sdk/model.schema.json`. SDK TypeScript menyediakan skema yang sama lewat `modelSchema()` dan menghasilkan tipe model dari skema itu. Skema menentukan bentuk data, sedangkan compiler memeriksa aturan semantik seperti keberadaan target relasi. Contoh berikut menampilkan sebagian isi model.
 
 ```json
 {
@@ -63,7 +63,10 @@ Parser menghasilkan satu dokumen JSON. Bentuknya didefinisikan oleh JSON Schema 
 
 ### 16.1 Prinsip
 
-- **Tidak ada `null`.** Properti opsional yang tidak ditulis tidak muncul di output. List kosong juga tidak muncul, kecuali di tingkat teratas dokumen.
+- Compiler menghilangkan properti opsional yang tidak diisi. Nilai JSON di dalam `meta` boleh berupa `null`.
+- Array wajib tetap muncul meski kosong, termasuk `elements`, `relations`, `flows`, `environments` di tingkat atas dan `techs`, `tags`, `scopes`, `roots`, `styles` di dalam `config`. Array opsional yang kosong dihilangkan.
+- `config.lint` hanya berisi pengaturan yang ditulis, misalnya `{"W002":"off"}`. Jika tidak ada pengaturan, field ini dihilangkan.
+- Objek `architecture` muncul jika ada deklarasi arsitektur. Keempat field `groups`, `views`, `decisions`, dan `rules` berupa objek dengan id deklarasi sebagai kunci. Objek yang kosong tetap ditulis sebagai `{}`.
 - **Satu bentuk per kind.** Setiap objek di `elements` hanya membawa field yang berlaku untuk kind-nya, dan untuk unit kode juga untuk `form`-nya. Konsumen membedakannya lewat `kind` dan `form`.
 - **Semua rujukan sudah di-resolve** menjadi path lengkap atau id. `this` dan path relatif tidak pernah muncul di output.
 - **Nilai turunan ikut ditulis kalau mahal dihitung ulang**, misalnya `fullPath` endpoint HTTP setelah `prefix` digabung, dan `auth` serta `rate` yang berlaku setelah pewarisan.
@@ -82,7 +85,7 @@ Field yang ada di setiap elemen: `kind`, `id` (path lengkap), `name`, dan, kecua
 | `endpoint` | `protocol` (`http`, `grpc`, `graphql`, atau `event`, dari baris protokolnya), `handler`, `auth`, `rates` (yang berlaku), lalu field per protokol: `method`, `path`, `fullPath`, `params`, `queries`, `headers`, `cookies`, `body`, `returns`, `throws`, `sets` untuk HTTP; `service`, `rpc`, `request`, `returns`, `stream`, `throws` untuk gRPC; `operation`, `field`, `params`, `returns`, `throws` untuk GraphQL; `event`, `queue`, `payload` untuk event |
 | `code` | `form`, lalu field per form: `async`, `pure`, `effects`, `visibility`, `static`, `abstract`, `fields`, `variants`, `params`, `returns`, `throws`, `type` sesuai [§7.3](/id/referensi/spesifikasi/level-kode/#73-properti-unit-kode)–[§7.4](/id/referensi/spesifikasi/level-kode/#74-member) |
 
-`source` berbentuk `{ "root": "<id>", "path": "<path>", "line": <n> }`, dengan `root` yang sudah diwariskan.
+`source` memuat `root` yang sudah diwariskan, `path`, dan `line` opsional. Elemen selain `person` juga dapat memiliki `verify`, misalnya `{"lean":"proofs/Shop.lean"}`. Path relatif terhadap folder file utama dan tidak diwariskan.
 
 ### 16.3 Tipe
 
@@ -99,6 +102,8 @@ Ekspresi tipe ([§8](/id/referensi/spesifikasi/tipe/#8-tipe)) ditulis sebagai ob
 ### 16.4 `relations`
 
 `id`, `from`, `to`, `op`, dan `category` (`"interaction"` atau `"structure"`) selalu ada. Field opsional: `label` (hanya kalau ditulis; label turunan dihitung konsumen), `data`, `techs`, `description`, `tags`, `meta`.
+
+Objek opsional `runtime` pada relasi software menyimpan durasi dalam milidetik. Field yang didukung adalah `timeoutMs`, `retry`, `backoff`, `idempotent`, `delivery`, `ordering`, `retentionMs`, `deadLetter`, `consumerGroup`.
 
 Setiap entri `data` berbentuk `{ "dir": "push" | "pull", "type": <tipe> }`. Untuk relasi ke endpoint, `data` diisi dari endpoint dan diberi `"derived": true`.
 
@@ -117,7 +122,7 @@ Cabang berbentuk `{ "id", "label", "letter", "steps" }`. `number` adalah nomor d
 
 ### 16.6 `environments`
 
-Setiap environment berbentuk `{ "id", "name", "description", "elements", "relations", "omitted" }`:
+Setiap environment wajib punya `id` dan `name`. Field `description`, `tags`, dan `meta` bersifat opsional. Array berikut hanya muncul jika ada isinya.
 
 - `elements`: node, infra, dan deploy dalam bentuk datar dengan `kind`, `id` (path di dalam environment), dan `parent`. `deploy` membawa `container` dan `replicas`. `infra` membawa `role`.
 - `relations`: relasi infra ([§13.5](/id/referensi/spesifikasi/deployment/#135-relasi-di-environment)).

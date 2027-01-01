@@ -3,9 +3,9 @@
   "displayName": "Dim",
   "description": "Language support for Dim software architecture models",
   "publisher": "dim-language",
-  "version": "0.3.2",
+  "version": "0.6.0",
   "license": "GPL-2.0-only",
-  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/dim-language/dim.git", "directory": "packages/vscode" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Programming Languages", "Formatters"],
   "main": "./extension.js",
@@ -30,7 +30,7 @@
       }
     }
   },
-  "scripts": { "test": "node --test test/*.test.js" },
+  "scripts": { "test:host": "node test/host.js", "package": "node package.js", "test": "node --test test/*.test.js" },
   "dependencies": { "vscode-languageclient": "9.0.1" },
-  "devDependencies": { "vscode-jsonrpc": "8.2.0" }
+  "devDependencies": { "@vscode/test-electron": "4.0.0", "vscode-jsonrpc": "8.2.0" }
 }

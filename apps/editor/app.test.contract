@@ -47,6 +47,23 @@ test "zooming out shows only systems, zooming in opens down to the code"
   expect tree has "box-shop.api.checkout.route"
   expect state flow == "checkout"
 
+test "the map reveals the source location at close zoom"
+  size 1440x1000
+  clock data
+  expect tree missing "source-shop.db"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "zoom-in"
+  tap "zoom-in"
+  clock data
+  expect tree has "source-shop.db"
+  expect tree has "source-shop.api.orders.item"
+  tap "zoom-out"
+  clock data
+  expect tree missing "source-shop.db"
+
 test "the last valid map still zooms while two files have errors"
   size 1440x1000
   clock data
@@ -115,7 +132,9 @@ test "the entry can move to another file"
   clock data
   tap "file-to-be.dim"
   tap "file-menu"
+  expect tree has "menu-format"
   tap "menu-entry"
+  expect tree missing "menu-format"
   clock data
   expect tree has "entry-to-be.dim"
   expect tree missing "entry-main.dim"
@@ -411,7 +430,7 @@ test "the chosen element's line is shown in its file"
   clock data
   tap "file-shop.dim"
   clock data
-  expect state curLine == 223
+  expect state curLine == 247
   expect tree has "current-line"
 
 
@@ -447,6 +466,13 @@ test "language switches in place and survives a reload"
   clock data
   expect text "project-name" == "Local project"
   expect text "status" == "No problems"
+  reload
+  clock data
+  expect text "project-name" == "Local project"
+  tap "language-menu-button"
+  tap "language-id"
+  clock data
+  expect text "project-name" == "Proyek lokal"
 
 test "workspace modes, grid and wrapping survive a reload"
   size 1440x1000
@@ -527,9 +553,11 @@ test "the map keeps a readable preview of collapsed children"
   clock data
   expect tree has "contents-shop"
 
-test "a file restores the caret when reopened"
+test "a file restores the caret when reopened without formatting"
   size 1280x820
   clock data
+  tap "file-menu"
+  tap "menu-auto-format"
   tap "file-payment.dim"
   type "code" "system payment {}"
   clock data
@@ -539,3 +567,111 @@ test "a file restores the caret when reopened"
   tap "file-payment.dim"
   clock data
   expect state selStart == 17
+
+test "switching files formats typed code and undo restores the draft"
+  size 1440x1000
+  clock data
+  tap "file-payment.dim"
+  clock data
+  type "code" "system    payment   \"Gateway\";"
+  clock data
+  expect text "code" == "system    payment   \"Gateway\";"
+  tap "file-main.dim"
+  clock data
+  tap "file-payment.dim"
+  clock data
+  expect text "code" == "system payment \"Gateway\";\n"
+  expect state selStart == 26
+  tap "undo"
+  clock data
+  expect text "code" == "system    payment   \"Gateway\";"
+
+test "manual formatting still works with automatic formatting turned off"
+  size 1440x1000
+  clock data
+  tap "file-menu"
+  tap "menu-auto-format"
+  reload
+  clock data
+  expect state autoFormat == false
+  tap "file-payment.dim"
+  clock data
+  type "code" "system    payment   \"Gateway\" { description \"Takes payments.\"; }"
+  clock data
+  tap "file-main.dim"
+  clock data
+  tap "file-payment.dim"
+  clock data
+  expect text "code" == "system    payment   \"Gateway\" { description \"Takes payments.\"; }"
+  tap "file-menu"
+  tap "menu-format"
+  clock data
+  expect text "code" == "system payment \"Gateway\" {\n  description \"Takes payments.\";\n}\n"
+
+test "the file menu reaches tabs outside the visible strip and disappears when all tabs fit"
+  size 1280x900
+  clock data
+  expect tree has "file-toolbar"
+  expect tree has "map-toolbar"
+  tap "all-files-button"
+  tap "open-to-be.dim"
+  clock data
+  expect state current == "to-be.dim"
+  tap "workspace-kode"
+  clock data
+  expect tree missing "all-files-button"
+  expect state current == "to-be.dim"
+  tap "pane-struktur"
+  clock data
+  expect tree has "outline-toolbar"
+  expect tree missing "file-toolbar"
+
+test "switch between the production deployment and software"
+  size 1440x1000
+  clock data
+  tap "map-menu-button"
+  tap "map-environment-production"
+  clock data
+  expect state map.environment == "production"
+  expect tree has "box-aws"
+  expect tree missing "box-shop.api"
+  tap "pane-struktur"
+  clock data
+  expect tree has "pick-aws.cluster.apiPods"
+  tap "pick-aws.cluster.apiPods"
+  clock data
+  expect tree has "box-aws.cluster.apiPods"
+  expect text "detail-name" == "apiPods"
+  expect tree has "link-out-aws.rds.primary"
+  tap "detail-place"
+  clock data
+  expect state current == "main.dim"
+  tap "map-menu-button"
+  tap "map-software"
+  clock data
+  expect state map.environment == ""
+  expect tree missing "box-aws"
+  expect tree has "box-shop"
+
+test "deployment routes expose software and infrastructure sources"
+  size 1440x1000
+  clock data
+  tap "map-menu-button"
+  tap "map-environment-production"
+  clock data
+  tap "pane-struktur"
+  clock data
+  tap "pick-aws.rds.primary"
+  clock data
+  tap "detail-close"
+  clock data
+  expect tree has "box-aws.rds.primary"
+  expect tree has "box-aws.cluster.apiPods"
+  tap "edge-aws.cluster.apiPods>aws.rds.primary"
+  clock data
+  expect tree has "relation-selectOrder"
+  expect tree missing "unrelate-selectOrder"
+  tap "detail-close"
+  tap "edge-aws.cdn>aws.cluster.webPods"
+  clock data
+  expect tree has "relation-infra:serveWeb"

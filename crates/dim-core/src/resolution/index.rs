@@ -22,9 +22,7 @@ pub(crate) struct Node {
     pub omits: Vec<Omit>,
     /// Bagian hierarki deployment.
     pub env: bool,
-    /// Urutan `remove` yang menghapus elemen ini.
-    pub removed: Option<u64>,
-    pub seq: u64,
+    pub removed: bool,
 }
 
 pub(crate) struct PropEntry {
@@ -34,13 +32,13 @@ pub(crate) struct PropEntry {
 }
 
 pub(crate) struct Omit {
+    pub removed: bool,
     pub path: Path,
-    pub seq: u64,
     pub span: Span,
 }
 
 // Hanya deklarasi terakhir yang bisa aktif. Kalau semuanya dihapus, resolusi
-// tetap memakai deklarasi pertama untuk diagnostik dan urutan `remove`.
+// tetap memakai deklarasi pertama untuk diagnostik.
 struct Declarations {
     first: usize,
     latest: usize,
@@ -71,7 +69,6 @@ impl SymbolTable {
 
     pub(crate) fn insert(
         &mut self,
-        seq: u64,
         kind: Kind,
         id: &Ident,
         name: Option<Text>,
@@ -97,8 +94,7 @@ impl SymbolTable {
             deploy: None,
             omits: Vec::new(),
             env,
-            removed: None,
-            seq,
+            removed: false,
         });
         self.children_by_name
             .entry(Scope::new(parent, env))
@@ -133,7 +129,7 @@ impl SymbolTable {
     }
 
     pub(crate) fn live(&self, idx: usize) -> bool {
-        self.nodes[idx].removed.is_none()
+        !self.nodes[idx].removed
     }
 
     pub(crate) fn kind(&self, idx: usize) -> Kind {
@@ -150,17 +146,6 @@ impl SymbolTable {
             cur = self.nodes[i].parent;
         }
         None
-    }
-
-    pub(crate) fn is_ancestor(&self, anc: usize, idx: usize) -> bool {
-        let mut cur = self.nodes[idx].parent;
-        while let Some(i) = cur {
-            if i == anc {
-                return true;
-            }
-            cur = self.nodes[i].parent;
-        }
-        false
     }
 
     /// Semua keturunan yang tidak dihapus, pre-order.
@@ -197,14 +182,8 @@ impl SymbolTable {
             .find(|p| p.key.name == key)
     }
 
-    pub(crate) fn mark_removed(&mut self, idx: usize, seq: u64) {
-        let mut stack = vec![idx];
-        while let Some(i) = stack.pop() {
-            if self.nodes[i].removed.is_none() {
-                self.nodes[i].removed = Some(seq);
-            }
-            stack.extend(self.nodes[i].children.iter().copied());
-        }
+    pub(crate) fn mark_removed(&mut self, idx: usize) {
+        self.nodes[idx].removed = true;
     }
 }
 
@@ -220,10 +199,10 @@ mod tests {
             name: "shop".into(),
             span,
         };
-        let first = symbols.insert(1, Kind::System, &id, None, None, span);
-        let env = symbols.insert(2, Kind::Environment, &id, None, None, span);
-        symbols.mark_removed(first, 3);
-        let replacement = symbols.insert(4, Kind::System, &id, None, None, span);
+        let first = symbols.insert(Kind::System, &id, None, None, span);
+        let env = symbols.insert(Kind::Environment, &id, None, None, span);
+        symbols.mark_removed(first);
+        let replacement = symbols.insert(Kind::System, &id, None, None, span);
         symbols.index_software();
 
         assert_eq!(symbols.live_child(None, true, "shop"), Some(env));

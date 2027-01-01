@@ -81,3 +81,24 @@ fn reject_invalid_metadata_paths_and_runtime() {
         fails(&EXAMPLE.replace(from, to), code);
     }
 }
+
+#[test]
+fn view_keeps_only_one_hop_and_hides_external_subtrees() {
+    let model = valid(
+        r#"dim "0.6";
+system shop "Shop" {
+ container api "API" { role service; }
+ container apis "Others" { role service; }
+ container web "Web" { role app; }
+ container storageDb "DB" { role database; }
+}
+system partner "Partner" { external; }
+requestApi: shop.web -> shop.api { op call; }
+readDb: shop.api -> shop.storageDb { op read; }
+partnerCall: shop.web -> partner { op call; }
+view summary "Summary" { focus shop.web; dependencies; hideExternal; depth system; }
+"#,
+    );
+    assert_eq!(model.view_members("summary").unwrap(), ["shop", "shop.api", "shop.web"]);
+    assert_eq!(model.view_paths("summary").unwrap(), ["shop"]);
+}

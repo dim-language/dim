@@ -697,3 +697,71 @@ fn a_flow_lists_its_steps_and_an_arrow_its_relations() {
             .any(|t| t.id == "payment.gateway.charges.chargeRequest")
     );
 }
+
+#[test]
+fn route_focus_includes_enclosing_groups_and_excludes_partial_names() {
+    let ids = dim::map::focus_ids("shop.api.place", "payments.gateway");
+    for id in ["shop", "shop.api", "shop.api.place", "payments", "payments.gateway"] {
+        assert!(ids.iter().any(|s| s == id));
+    }
+    assert!(!ids.iter().any(|s| s == "shop.ap" || s.is_empty()));
+}
+
+#[test]
+fn interactive_route_targets_fit_between_stationary_cards() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let scale = 0.45;
+    let camera = ZoomLayout::with_label_targets(&tree, scale);
+    let open = camera.expanded(&tree, scale, &HashSet::new());
+    let projection = dim::map::project_map_at_zoom(&tree, camera.project(&tree, &open), &open, None, scale);
+    let from = "shop.api.checkout";
+    let to = "shop.api.payments";
+    let route = projection
+        .routes
+        .iter()
+        .find(|r| r.edge.from == from && r.edge.to == to)
+        .unwrap();
+    let anchor = route.geometry.unwrap().mid;
+    let left = camera.box_of(from).unwrap();
+    let right = camera.box_of(to).unwrap();
+    assert!((anchor.x - left.x - left.w) * scale >= 12.);
+    assert!((right.x - anchor.x) * scale >= 12.);
+    let closer = camera.expanded(&tree, 1.5, &open);
+    for b in camera.project(&tree, &closer).boxes {
+        let full = camera.box_of(&b.id).unwrap();
+        assert_eq!((b.x, b.y), (full.x, full.y));
+    }
+}
+
+#[test]
+fn shop_labels_clear_cards_from_overview_to_source_zoom() {
+    let model = shop("main.dim");
+    let tree = Tree::new(&model);
+    let camera = ZoomLayout::with_label_targets(&tree, 0.45);
+    for z in [0.185, 0.217, 0.241, 0.263, 0.288, 0.36, 0.45, 0.703125, 1.01, 1.37329] {
+        let open = camera.expanded(&tree, z, &HashSet::new());
+        let projection = dim::map::project_map_at_zoom(&tree, camera.project(&tree, &open), &open, None, z);
+        for r in projection.routes {
+            let e = &r.edge;
+            let p = r.geometry.unwrap().mid;
+            let n = e.sources.len();
+            let w = if n > 1 {
+                if z < 1. { 24. } else { 74. }
+            } else if let Some(l) = text::route_label(&tree, e, Lang::En) {
+                (l.len() as f32 * 6. + if z < 1. { 4. } else { 16. }).max(24.)
+            } else {
+                continue;
+            };
+            for b in &projection.layout.boxes {
+                if b.member.is_some() {
+                    continue;
+                }
+                let h = if b.region { 24. } else { (b.h * z).max(20.) };
+                let dx = ((p.x * z + w / 2.).min((b.x + b.w) * z) - (p.x * z - w / 2.).max(b.x * z)).max(0.);
+                let dy = ((p.y * z + 12.).min(b.y * z + h) - (p.y * z - 12.).max(b.y * z)).max(0.);
+                assert!(dx < 2. || dy < 2., "zoom {z}: {} > {} overlaps {}", e.from, e.to, b.id);
+            }
+        }
+    }
+}

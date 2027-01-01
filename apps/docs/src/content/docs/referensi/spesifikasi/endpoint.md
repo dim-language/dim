@@ -208,6 +208,7 @@ announceOrder: api.orders.checkoutService -> api.orders.orderPlaced { op publish
 reserveStock: warehouse.stock -> ::shop.api.orders.orderPlaced { op subscribe; }
 ```
 
+- The endpoint protocol determines the allowed operations even in a `database`, `storage`, `cache`, or `queue` container. A relation from a `person` to an endpoint always produces `E405`, including in an `app` container.
 - `call` to HTTP, gRPC, or GraphQL endpoints. `publish` and `subscribe` to event endpoints. Any other `op` to an endpoint is `E405`.
 - Relations to endpoints **don't write `data`** (`E406`). The data comes from the endpoint: `push` from `body`, `request`, `param`, or `payload`, and `pull` from `returns`.
 - Derived labels are described in [§9.6](/referensi/spesifikasi/relasi/#96-labels).

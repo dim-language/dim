@@ -5,7 +5,7 @@
 //! - **File**: blok yang diawali `dim "0.6";` (boleh didahului komentar `// main.dim`). Pembaca disuruh menyimpan
 //!   dan menjalankannya, jadi harus lolos `dim check` tanpa satu pesan pun. `dim.config`-nya blok `// dim.config`
 //!   di halaman yang sama, atau milik contoh shop. File lain yang di-import diambil dari blok bernama di halaman itu,
-//!   lalu dari contoh shop.
+//!   lalu dari contoh shop. `verification.dim` memakai proyek contoh lean.
 //! - **Potongan**: blok lain, yang memperlihatkan sebagian model. Diperiksa dengan `dim "0.6";` di depannya, dan
 //!   hanya boleh gagal karena konteksnya tidak ikut ([`CONTEXT`]).
 //!
@@ -97,7 +97,11 @@ fn blocks(text: &str) -> Vec<Block> {
 
 /// File contoh shop: `dim.config` dan semua `.dim`.
 fn shop() -> BTreeMap<String, String> {
-    let dir = docs().join("examples/shop");
+    example_files("shop")
+}
+
+fn example_files(project: &str) -> BTreeMap<String, String> {
+    let dir = docs().join("examples").join(project);
     std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -135,7 +139,11 @@ impl Page {
 
     /// Compile `text`, yang diperlakukan seperti `block`.
     fn compile(&self, block: &Block, text: &str) -> Output {
-        let files = self.files();
+        let files = if block.name() == Some("verification.dim") {
+            example_files("lean")
+        } else {
+            self.files()
+        };
         let config = files["dim.config"].clone();
         match (block.is_file(), block.name()) {
             (true, Some("dim.config")) => compile_with(
@@ -255,8 +263,8 @@ const CLAIMS: &[Claim] = &[
     },
     Claim {
         at: At::Shop("shop.dim"),
-        find: "{ role database; tech postgres; }",
-        replace: "{ role database; tech postgress; }",
+        find: "role database;\n    tech postgres;",
+        replace: "role database;\n    tech postgress;",
         code: "E104",
     },
     Claim {
@@ -267,13 +275,13 @@ const CLAIMS: &[Claim] = &[
     },
     Claim {
         at: At::Shop("shop.dim"),
-        find: "{ op read; data pull api.orders.order; }",
-        replace: "{ op read; data push api.orders.order; }",
+        find: "op read;\n    data pull api.orders.order;",
+        replace: "op read;\n    data push api.orders.order;",
         code: "E406",
     },
     Claim {
         at: At::Shop("main.dim"),
-        find: "\n    case declined \"Payment declined\" { step showDeclined; }",
+        find: "\n    case declined \"Payment declined\" {\n      step showDeclined;\n    }",
         replace: "",
         code: "E612",
     },
@@ -285,7 +293,7 @@ const CLAIMS: &[Claim] = &[
     },
     Claim {
         at: At::Shop("shop.dim"),
-        find: "      description \"An HTTP client for the payment gateway: signs requests and retries on timeouts.\";\n",
+        find: "        description\n          \"An HTTP client for the payment gateway: signs requests and retries on timeouts.\";\n",
         replace: "",
         code: "E205",
     },

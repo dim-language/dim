@@ -6,13 +6,13 @@ description: The normative specification for dim v0.6, from lexical structure to
 **Version 0.6 (draft)** · File extension `.dim` · Project configuration `dim.config`
 
 :::caution[Draft]
-Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the TypeScript SDK (0.3.2), and the editor implement it. A v0.6 parser can't read v0.5 models, and there is no automatic migration.
+Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the TypeScript SDK (0.6.0), and the editor implement it. A v0.6 parser can't read v0.5 models, and there is no automatic migration.
 :::
 
 `dim` describes software architecture as **one zoomable, hierarchical model**. It takes its concepts from the [C4 model](https://c4model.com), with two main differences:
 
 1. All levels (system, container, component, code) live in **one model**, not in separate diagrams.
-2. Relations can connect elements at **any level**. Relations at higher levels aren't written; they're **derived** from more detailed ones ([§14](/referensi/spesifikasi/semantik-zoom/#14-zoom-semantics-lifting)).
+2. Relations can connect elements at **any level**. A view **lifts** detailed relations when their ends are hidden ([§14](/referensi/spesifikasi/semantik-zoom/#14-zoom-semantics-lifting)).
 
 ---
 
@@ -23,7 +23,7 @@ Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the
 **A zoomable model**
 
 1. **Write each relation at the most detailed level you know.** If you know the function, write it from the function. If you only know the container, write it from the container. Both are valid.
-2. **Higher levels are derived, not written.** `system → system` appears automatically from the relations below it, so a high-level diagram can't go stale or contradict its details.
+2. **Declare each relation once.** You can declare `system → system` directly. If a container relation already describes that interaction, the system view lifts it automatically.
 3. **Zooming out summarizes; it doesn't discard.** A lifted relation keeps the list of relations it came from.
 4. **The parser knows nothing about layout.** It only produces the model. Zoom, lifting, aggregation, and layout are the consumer's job.
 
@@ -37,7 +37,7 @@ Version 0.6 is a redesign and may still change. The compiler, the `dim` CLI, the
    There are no free-form strings outside prose.
 6. **Declare once, reference everywhere.** Techs, tags, scopes, source roots, and styles are declared in [`dim.config`](/referensi/spesifikasi/konfigurasi/#5-project-configuration). Models only reference them.
 7. **One thing, one way to write it.** Every concept has exactly one syntactic form, and every keyword has exactly one meaning.
-8. **No warnings.** Every violation is an error, and a model with errors produces no output ([§15](/referensi/spesifikasi/validasi/#15-validation)).
+8. **The compiler issues no warnings.** A language error prevents the compiler from producing a model ([§15](/referensi/spesifikasi/validasi/#15-validation)). The separate `dim lint` command can report suggestions on a valid model.
 9. **Independent of programming languages, faithful to paradigms.** The code level uses the concepts of programming paradigms (procedural, functional, object-oriented) and dim's own type system, not the syntax of a particular language ([§7](/referensi/spesifikasi/level-kode/#7-code-level), [§8](/referensi/spesifikasi/tipe/#8-types)).
 
 ---

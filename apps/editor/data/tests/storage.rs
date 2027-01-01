@@ -412,5 +412,37 @@ fn an_arrow_takes_an_operation_the_language_allows() {
     ));
     assert!(ok, "{message}");
     let main = &disk.files["app:/data/proyek/main.dim"].0;
-    assert!(main.contains("-> ::b \"Belanja\" { op use; }"), "{main}");
+    assert!(main.contains("-> ::b \"Belanja\" {\n  op use;\n}"), "{main}");
+}
+
+#[test]
+fn formatting_saves_once_and_undo_restores_the_original_text() {
+    let (mut src, mut disk) = (DimEditor::default(), local_fixture());
+    ask(&mut src, &mut disk, "load", &[]);
+    let original = "// 🌊\nsystem    b   \"B\";";
+    ask(&mut src, &mut disk, "putText", &[s("lain.dim"), s(original)]);
+    for mode in ["auto", "manual"] {
+        let result = ask(&mut src, &mut disk, "formatFile", &[s("lain.dim"), s(mode)]);
+        assert!(reply(&result).0);
+        assert_eq!(at(&disk, "lain.dim"), "// 🌊\nsystem b \"B\";\n");
+        assert_eq!(at(&disk, "main.dim"), MAIN);
+    }
+    assert!(reply(&ask(&mut src, &mut disk, "undoLast", &[])).0);
+    assert_eq!(at(&disk, "lain.dim"), original);
+    assert!(reply(&ask(&mut src, &mut disk, "redoLast", &[])).0);
+    assert_eq!(at(&disk, "lain.dim"), "// 🌊\nsystem b \"B\";\n");
+}
+
+#[test]
+fn incomplete_syntax_is_left_alone_and_only_manual_format_reports_it() {
+    let (mut src, mut disk) = (DimEditor::default(), local_fixture());
+    ask(&mut src, &mut disk, "load", &[]);
+    let draft = "system   b {";
+    ask(&mut src, &mut disk, "putText", &[s("lain.dim"), s(draft)]);
+    for mode in ["auto", "manual"] {
+        let result = ask(&mut src, &mut disk, "formatFile", &[s("lain.dim"), s(mode)]);
+        assert_eq!(reply(&result).0, mode == "auto");
+        assert_eq!(at(&disk, "lain.dim"), draft);
+        assert!(project_for_tests(&src).undo_label("en").is_none());
+    }
 }

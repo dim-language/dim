@@ -1,5 +1,5 @@
 //! Prepare range replacements in the field's UTF-16 coordinates.
-use super::{place, shapes::KeyEdit, view};
+use super::{presentation::place, shapes::KeyEdit, view};
 use std::sync::LazyLock;
 
 fn byte(text: &str, mut units: usize) -> usize {
@@ -225,11 +225,9 @@ mod tests {
     #[test]
     fn labels_and_comments_are_literal() {
         for text in ["// note ", "description \"label "] {
-            assert!(
-                !edits("", text, len(text), len(text), None)
-                    .iter()
-                    .any(|e| matches!(e.shortcut.as_str(), "{" | "\""))
-            );
+            assert!(!edits("", text, len(text), len(text), None)
+                .iter()
+                .any(|e| matches!(e.shortcut.as_str(), "{" | "\"")));
         }
         assert_eq!(apply("\"hi\"", 3, 3, "\""), ("\"hi\"".into(), 4, 4));
     }

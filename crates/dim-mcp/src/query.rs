@@ -1,3 +1,4 @@
+use dim::model::within;
 use dim::model::{Element, Model, Op};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -220,10 +221,6 @@ fn traverse<'a>(m: &'a Model, roots: Vec<&'a str>, destination: Option<&str>) ->
         .map(|r| r.id.as_str())
         .collect();
     json!({"dependents":dependents,"flows":flows(m,Some(&affected))})
-}
-
-fn within(element: &str, root: &str) -> bool {
-    element == root || element.strip_prefix(root).is_some_and(|rest| rest.starts_with('.'))
 }
 
 pub fn run(m: &Model, name: &str, args: &Value) -> Result<Value, String> {

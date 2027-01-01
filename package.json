@@ -1,13 +1,14 @@
 {
   "name": "dim-internal",
   "private": true,
+  "devDependencies": { "@modelcontextprotocol/sdk": "1.32.3" },
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "license": "GPL-2.0-only",
   "scripts": {
-    "sync:sdk": "bun scripts/build-runtime.mjs --sync && bun run build:sdk",
+    "sync:sdk": "bun scripts/generate-model.mjs && bun scripts/build-runtime.mjs --sync && bun run build:sdk",
     "build:sdk": "bun run --cwd packages/sdk-typescript build",
     "dev:docs": "bun run --cwd apps/docs dev",
     "check": "bun run --cwd packages/sdk-typescript check && bun run --cwd packages/sdk-typescript test && bun run --cwd apps/docs check && bun run --cwd apps/docs test",

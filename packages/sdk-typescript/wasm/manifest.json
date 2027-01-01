@@ -1,13 +1,13 @@
 {
-  "version": "0.3.2",
-  "sourceSha256": "0ce74b28b096fa6d8697c97749870ff34ba4f4964e9e93326e22ede8c082afba",
+  "version": "0.6.0",
+  "sourceSha256": "a2be3504928d1e7a59f1f53901aecc05be591afc18f0d3b004ea8e3806524698",
   "sha256": {
     "THIRD_PARTY_NOTICES.txt": "926ea695c193c5630920c27a31c56bbafa451eee8ddefdaaea49df7cb3145e29",
-    "dim_web.d.ts": "fb12cdb721c2b071eb06665128ef423aa5ca66b74afe2be473d6fb0a4f848dcf",
-    "dim_web.js": "048eda9763815f56c90243445b993299779484743f672dce1806f9864e7a4095",
-    "dim_web_bg.wasm": "4bd05fa3bb90780a319c180eebf7c378c243acf235907dae43395211abb6d3fd",
-    "dim_web_bg.wasm.d.ts": "c9b2ec65b575329f8a7e1316dafe0785cb3851204e58ca6f0ec0fb6873628802",
-    "model.schema.json": "2f34b0d39060790500a977b3ea6bbaf94b551d246a704915ee4f775f059faa6e",
-    "vocab.json": "4f8461c69281f57d87d5ba5091e1fd08be3eca5a5b2f908eb151bc7afffe3d0a"
+    "dim_web.d.ts": "a678e47f5695736b704d450ac204e1cd246ada8ad5dff6b287878e704d822d0b",
+    "dim_web.js": "a4a677cce3c8c85fd28f80567a1036af133233f1fe722eb7b45b9041567aae0b",
+    "dim_web_bg.wasm": "3d374ce8f484cfa389f115291420b4ce29a577d340ef784342c116486edae668",
+    "dim_web_bg.wasm.d.ts": "5a1ad44d51f89e10fb0248aa86c919f86eacba2c0e4467051d7077c93d0bc520",
+    "model.schema.json": "a911d4d6221e25d69567ad9e62ad934d3dbb3c88ada31a8eff0bdc8812cbf641",
+    "vocab.json": "9900156ce82f68f9fac2bb72e81d1e46b5b00aab141bb77c2fb086d551986d1a"
   }
 }

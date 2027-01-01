@@ -8,18 +8,22 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod architecture;
+pub use crate::domain::identity::{ElementId, within};
+pub use crate::domain::kind::Kind;
 pub use architecture::*;
+mod index;
+pub use index::ModelIndex;
 mod read;
 mod schema;
 mod spans;
-pub use crate::domain::code::model::*;
-pub use crate::domain::config::model::*;
-pub use crate::domain::deployment::model::*;
-pub use crate::domain::element::model::*;
-pub use crate::domain::endpoint::model::*;
-pub use crate::domain::flow::model::*;
-pub use crate::domain::relation::model::*;
-pub use crate::domain::types::model::*;
+pub use crate::domain::code::*;
+pub use crate::domain::config::*;
+pub use crate::domain::deployment::*;
+pub use crate::domain::element::*;
+pub use crate::domain::endpoint::*;
+pub use crate::domain::flow::*;
+pub use crate::domain::relation::*;
+pub use crate::domain::types::*;
 pub use schema::{schema, schema_json};
 pub(crate) use spans::span_out;
 pub use spans::{SourceSpan, Spans};
@@ -34,6 +38,7 @@ pub(crate) fn is_false(b: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
+    #[schemars(extend("const" = VERSION))]
     pub version: String,
     pub config: Config,
     #[serde(default, skip_serializing_if = "Architecture::is_empty")]
@@ -56,6 +61,11 @@ impl Model {
         let mut copy = self.clone();
         copy.spans = None;
         serde_json::to_string_pretty(&copy).expect("model JSON")
+    }
+
+    /// Direct children in declaration order, or roots for None.
+    pub fn children<'a>(&'a self, parent: Option<&'a str>) -> impl Iterator<Item = &'a Element> {
+        self.elements.iter().filter(move |e| e.parent() == parent)
     }
 
     pub fn element(&self, id: &str) -> Option<&Element> {

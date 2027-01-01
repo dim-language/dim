@@ -8,7 +8,7 @@ description: Validasi model, ekspor JSON, dan format file DIM di TypeScript.
 Dari folder utama repositori dim, jalankan `bun install --frozen-lockfile` lalu `bun run pack:sdk`. Gunakan lokasi arsip yang dicetak Bun untuk mengganti path contoh berikut.
 
 ```sh
-npm install /path/to/dim/target/dim-sdk-0.3.2.tgz
+npm install /path/to/dim/target/dim-sdk-0.6.0.tgz
 ```
 
 SDK menyertakan runtime WebAssembly. Panggil dan tunggu `initDim()` sebelum menggunakan compiler, formatter, atau peta.
@@ -49,3 +49,7 @@ if (formatted.text !== null) console.log(formatted.text);
 ```
 
 `createMap(model)` memberi keadaan dan isi peta yang dihitung SDK Rust: `map.view(state, 'id')` mengembalikan kotak, panah, relasi, dan langkah alur dengan teksnya. Panggil `free()` setelah selesai. Untuk menampilkan peta di halaman web, pakai `renderMapHtml` dan `mountAll` dari `@dim/sdk/map` beserta `@dim/sdk/map.css`. Lisensi SDK adalah `GPL-2.0-only`.
+
+## Peta deployment
+
+Gunakan `projectDeployment` dari `@dim/sdk` setelah memanggil `await initDim()`. Dengan model contoh toko, `projectDeployment(model, 'production', ['aws'], 'id')` membuka node `aws` dan mengembalikan `boxes` serta `routes`. Gunakan `[]` untuk menutup semua node atau `null` untuk membuka semuanya. `route.edge.sources` menyimpan ID relasi asal dan `route.path` berisi path SVG.

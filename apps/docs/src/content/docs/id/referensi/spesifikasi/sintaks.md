@@ -37,7 +37,7 @@ Nama yang ditampilkan ke manusia bukan identifier. Nama itu prosa, jadi bebas: `
 
 ### 3.5 Keyword
 
-Semua keyword ditulis dengan huruf kecil dan **reserved**: tidak boleh dipakai sebagai identifier (`E003`).
+Kata dalam tabel ini **reserved** dan tidak boleh dipakai sebagai identifier (`E003`).
 
 | Kelompok | Keyword |
 |---|---|
@@ -51,6 +51,10 @@ Semua keyword ditulis dengan huruf kecil dan **reserved**: tidak boleh dipakai s
 | Properti | `description`, `tags`, `role`, `paradigm`, `external`, `source`, `path`, `line`, `repo`, `branch`, `version`, `url`, `meta`, `op`, `data`, `push`, `pull`, `handler`, `status`, `auth`, `rate`, `per`, `prefix`, `request`, `stream`, `payload`, `replicas`, `icon`, `background`, `kind`, `type`, `async`, `pure`, `effects`, `static`, `abstract`, `visibility` |
 | Tipe | `string`, `int`, `float`, `decimal`, `bool`, `bytes`, `date`, `datetime`, `duration`, `uuid`, `url`, `map` |
 | Lainnya | `this` |
+
+Kata berikut **kontekstual**. Semuanya boleh dipakai sebagai identifier dan hanya punya arti khusus di posisi deklarasi atau properti yang sesuai.
+
+`group`, `view`, `decision`, `rule`, `lint`, `include`, `focus`, `dependencies`, `hideExternal`, `depth`, `affects`, `context`, `consequence`, `from`, `to`, `except`, `message`, `acyclic`, `timeout`, `retry`, `backoff`, `idempotent`, `delivery`, `ordering`, `retention`, `deadLetter`, `consumerGroup`, `verify`.
 
 Nilai enum, seperti nama `op` (`call`, `read`), peran (`database`), atau nama icon, **bukan** keyword. Nilai itu hanya dikenali di posisi properti yang memakainya, jadi elemen boleh bernama `call` atau `database`. Sebaliknya, keyword boleh muncul sebagai nilai enum, misalnya `graphql query` atau `type url`.
 
@@ -176,17 +180,17 @@ container api "API" {
 
 ### 4.3 Membedakan statement
 
-Setiap statement bisa dikenali dari token pertamanya:
+Periksa dulu apakah identifier diikuti `:`. Jika ya, identifier itu adalah id relasi, termasuk jika berupa kata kontekstual. Untuk statement lain, gunakan token pertama dan konteks blok.
 
-| Token pertama | Statement |
+| Awal statement | Statement |
 |---|---|
 | kind elemen | elemen ([§6](/id/referensi/spesifikasi/model/#6-elemen), [§7](/id/referensi/spesifikasi/level-kode/#7-level-kode), [§13](/id/referensi/spesifikasi/deployment/#13-deployment)) |
 | keyword member | member ([§7.4](/id/referensi/spesifikasi/level-kode/#74-member)) |
 | keyword properti atau baris protokol | properti |
 | keyword komposisi, flow, atau konfigurasi | statement itu |
-| `IDENT` | relasi; token kedua harus `:` |
+| `IDENT :` | relasi |
 
-Karena semua nama properti adalah keyword, tidak ada statement yang ambigu.
+Misalnya, `retry: web -> api { op call; }` mendeklarasikan relasi dengan id `retry`. Di dalam blok relasi, `retry 2;` mengatur jumlah percobaan ulang.
 
 ### 4.4 Relasi
 

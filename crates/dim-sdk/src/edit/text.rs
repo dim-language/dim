@@ -840,7 +840,7 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "{V}system toko \"Toko\" {{\n  container web \"Web\" {{ role app; }}\n  container api \"API\" {{ role service; }}\n}}\n"
+                "{V}system toko \"Toko\" {{\n  container web \"Web\" {{ role app; }}\n  container api \"API\" {{\n    role service;\n  }}\n}}\n"
             )
         );
         assert_eq!(ids(&out), ["toko", "toko.web", "toko.api"]);
@@ -858,7 +858,7 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "{V}system toko \"Toko\" {{\n  container web \"Web \\\"baru\\\"\" {{ role app; }}\n}}\nperson p \"P\";\n"
+                "{V}system toko \"Toko\" {{\n  container web \"Web \\\"baru\\\"\" {{\n    role app;\n  }}\n}}\nperson p \"P\";\n"
             )
         );
         assert_eq!(ids(&out), ["toko", "toko.web", "p"]);
@@ -1007,7 +1007,9 @@ remove a;
             "\
 flow f \"F\" {
   step a;
-  opt x \"X\" { step c; }
+  opt x \"X\" {
+    step c;
+  }
   step e \"lima\";
 }
 remove a;
@@ -1046,7 +1048,7 @@ remove a;
         assert_eq!(
             out,
             format!(
-                "{V}system a \"A\" {{\n  container x \"X\" {{\n    role service;\n\n    component c \"C\" {{ description \"C.\"; }}\n  }}\n}}\n"
+                "{V}system a \"A\" {{\n  container x \"X\" {{\n    role service;\n\n    component c \"C\" {{\n      description \"C.\";\n    }}\n  }}\n}}\n"
             )
         );
         assert_eq!(ids(&out), ["a", "a.x", "a.x.c"]);

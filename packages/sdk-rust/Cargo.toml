@@ -12,7 +12,11 @@ dim-sdk.workspace = true
 [features]
 default = ["map", "edit"]
 map = ["dim-sdk/map"]
-edit = ["map", "dim-sdk/edit"]
+edit = ["dim-sdk/edit"]
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[[bench]]
+name = "review"
+harness = false

@@ -16,7 +16,7 @@ const PLACE_W: f32 = 168.0;
 const PLACE_H: f32 = 64.0;
 const GAP: f32 = 24.0;
 const TOP_GAP: f32 = 40.0;
-const PAD: f32 = 16.0;
+pub(super) const PAD: f32 = 16.0;
 /// Tinggi kepala wilayah (nama dan jenis), di atas isinya.
 pub const HEADER: f32 = 48.0;
 
@@ -69,31 +69,52 @@ impl Dir {
     }
 }
 
-struct Ctx<'t, 'a> {
-    tree: &'t Tree<'a>,
-    expanded: &'t HashSet<String>,
+/// Both hierarchies share box packing. Only software elements have UML cards.
+pub(super) trait Hierarchy {
+    fn kids(&self, id: &str) -> &[&str];
+    fn card(&self, _id: &str) -> bool {
+        false
+    }
+    fn members(&self, _id: &str) -> Vec<super::tree::Member<'_>> {
+        Vec::new()
+    }
 }
 
-impl<'a> Ctx<'_, 'a> {
+impl Hierarchy for Tree<'_> {
+    fn kids(&self, id: &str) -> &[&str] {
+        self.children(Some(id))
+    }
+    fn card(&self, id: &str) -> bool {
+        self.node(id).is_some_and(|n| CARD_KINDS.contains(&n.keyword()))
+            && self.opens(id)
+            && self.kids(id).iter().all(|k| !self.has_children(k))
+    }
+    fn members(&self, id: &str) -> Vec<super::tree::Member<'_>> {
+        Tree::members(self, id)
+    }
+}
+
+struct Ctx<'t> {
+    tree: &'t dyn Hierarchy,
+    expanded: &'t HashSet<String>,
+    gap: f32,
+}
+
+impl Ctx<'_> {
     fn is_card(&self, id: &str) -> bool {
-        let Some(n) = self.tree.node(id) else { return false };
-        let kids = self.tree.children(Some(id));
-        CARD_KINDS.contains(&n.keyword())
-            && self.expanded.contains(id)
-            && self.tree.opens(id)
-            && kids.iter().all(|k| !self.tree.has_children(k))
+        self.expanded.contains(id) && self.tree.card(id)
     }
 
     fn rows(&self, id: &str) -> usize {
-        self.tree.members(id).len() + self.tree.children(Some(id)).len()
+        self.tree.members(id).len() + self.tree.kids(id).len()
     }
 
     fn is_region(&self, id: &str) -> bool {
-        self.expanded.contains(id) && self.tree.has_children(id)
+        self.expanded.contains(id) && !self.tree.kids(id).is_empty()
     }
 
     fn measure(&self, id: &str, dir: Dir) -> (f32, f32) {
-        let kids = self.tree.children(Some(id));
+        let kids = self.tree.kids(id);
         if self.is_card(id) {
             return (CARD_W, CARD_HEAD + self.rows(id) as f32 * ROW + CARD_FOOT);
         }
@@ -101,11 +122,11 @@ impl<'a> Ctx<'_, 'a> {
             return (PLACE_W, PLACE_H);
         }
         let inner: Vec<(f32, f32)> = kids.iter().map(|c| self.measure(c, dir.flip())).collect();
-        let (w, h) = stack(&inner, dir, GAP);
+        let (w, h) = stack(&inner, dir, self.gap);
         (w + PAD * 2.0, h + PAD * 2.0 + HEADER)
     }
 
-    fn place(&self, id: &'a str, x: f32, y: f32, dir: Dir, depth: u32, out: &mut Vec<MapBox>) {
+    fn place(&self, id: &str, x: f32, y: f32, dir: Dir, depth: u32, out: &mut Vec<MapBox>) {
         let (w, h) = self.measure(id, dir);
         let plain = |id: &str, y: f32, h: f32, depth: u32| MapBox {
             id: id.to_string(),
@@ -120,7 +141,7 @@ impl<'a> Ctx<'_, 'a> {
             field: None,
             divider: false,
         };
-        let kids = self.tree.children(Some(id));
+        let kids = self.tree.kids(id);
         if self.is_card(id) {
             out.push(MapBox {
                 card: true,
@@ -162,9 +183,9 @@ impl<'a> Ctx<'_, 'a> {
             let (cw, ch) = self.measure(c, child_dir);
             self.place(c, cx, cy, child_dir, depth + 1, out);
             if dir == Dir::Row {
-                cx += cw + GAP;
+                cx += cw + self.gap;
             } else {
-                cy += ch + GAP;
+                cy += ch + self.gap;
             }
         }
     }
@@ -181,10 +202,10 @@ fn stack(sizes: &[(f32, f32)], dir: Dir, gap: f32) -> (f32, f32) {
 }
 
 pub fn layout(tree: &Tree, expanded: &HashSet<String>) -> Layout {
-    let ctx = Ctx { tree, expanded };
-    let mut boxes = Vec::new();
-    let mut x = 0.0;
-    let mut height: f32 = 0.0;
+    spaced_layout(tree, expanded, GAP)
+}
+
+pub(super) fn spaced_layout(tree: &Tree, expanded: &HashSet<String>, gap: f32) -> Layout {
     // Seperti konvensi C4: orang di kiri, sistem sendiri di tengah, sistem eksternal di kanan.
     // Urutan deklarasi tidak bisa diandalkan karena file yang di-import selalu dibaca lebih dulu.
     let rank = |id: &str| match tree.node(id) {
@@ -194,15 +215,24 @@ pub fn layout(tree: &Tree, expanded: &HashSet<String>) -> Layout {
     };
     let mut top = tree.children(None).to_vec();
     top.sort_by_key(|id| rank(id));
+    arrange(tree, top, expanded, gap)
+}
+
+pub(super) fn arrange(tree: &dyn Hierarchy, top: Vec<&str>, expanded: &HashSet<String>, gap: f32) -> Layout {
+    let top_gap = gap.max(TOP_GAP);
+    let ctx = Ctx { tree, expanded, gap };
+    let mut boxes = Vec::new();
+    let mut x = 0.0;
+    let mut height: f32 = 0.0;
     for id in top {
         // Top-level berjajar; isi wilayah top-level disusun ke bawah.
         let (w, h) = ctx.measure(id, Dir::Column);
         ctx.place(id, x, 0.0, Dir::Column, 0, &mut boxes);
-        x += w + TOP_GAP;
+        x += w + top_gap;
         height = height.max(h);
     }
     Layout {
-        width: PLACE_W.max(x - TOP_GAP),
+        width: PLACE_W.max(x - top_gap),
         height,
         boxes,
     }

@@ -37,7 +37,7 @@ Names shown to people aren't identifiers. They're prose, so they're free-form: `
 
 ### 3.5 Keywords
 
-All keywords are lowercase and **reserved**: they can't be used as identifiers (`E003`).
+The words in this table are **reserved**. Using one as an identifier raises `E003`.
 
 | Group | Keywords |
 |---|---|
@@ -51,6 +51,10 @@ All keywords are lowercase and **reserved**: they can't be used as identifiers (
 | Properties | `description`, `tags`, `role`, `paradigm`, `external`, `source`, `path`, `line`, `repo`, `branch`, `version`, `url`, `meta`, `op`, `data`, `push`, `pull`, `handler`, `status`, `auth`, `rate`, `per`, `prefix`, `request`, `stream`, `payload`, `replicas`, `icon`, `background`, `kind`, `type`, `async`, `pure`, `effects`, `static`, `abstract`, `visibility` |
 | Types | `string`, `int`, `float`, `decimal`, `bool`, `bytes`, `date`, `datetime`, `duration`, `uuid`, `url`, `map` |
 | Other | `this` |
+
+The following words are **contextual**. They can be identifiers and have special meaning only in the corresponding declaration or property position.
+
+`group`, `view`, `decision`, `rule`, `lint`, `include`, `focus`, `dependencies`, `hideExternal`, `depth`, `affects`, `context`, `consequence`, `from`, `to`, `except`, `message`, `acyclic`, `timeout`, `retry`, `backoff`, `idempotent`, `delivery`, `ordering`, `retention`, `deadLetter`, `consumerGroup`, `verify`.
 
 Enum values, such as `op` names (`call`, `read`), roles (`database`), or icon names, are **not** keywords. They're only recognized in the property position that uses them, so an element can be called `call` or `database`. Conversely, a keyword can appear as an enum value, for example `graphql query` or `type url`.
 
@@ -176,17 +180,17 @@ container api "API" {
 
 ### 4.3 Telling statements apart
 
-Every statement can be identified by its first token:
+First check whether an identifier is followed by `:`. If so, it names a relation, even when the identifier is a contextual keyword. For other statements, use the first token and the enclosing block.
 
-| First token | Statement |
+| Start of statement | Statement |
 |---|---|
 | element kind | element ([§6](/referensi/spesifikasi/model/#6-elements), [§7](/referensi/spesifikasi/level-kode/#7-code-level), [§13](/referensi/spesifikasi/deployment/#13-deployment)) |
 | member keyword | member ([§7.4](/referensi/spesifikasi/level-kode/#74-members)) |
 | property keyword or protocol line | property |
 | composition, flow, or configuration keyword | that statement |
-| `IDENT` | relation; the second token must be `:` |
+| `IDENT :` | relation |
 
-Because every property name is a keyword, no statement is ambiguous.
+For example, `retry: web -> api { op call; }` declares a relation named `retry`. Inside a relation block, `retry 2;` sets the retry count.
 
 ### 4.4 Relations
 

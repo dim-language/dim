@@ -1,0 +1,11 @@
+dim "0.6";
+
+import "main.dim";
+
+extend shop {
+  verify lean "proofs/Shop.lean";
+}
+
+extend shop.api.payment.refunds {
+  verify lean "proofs/Refunds.lean";
+}

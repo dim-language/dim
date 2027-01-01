@@ -14,7 +14,8 @@ system shop "Online Shop" {
     }
 
     component checkout "Checkout Page" {
-      description "The cart summary, the pay button, and the message when a charge is declined.";
+      description
+        "The cart summary, the pay button, and the message when a charge is declined.";
 
       function button "CheckoutButton.onClick()" {
         description "Sends the cart to the API when the shopper presses pay.";
@@ -23,7 +24,8 @@ system shop "Online Shop" {
       }
 
       function notice "showPaymentError()" {
-        description "Shows why a charge was declined and invites the shopper to try another method.";
+        description
+          "Shows why a charge was declined and invites the shopper to try another method.";
         effects;
       }
     }
@@ -39,10 +41,12 @@ system shop "Online Shop" {
     tech rust axum;
 
     component checkout "Checkout" {
-      description "Takes a checkout from the web app and runs it until the order is saved.";
+      description
+        "Takes a checkout from the web app and runs it until the order is saved.";
 
       endpoint post "Checkout" {
-        description "Takes a cart from the web app and returns the new order's id.";
+        description
+          "Takes a cart from the web app and returns the new order's id.";
         http post "/checkout";
         handler route;
         body orders.cart;
@@ -51,7 +55,8 @@ system shop "Online Shop" {
       }
 
       function route "post_checkout()" {
-        description "The HTTP POST /checkout handler: reads the JSON body, then runs CheckoutService.";
+        description
+          "The HTTP POST /checkout handler: reads the JSON body, then runs CheckoutService.";
         async;
         param cart: orders.cart;
         returns orders.orderId;
@@ -59,18 +64,21 @@ system shop "Online Shop" {
       }
 
       class service "CheckoutService" {
-        description "Runs a checkout: totals the cart, charges the payment, then saves the order.";
+        description
+          "Runs a checkout: totals the cart, charges the payment, then saves the order.";
         field store: orders.store;
         field payments: payments.client;
 
         constructor create "new()" {
-          description "Creates the service with an order store and a payment client.";
+          description
+            "Creates the service with an order store and a payment client.";
           param store: orders.store;
           param payments: payments.client;
         }
 
         method run "checkout()" {
-          description "One checkout from cart to saved order. The order isn't saved if the charge fails.";
+          description
+            "One checkout from cart to saved order. The order isn't saved if the charge fails.";
           async;
           param cart: orders.cart "The cart contents and shipping address";
           returns orders.orderId "The id of the new order";
@@ -78,7 +86,8 @@ system shop "Online Shop" {
         }
 
         method total "total_price()" {
-          description "Adds up item prices; a bundle is priced by adding up the items inside it.";
+          description
+            "Adds up item prices; a bundle is priced by adding up the items inside it.";
           visibility private;
           param items: orders.item[];
           returns orders.money;
@@ -89,20 +98,26 @@ system shop "Online Shop" {
     component payments "Payments" {
       description "Charges and refunds payments through the payment gateway.";
 
-      alias chargeId "ChargeId" { description "A charge id from the gateway."; type string; }
+      alias chargeId "ChargeId" {
+        description "A charge id from the gateway.";
+        type string;
+      }
 
       record paymentError "PaymentError" {
-        description "A failed charge: the gateway declined it or didn't respond.";
+        description
+          "A failed charge: the gateway declined it or didn't respond.";
         field reason: string;
         field retryable: bool;
       }
 
       class client "PaymentClient" {
-        description "An HTTP client for the payment gateway: signs requests and retries on timeouts.";
+        description
+          "An HTTP client for the payment gateway: signs requests and retries on timeouts.";
         field baseUrl: url;
 
         method charge "charge()" {
-          description "Charges one payment. Safe to retry because it uses the order id as an idempotency key.";
+          description
+            "Charges one payment. Safe to retry because it uses the order id as an idempotency key.";
           async;
           param order: orders.orderId;
           param amount: orders.money;
@@ -115,14 +130,20 @@ system shop "Online Shop" {
     component orders "Orders" {
       description "Saves, looks up, and refunds orders.";
 
-      alias orderId "OrderId" { description "An order id, created at checkout."; type uuid; }
+      alias orderId "OrderId" {
+        description "An order id, created at checkout.";
+        type uuid;
+      }
 
       alias refundId "RefundId" {
         description "A refund number from the payment gateway.";
         type string;
       }
 
-      alias money "Money" { description "An amount of money in rupiah."; type decimal; }
+      alias money "Money" {
+        description "An amount of money in rupiah.";
+        type decimal;
+      }
 
       record item "Item" {
         description "One item in a cart or order.";
@@ -182,7 +203,8 @@ system shop "Online Shop" {
       }
 
       function refund "refund_order()" {
-        description "Asks the gateway for a refund and records the refund number once the gateway confirms.";
+        description
+          "Asks the gateway for a refund and records the refund number once the gateway confirms.";
         async;
         param id: orderId;
         returns refundId;
@@ -190,7 +212,8 @@ system shop "Online Shop" {
       }
 
       interface store "OrderStore" {
-        description "The order storage contract, so CheckoutService doesn't depend on Postgres directly.";
+        description
+          "The order storage contract, so CheckoutService doesn't depend on Postgres directly.";
 
         method save "save()" {
           description "Saves a new order.";
@@ -201,7 +224,8 @@ system shop "Online Shop" {
       }
 
       class rows "OrderRepository" {
-        description "An OrderStore backed by Postgres. Every write uses one transaction per order.";
+        description
+          "An OrderStore backed by Postgres. Every write uses one transaction per order.";
 
         method find "find_by_id()" {
           description "Fetches one order with its items.";
@@ -220,17 +244,29 @@ system shop "Online Shop" {
     }
   }
 
-  container db "Postgres" { role database; tech postgres; }
+  container db "Postgres" {
+    role database;
+    tech postgres;
+  }
 
   container reports "Nightly Report" {
-    description "A legacy script that reads orders straight from the database every night.";
+    description
+      "A legacy script that reads orders straight from the database every night.";
     role service;
     tech php;
   }
 
   // Relations inside the `shop` block use paths relative to `shop`.
-  postCheckout: web.checkout.button -> api.checkout.post { op call; tech https; }
-  showDeclined: web.checkout.button -> web.checkout.notice "Show why it was declined" { op call; }
+  postCheckout: web.checkout.button -> api.checkout.post {
+    op call;
+    tech https;
+  }
+
+  showDeclined:
+    web.checkout.button
+    -> web.checkout.notice "Show why it was declined" {
+      op call;
+    }
 
   runCheckout: api.checkout.route -> api.checkout.service.run "Run checkout" {
     op call;
@@ -238,12 +274,18 @@ system shop "Online Shop" {
     data pull api.orders.orderId;
   }
 
-  computeTotal: api.checkout.service.run -> api.checkout.service.total "Compute total" {
-    op call;
-    data pull api.orders.money;
-  }
+  computeTotal:
+    api.checkout.service.run
+    -> api.checkout.service.total "Compute total" {
+      op call;
+      data pull api.orders.money;
+    }
 
-  sumBundle: api.checkout.service.total -> api.checkout.service.total "Sum bundle" { op call; }
+  sumBundle:
+    api.checkout.service.total
+    -> api.checkout.service.total "Sum bundle" {
+      op call;
+    }
 
   charge: api.checkout.service.run -> api.payments.client.charge "Charge" {
     op call;
@@ -256,8 +298,15 @@ system shop "Online Shop" {
     data push api.orders.order;
   }
 
-  insertOrder: api.orders.rows.save -> db "INSERT orders" { op write; data push api.orders.order; }
-  getDetail: web.detail -> api.orders.getOrder { op call; tech https; }
+  insertOrder: api.orders.rows.save -> db "INSERT orders" {
+    op write;
+    data push api.orders.order;
+  }
+
+  getDetail: web.detail -> api.orders.getOrder {
+    op call;
+    tech https;
+  }
 
   findOrder: api.orders.detail -> api.orders.rows.find "Find by id" {
     op call;
@@ -265,13 +314,36 @@ system shop "Online Shop" {
     data pull api.orders.order;
   }
 
-  selectOrder: api.orders.rows.find -> db "SELECT orders" { op read; data pull api.orders.order; }
-  postRefund: web.detail -> api.orders.refundOrder { op call; tech https; }
-  recordRefund: api.orders.refund -> db "UPDATE orders" { op write; data push api.orders.refundId; }
-  nightlyReport: reports -> db "SELECT orders" { op read; data pull api.orders.order; }
+  selectOrder: api.orders.rows.find -> db "SELECT orders" {
+    op read;
+    data pull api.orders.order;
+  }
+
+  postRefund: web.detail -> api.orders.refundOrder {
+    op call;
+    tech https;
+  }
+
+  recordRefund: api.orders.refund -> db "UPDATE orders" {
+    op write;
+    data push api.orders.refundId;
+  }
+
+  nightlyReport: reports -> db "SELECT orders" {
+    op read;
+    data pull api.orders.order;
+  }
 
   // Class structure.
-  repoContract: api.orders.rows -> api.orders.store { op implements; }
-  serviceStore: api.checkout.service -> api.orders.store { op refers; }
-  serviceClient: api.checkout.service -> api.payments.client { op refers; }
+  repoContract: api.orders.rows -> api.orders.store {
+    op implements;
+  }
+
+  serviceStore: api.checkout.service -> api.orders.store {
+    op refers;
+  }
+
+  serviceClient: api.checkout.service -> api.payments.client {
+    op refers;
+  }
 }

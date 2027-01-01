@@ -5,11 +5,11 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use crate::ast::{Kind, Stmt};
+use crate::ast::Stmt;
 use crate::diag::Diagnostic;
 use crate::load::MemLoader;
-use crate::map::{Tree, within};
-use crate::model::{ContainerRole, Element, Model, Op, Protocol, SourceSpan};
+use crate::model::within;
+use crate::model::{Element, Kind, Model, Op, SourceSpan};
 use crate::{Output, Reference};
 
 use crate::edit::text;
@@ -77,60 +77,9 @@ fn find<'m>(model: &'m Model, id: &str) -> Option<&'m Element> {
     model.element(id)
 }
 
-fn role_of(model: &Model, id: &str) -> Option<ContainerRole> {
-    let mut at = find(model, id);
-    while let Some(e) = at {
-        if let Element::Container(c) = e {
-            return Some(c.role);
-        }
-        at = e.parent().and_then(|p| find(model, p));
-    }
-    None
-}
-
-/// `op` yang boleh untuk relasi `from -> to` menurut aturan ujung (SPEC §9.4), dengan yang paling umum lebih
-/// dulu. `op` struktural hanya ditawarkan di antara dua unit kode; tabelnya (§7.5) diperiksa compiler.
+/// Eligible operations, in menu order. The compiler shares the same end rules.
 pub fn relation_ops(model: &Model, from: &str, to: &str) -> Vec<Op> {
-    let (Some(a), Some(b)) = (find(model, from), find(model, to)) else {
-        return Vec::new();
-    };
-    let person = |e: &Element| matches!(e, Element::Person(_));
-    let storage = matches!(
-        role_of(model, to),
-        Some(ContainerRole::Database | ContainerRole::Storage | ContainerRole::Cache)
-    );
-    let queue = matches!(b, Element::Container(c) if c.role == ContainerRole::Queue);
-    let event = matches!(b, Element::Endpoint(ep) if matches!(ep.protocol, Protocol::Event(_)));
-    let endpoint = matches!(b, Element::Endpoint(_));
-    let app = matches!(b, Element::System(_)) || role_of(model, to) == Some(ContainerRole::App);
-    if person(a) {
-        return match !person(b) && app && !storage && !queue && !endpoint {
-            true => vec![Op::Use],
-            false => Vec::new(),
-        };
-    }
-    let mut ops = Vec::new();
-    if endpoint {
-        ops.push(if event { Op::Publish } else { Op::Call });
-        if event {
-            ops.push(Op::Subscribe);
-        }
-        return ops;
-    }
-    if storage {
-        return vec![Op::Write, Op::Read];
-    }
-    if queue {
-        return vec![Op::Publish, Op::Subscribe];
-    }
-    if !person(b) {
-        ops.push(Op::Call);
-    }
-    ops.push(Op::Use);
-    if matches!(a, Element::Code(_)) && matches!(b, Element::Code(_)) {
-        ops.extend([Op::Refers, Op::Inherits, Op::Implements, Op::Owns]);
-    }
-    ops
+    model.relation_ops(from, to)
 }
 
 /// Hasil satu edit: isi baru file yang berubah (dihitung dari versi valid), dan apa yang terjadi.
@@ -264,9 +213,8 @@ impl Base<'_> {
         if name.is_empty() {
             return Err(Localized::new("Enter a name.", "Nama tidak boleh kosong."));
         }
-        let tree = Tree::new(self.model);
         let node = match parent {
-            Some(id) => Some(tree.node(id).ok_or_else(|| missing(id))?),
+            Some(id) => Some(self.model.element(id).ok_or_else(|| missing(id))?),
             None => None,
         };
         let k = Kind::from_keyword(kind).filter(|_| child_kinds(node.map(Element::keyword)).contains(&kind));
@@ -282,9 +230,10 @@ impl Base<'_> {
                 ),
             });
         };
-        let taken: Vec<&str> = tree
+        let taken: Vec<&str> = self
+            .model
             .children(parent)
-            .iter()
+            .map(Element::id)
             .map(|id| id.rsplit('.').next().unwrap_or(id))
             .collect();
         let id = text::unique_id(&text::id_from_name(name), &taken);
@@ -576,9 +525,8 @@ impl Base<'_> {
     /// Pindahkan elemen `id` ke dalam elemen `to`. Path lengkapnya berubah, jadi semua rujukan ke elemen itu
     /// (ujung relasi, tipe, `extend`, `deploy`, ...) ikut ditulis ulang. Fokusnya id baru elemen itu.
     pub fn move_element(&self, id: &str, to: &str) -> Result<Plan, Localized> {
-        let tree = Tree::new(self.model);
-        let node = tree.node(id).ok_or_else(|| missing(id))?;
-        let target = tree.node(to).ok_or_else(|| missing(to))?;
+        let node = self.model.element(id).ok_or_else(|| missing(id))?;
+        let target = self.model.element(to).ok_or_else(|| missing(to))?;
         if within(to, id) {
             return Err(Localized::new(
                 format!("Cannot move {} into itself or one of its children.", node.name()),
@@ -613,9 +561,10 @@ impl Base<'_> {
             ));
         }
         let local = id.rsplit('.').next().unwrap_or(id);
-        if tree
+        if self
+            .model
             .children(Some(to))
-            .iter()
+            .map(Element::id)
             .any(|c| c.rsplit('.').next() == Some(local))
         {
             return Err(Localized::new(
